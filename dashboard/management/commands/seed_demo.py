@@ -270,11 +270,20 @@ class Command(BaseCommand):
 
         machines = []
         n = 0
+        # 车间码 → 机台编码前缀。
+        # 为什么不能直接用 `wcode[:2].upper()`：`coating` 与 `composite` 前两位
+        # 都是 `co`，两个车间会生成同一批 `MC-CO-01/02`。`get_or_create` 按 code
+        # 匹配，于是**复合车间拿回来的是淋膜车间的机台对象**（workshop='coating'），
+        # 派工时的跨车间校验（DispatchList._dispatch_locked）就会报
+        # "所选机台不属于派工车间" —— 报错信息指的是派工，根因却在取码重复。
+        # 其余前缀与历史一致（BA / BL / FL / FA / CO / PR），只给 composite 单独取 CM，
+        # 这样既有数据与 settings、sim_machine_layout 里引用的 `MC-BA-01` 等不受影响。
+        ws_abbr = {"composite": "CM"}
         for wcode, wname in Workshop.choices:
             for k in range(1, 3):
                 n += 1
                 m, _ = Machine.objects.get_or_create(
-                    code=f"MC-{wcode[:2].upper()}-{k:02d}",
+                    code=f"MC-{ws_abbr.get(wcode, wcode[:2].upper())}-{k:02d}",
                     defaults={
                         "name": f"{wname}-{k:02d}号机",
                         "workshop": wcode,
@@ -405,8 +414,14 @@ class Command(BaseCommand):
                 defaults={
                     "sales_order": o, "product": p,
                     "route": route,
-                    "machine": machines[i % len(machines)],
-                    "workshop": w,
+                    # 这里**故意不传 machine / workshop**：这两个字段已经从
+                    # WorkOrder 上删了（见 mes/models.py 第 168 行注释 ——
+                    # 车间信息的唯一来源是 DispatchList.workshop，工单阶段
+                    # 还没有派工，谈"哪个车间哪台机"是提前假设）。
+                    # 2026-11-26 之前这里传了旧字段名，导致 seed_demo 在
+                    # 第一次 get_or_create 就抛 FieldError（'machine',
+                    # 'workshop' 不是 WorkOrder 的字段），README 的快速开始
+                    # 第 4 步直接崩 —— 属模型演进后没回头同步种子命令。
                     "team": ["甲班", "乙班", "丙班"][i % 3],
                     "plan_qty": plan,
                     # 数量与状态都从 0 / not_started 起步，由下面的派工+报工推出来
@@ -424,18 +439,33 @@ class Command(BaseCommand):
                 # 而这正是"派工丢工序归属"——追溯时不知道这张单做的是哪道工序。
                 last_step = (route.steps.order_by("seq").last()
                              if route and route.steps.exists() else None)
+                # 机台必须**取自本车间**：`machines` 是所有车间的机台混在一起，
+                # 早年按 `i % len(machines)` 取，取到"柔印车间的机台派给制袋车间"，
+                # 被 DispatchList._dispatch_locked 的跨车间校验挡住
+                # （"所选机台不属于派工车间"）。演示数据如果绕过这条校验去直接
+                # create，就会掩盖真实业务约束 —— 所以这里挑同车间的机台，
+                # 而不是让校验失效。
+                ws_machines = [m for m in machines if m.workshop == w] or machines
+                machine = ws_machines[i % len(ws_machines)]
                 DispatchList.dispatch_from_work_order(
                     wo,
                     [{"workshop": w, "plan_qty": plan,
-                      "machine_id": machines[i % len(machines)].pk,
+                      "machine_id": machine.pk,
                       "team": wo.team,
                       "step_id": last_step.pk if last_step else None}],
                     actor="")
                 d = wo.dispatches.order_by("pk").last()
 
                 # ② 认领：assigned → running（记 actual_start）
+                #
+                # 操作人一律写「演示员工 NN」，不写看起来像真人的姓名。
+                # 理由：演示数据会进到公开仓库的截图与文档里，"赵强""孙丽"
+                # 这类常见姓名无法自证虚构，读者会当成真实员工；而
+                # `tests_open_source_data` 的黑名单只列得出已知的几个名字，
+                # 挡不住"新写的种子数据随手编个名字"。约定成句式就杜绝了这件事。
+                operator = f"演示员工 {i:02d}"
                 if d and d.status == "assigned":
-                    d.claim(operator_name=["赵强", "孙丽"][i % 2])
+                    d.claim(operator_name=operator)
                     d.save()
 
                 # ③ 报工：挂派工单 → 工单与派工两侧同步累加、达标自动完工
@@ -444,7 +474,7 @@ class Command(BaseCommand):
                         wo.pk, done,
                         good=round(done * 0.97, 2),
                         scrap=round(done * 0.03, 2),
-                        operator=["赵强", "孙丽"][i % 2],
+                        operator=operator,
                         dispatch_id=d.pk)
 
             if i == 1 and not QualityRecord.objects.filter(
