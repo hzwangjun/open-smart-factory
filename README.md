@@ -59,7 +59,22 @@ python -m venv .venv
 .venv/Scripts/python manage.py seed_asrs              # 立库仓 + 库区（下面两条依赖它）
 .venv/Scripts/python manage.py seed_wcs_devices       # 7 台设备，含急停/故障/心跳三档样本
 .venv/Scripts/python manage.py seed_wcs_iot_devices   # 按台账的接入方式补建南向设备
+
+# 立库货位（按上面 seed_asrs 的货架参数批量生成；默认只预览）
+.venv/Scripts/python manage.py seed_asrs_locations --apply
+
+# 数字孪生演示（装组件库 + 车间模板 + 编译并发布一个场景到大屏）
+.venv/Scripts/python manage.py seed_twin_demo
 ```
+
+> **这两条不跑会怎样**：仓库大屏中间的 3D 立库只有线框（货架画得出来、格口没有
+> 数据可填），「数字孪生」页是空画布（`TwinScreenScene` 一条记录都没有）。
+> 两种情况都**不报错**，看起来像"渲染坏了"——2026-11-26 有人照着这份文档起环境，
+> 为此排查了两小时。`seed_twin_demo` 就是为了让"起完就能看"成立而存在。
+>
+> `seed_twin_demo` 的四步都可重复执行：组件库与模板复用 install 命令的幂等，
+> 编译按 sha256 复用同一份产物，发布只在该大屏**还没有内容**时才写
+> （不想覆盖别人发布的版本，需要覆盖就加 `--force`）。
 
 > **仓储设备页只显示"接得进来"的设备**（2026-11-12 起）：堆垛机、四向车、
 > 提升机、输送线、RGV、AGV、拆码垛。货架、行吊、液压升降平台、显示屏、称重模块
