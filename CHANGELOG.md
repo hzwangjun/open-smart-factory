@@ -36,6 +36,35 @@
   `wms/tests_uom_inbound.py`（按单位入库换算）、`wms/tests_receive_weights.py`（逐卷称重）
 - 四个模块共 26 条用例全绿
 
+### 修复
+
+**`seed_demo` 跑不起来（README 快速开始的第 4 步直接崩）**
+
+模型演进之后没有回头同步种子命令，同一个命令里藏了三个独立缺陷：
+
+- `WorkOrder` 上删掉的 `machine` / `workshop` 还在传参 → 第一次 `get_or_create` 就抛
+  `FieldError: Invalid field name(s) ... 'machine', 'workshop'`。车间归属从 2026-10-19 起
+  只在派工单上（`DispatchList.workshop`），工单阶段本就不该有车间。
+- 机台按 `machines[i % len(machines)]` 从**全表**取，取到别的车间的机台 → 被
+  `DispatchList._dispatch_locked` 的跨车间校验拒掉（"所选机台不属于派工车间"）。
+  演示数据不该绕过这条校验，改为只在同车间取机台。
+- 机台编码前缀用 `wcode[:2].upper()`，`coating` 与 `composite` 都是 `CO` → 两个车间共用
+  `MC-CO-01/02`，`get_or_create` 按 code 匹配，复合车间拿到的是淋膜车间的机台对象。
+  `composite` 单独取 `CM`，其余前缀与历史数据一致。
+
+**演示数据里的人名**
+
+`seed_demo` 原本把认领人/报工人写死成「赵强」「孙丽」这类常见姓名。演示数据会出现在公开仓库的
+截图与文档里，读者无法判断这是虚构还是真实员工；改为「演示员工 NN」，与其余演示数据的命名一致。
+
+### 文档
+
+- `docs/documentation_guide.md` 按业务模块重写：截图 5 张 → 22 张，每张都标注入口与
+  "这页能回答什么问题"，并补了空态说明（出入库单、盘点单、批次查询结果要靠业务动作产生，
+  种子命令不造单据）与重新生成截图的方法。
+- 新增 `tools/shots/capture.mjs`：Playwright 重拍脚本，逐张独立 context（否则页签条会累积
+  前面访问过的页面）、大屏类页面不等 `networkidle`（长轮询永远不 idle）。
+
 ---
 
 ## [0.1.0] - 2026-11-26
