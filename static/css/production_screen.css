@@ -87,6 +87,20 @@ html.screen-standalone #prodScreen .ps-wrap { padding: 20px 24px 16px; }
 /* 两条并排的卡不强行等高（右边 5 行明细更高时，左边不该被拉出空白） */
 #prodScreen .chart-grid { align-items: start; }
 
+/* ---------- KPI 数值的状态色（2026-11-26 修） ----------
+   模板一直写 `:class="k.tone"`（is-err / is-warn / is-mute），但 `.kpi-v`
+   **一条对应规则都没有** —— 于是「超期工单 4 张」和「在制工单 3 张」同色，
+   卡片紧不紧张只剩数字大小在表达。大屏是隔着 8 米看的，颜色比字号先被读到。
+
+   为什么写在本文件而不是 app.css：`.kpi-v` 虽是共用组件，但 `tone` 目前只有
+   生产大屏在传；而 app.css 有「页面私有前缀只许降不许升」的配额守卫
+   （tools/check_class_prefix.py，预算 71 / kpi 前缀 5 条），往里面加 3 条会让
+   kpi 前缀涨到 8 条。等作业台也用上 tone，再整体迁到全局层。
+   三档复用 .badge.err/.warn 已在用的变量，不新造色值（color_spec：只走主题变量）。 */
+#prodScreen .kpi-v.is-err { color: var(--danger, #dc2626); }
+#prodScreen .kpi-v.is-warn { color: var(--warn, #8a4a08); }
+#prodScreen .kpi-v.is-mute { color: var(--text-3); }
+
 /* ---------- 明细脚注 ---------- */
 #prodScreen .ps-note { margin: 8px 0 0; font-size: 12px; color: var(--text-3); }
 

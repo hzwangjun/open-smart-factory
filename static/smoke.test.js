@@ -7328,6 +7328,21 @@ function routesApp() {
     ok(wmsSrc.indexOf('classList.toggle("screen-light"') >= 0, "仓库大屏用 html.screen-light 表达日间");
     ok(tocSrc.indexOf('classList.toggle("screen-light"') >= 0, "TOC 大屏用 html.screen-light 表达日间");
 
+    /* ⑥ 瓶颈卡不许把「工序对象」当「车间编码」处理（2026-11-26 修）
+       `cards.k5_bottleneck.bottleneck` 是 `{process_name, unit, unit_display,
+       queue_days}`，维度是**工序×单位**，不是车间 code。曾经写成
+       `bVal = wsName(k5.bottleneck)` —— `wsName` 查表查不到就原样返回入参，
+       于是 Alpine 的 `x-text` 把对象渲染成字面量 `[object Object]`，直接顶在
+       大屏最显眼的 KPI 卡上（8 米外一眼就看到这四个字）。
+       判据写成"赋值形式"（`bVal = wsName(...`），所以解释这段坑的注释本身
+       不会被误判 —— 这条纪律见本节 ④ 的教训：断言要守"正确"，不是守"现状"。 */
+    ok(!/bVal\s*=\s*wsName\(\s*k5\.bottleneck/.test(tocSrc),
+       "瓶颈卡不许用 wsName(bottleneck) —— 它是工序对象，会渲染成 [object Object]");
+    ok(tocSrc.indexOf("bn.process_name") >= 0,
+       "瓶颈卡必须取 bottleneck.process_name（契约 §1.5：{process_name} · 排队 {queue_days} 天）");
+    ok(tocSrc.indexOf("VERDICT_TEXT") >= 0,
+       "瓶颈卡按 verdict 映射降级文案（no_output / insufficient_sample / none_exceeds）");
+
     const wmsTpl = fs.readFileSync(path.join(__dirname, "..", "templates", "app", "wms_screen.html"), "utf8");
     const tocTpl = fs.readFileSync(path.join(__dirname, "..", "templates", "app", "production_screen.html"), "utf8");
     const wmsCss = fs.readFileSync(path.join(__dirname, "css", "wms_screen.css"), "utf8");

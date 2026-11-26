@@ -315,18 +315,53 @@
         (k4.by_workshop || []).forEach(function (r) { if (r && r.unassigned) unassigned = num(r.value); });
         var wsCount = (k4.by_workshop || []).length;
 
-        var bVal = "—", bS = "—", bTone = "mute", bFull = "";
-        if (k5.bottleneck) {
-          bVal = wsName(k5.bottleneck);
-          bS = (k5.median_queue_days === null || k5.median_queue_days === undefined)
-            ? "排队天数样本不足" : "中位排队 " + k5.median_queue_days + " 天";
-          bTone = ""; bFull = "当前瓶颈：" + bVal + "；" + bS;
-        } else if (k5.verdict === "no_output") {
-          bVal = "无法判定"; bS = "近 7 日无产出";
-          bFull = "近 7 日所有（工序×单位）组合产出均为 0 —— 不是没有瓶颈，是还没开工";
+        /* A2-⑤ 瓶颈（契约 §1.5 写死五种文案）。
+           ⚠ 这里曾经把 `k5.bottleneck` 直接喂给 `wsName()` 当车间编码处理 ——
+           而它是**工序×单位的对象** `{process_name, unit, unit_display, queue_days}`，
+           不是车间 code。`wsName()` 拿对象去查表查不到、原样返回对象，
+           Alpine 的 `x-text` 就把它渲染成字面量 `[object Object]` 顶上大屏。
+           契约 A2-⑤ 要的是「{process_name} · 排队 {queue_days} 天」——
+           维度是**工序**，不是车间，用 `wsName` 从一开始就走错了。
+           （注释刻意不写成完整的赋值语句：smoke 的反向判据按"赋值形式"匹配，
+             写成完整语句会让守卫把注释误判成"代码里还有这行"。） */
+        var VERDICT_TEXT = {
+          no_output: "无法判定：近 7 天无产出",
+          insufficient_sample: "无法判定：可比较工序不足 3 道",
+          none_exceeds: "没有明显瓶颈（全部接近）"
+        };
+        var bVal = "—", bS = "—", bTone = "is-mute", bFull = "";
+        var bn = k5.bottleneck;
+        var degraded = VERDICT_TEXT[k5.verdict] || "";
+        if (degraded) {
+          // 降级：主值只给结论，不冒充"已找到瓶颈"
+          bVal = (k5.verdict === "none_exceeds") ? "无明显瓶颈" : "无法判定";
+          bS = degraded;
+          bFull = degraded + (k5.reason ? "（" + k5.reason + "）" : "");
+          // 降级时仍可能给出"最强候选"：样本不足不等于没有线索，
+          // 但必须标成候选，否则大屏上会被当成定论去追。
+          if (bn && typeof bn === "object" && bn.process_name) {
+            bFull += "；最强候选：" + bn.process_name +
+                     (bn.queue_days == null ? "" : "（排队 " + bn.queue_days + " 天）");
+          }
+        } else if (bn && typeof bn === "object") {
+          bVal = bn.process_name || "—";
+          // 同一道工序按不同单位是两个独立组合（万个 / 个），单位必须跟着走，
+          // 否则"质检包装"到底指哪一条说不清。
+          if (bn.unit_display) bS = "· " + bn.unit_display;
+          bS = (bn.queue_days == null)
+            ? (bS + " 排队天数样本不足")
+            : (bS + " 排队 " + bn.queue_days + " 天");
+          bTone = "is-warn";
+          bFull = bVal + " · " + bS.replace(/^· /, "");
+          if (k5.ratio_to_median != null) {
+            bFull += "（是全工序中位 " + k5.median_queue_days +
+                     " 天的 " + k5.ratio_to_median + " 倍）";
+          }
         } else if (k5.reason) {
           bVal = "无法判定"; bS = "数据不足"; bFull = String(k5.reason);
-        } else { bS = "样本不足"; bFull = "样本不足，暂不判定瓶颈"; }
+        } else {
+          bVal = "无法判定"; bS = "样本不足"; bFull = "样本不足，暂不判定瓶颈";
+        }
 
         this._tocCards = [
           { key: "overdue_orders", t: "超期工单", icon: "event_busy", to: "workorders", v: overdue === null ? "—" : String(overdue), unit: "张",
