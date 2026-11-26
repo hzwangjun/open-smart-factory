@@ -1,0 +1,10 @@
+# Optional model conversion dependencies; install with the same Python as Django.
+# Mesh import and quadratic decimation (STL / OBJ / PLY / GLB).
+trimesh==5.1.1
+fast-simplification==0.2.0
+# Map basemaps and bounded vector extrusion.
+Pillow==13.0.0
+shapely==2.2.0
+mapbox_earcut==2.1.0
+# Headless OpenCascade binding for STEP / IGES; no VTK rendering dependency.
+cadquery-ocp-novtk==8.0.1.1.0

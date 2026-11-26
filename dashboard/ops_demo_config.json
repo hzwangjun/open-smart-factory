@@ -1,0 +1,435 @@
+{
+  "_readme": [
+    "运营分析 demo 数据配置 —— 改这个文件后重跑命令即可，不用改代码。",
+    "命令：python manage.py seed_ops_analytics_demo --reset",
+    "设备台数的行业依据（2026-11-17 公开资料）：",
+    "  · 南王科技/布袋王：48 台立体制袋机 + 35 台背心袋机，全厂 100+ 台设备（头部规模）",
+    "  · 全自动无纺布袋线：十大设备模块、200+ 个传感器、OEE 可达 92%（浙江正威案例）",
+    "  · 柔性包装线节拍：10-60 包/分钟（佳林制造）；装箱线开箱 1-15 箱/分（远新自动化）",
+    "本 demo 取中等规模：4 条包装线、约 58 台设备、约 230 个采集点，均为可改参数。"
+  ],
+  "version": "demo-1.0",
+  "generation": {
+    "l3_hours": 24,
+    "l3_step_min": 60,
+    "l2_hours": 24,
+    "l2_step_min": 5,
+    "l1_hours": 2,
+    "l1_step_min": 1,
+    "seed": 20261117,
+    "missing_ratio": 0.04
+  },
+  "lines": [
+    {
+      "code": "LINE-01",
+      "name": "包装一线",
+      "workshop": "bag"
+    },
+    {
+      "code": "LINE-02",
+      "name": "包装二线",
+      "workshop": "bag"
+    },
+    {
+      "code": "LINE-03",
+      "name": "包装三线",
+      "workshop": "bag"
+    },
+    {
+      "code": "LINE-04",
+      "name": "包装四线",
+      "workshop": "bag"
+    }
+  ],
+  "equipment_types": [
+    {
+      "type": "PAPER_BAG",
+      "name": "纸袋机",
+      "per_line": 2,
+      "tact_sec": 8,
+      "points": 10,
+      "category": "制袋设备"
+    },
+    {
+      "type": "CARTON_OPENER",
+      "name": "开箱机",
+      "per_line": 1,
+      "tact_sec": 12,
+      "points": 6,
+      "category": "装箱设备"
+    },
+    {
+      "type": "BAG_ALIGN",
+      "name": "理袋机",
+      "per_line": 1,
+      "tact_sec": 6,
+      "points": 6,
+      "category": "整理设备"
+    },
+    {
+      "type": "BAG_INSERT",
+      "name": "套袋机",
+      "per_line": 1,
+      "tact_sec": 10,
+      "points": 6,
+      "category": "包装设备"
+    },
+    {
+      "type": "SEALER",
+      "name": "封箱机",
+      "per_line": 1,
+      "tact_sec": 10,
+      "points": 6,
+      "category": "封箱设备"
+    },
+    {
+      "type": "CASE_PACKER",
+      "name": "装箱机",
+      "per_line": 1,
+      "tact_sec": 12,
+      "points": 8,
+      "category": "装箱设备"
+    },
+    {
+      "type": "PALLETIZER",
+      "name": "码垛机",
+      "per_line": 1,
+      "tact_sec": 20,
+      "points": 8,
+      "category": "码垛设备"
+    },
+    {
+      "type": "VISION",
+      "name": "视觉检测",
+      "per_line": 1,
+      "tact_sec": 2,
+      "points": 8,
+      "category": "视觉检测"
+    },
+    {
+      "type": "GLUE_UNIT",
+      "name": "供胶单元",
+      "per_line": 1,
+      "tact_sec": 0,
+      "points": 6,
+      "category": "集中供胶"
+    }
+  ],
+  "shared_equipment": [
+    {
+      "type": "AGV",
+      "name": "AGV 搬运车",
+      "count": 8,
+      "points": 8,
+      "category": "物流机器人",
+      "workshop": ""
+    },
+    {
+      "type": "STACKER",
+      "name": "堆垛机",
+      "count": 2,
+      "points": 12,
+      "category": "立体仓库",
+      "workshop": ""
+    },
+    {
+      "type": "CONVEYOR",
+      "name": "输送线",
+      "count": 12,
+      "points": 4,
+      "category": "输送设备",
+      "workshop": ""
+    }
+  ],
+  "metrics": [
+    {
+      "code": "oee",
+      "name": "设备综合效率（OEE）",
+      "source": "device",
+      "formula": "ratio",
+      "unit": "%",
+      "tier": "L3",
+      "refresh_sec": 3600,
+      "owner": "生产部",
+      "base": 86.5,
+      "spread": 5.0,
+      "description": "可用率×表现率×良品率；分子分母均来自设备数采，不跨源。"
+    },
+    {
+      "code": "order.on_time_rate",
+      "name": "工单准时率",
+      "source": "mes",
+      "formula": "ratio",
+      "unit": "%",
+      "tier": "L3",
+      "refresh_sec": 3600,
+      "owner": "计划部",
+      "base": 94.2,
+      "spread": 4.0,
+      "description": "按期完工工单数÷应完工工单数；分母只取 MES 计划。"
+    },
+    {
+      "code": "wcs.throughput",
+      "name": "立库吞吐",
+      "source": "wcs",
+      "formula": "throughput",
+      "unit": "托/h",
+      "tier": "L3",
+      "refresh_sec": 3600,
+      "owner": "仓储部",
+      "base": 118,
+      "spread": 22,
+      "description": "WCS 任务完成回执计数÷小时；完成口径以 WCS 为准。"
+    },
+    {
+      "code": "wms.inventory_turnover",
+      "name": "库存周转",
+      "source": "wms",
+      "formula": "ratio",
+      "unit": "次/月",
+      "tier": "L3",
+      "refresh_sec": 3600,
+      "owner": "仓储部",
+      "base": 6.8,
+      "spread": 1.2,
+      "description": "出库金额÷平均库存金额；分子分母同取 WMS。"
+    },
+    {
+      "code": "line.output",
+      "name": "产线产量",
+      "source": "mes",
+      "formula": "count",
+      "unit": "件",
+      "tier": "L2",
+      "refresh_sec": 300,
+      "owner": "生产部",
+      "base": 420,
+      "spread": 90,
+      "description": "按线统计完工产出；来自 MES 报工，不取设备计数。"
+    },
+    {
+      "code": "device.utilization",
+      "name": "设备稼动率",
+      "source": "device",
+      "formula": "ratio",
+      "unit": "%",
+      "tier": "L2",
+      "refresh_sec": 300,
+      "owner": "设备部",
+      "base": 83.6,
+      "spread": 7.0,
+      "machine_scopes": [
+        "devices"
+      ],
+      "description": "运行时长÷计划开动时长；计划停机是否扣除待业务确认。machine_scopes=devices 表示同时生成机台级快照，供机台卡下钻。"
+    },
+    {
+      "code": "vision.escape_rate",
+      "name": "漏检率",
+      "source": "vision",
+      "formula": "ratio",
+      "unit": "%",
+      "tier": "L2",
+      "refresh_sec": 300,
+      "owner": "质量部",
+      "base": 0.32,
+      "spread": 0.25,
+      "description": "漏检数÷应检总数；分母取视觉系统应检数，不取 MES 产量。"
+    },
+    {
+      "code": "vision.over_reject_rate",
+      "name": "过检率",
+      "source": "vision",
+      "formula": "ratio",
+      "unit": "%",
+      "tier": "L2",
+      "refresh_sec": 300,
+      "owner": "质量部",
+      "base": 1.45,
+      "spread": 0.8,
+      "description": "误剔数÷剔除总数；复检确认后回写。"
+    },
+    {
+      "code": "line.cycle_time",
+      "name": "产线节拍",
+      "source": "device",
+      "formula": "duration",
+      "unit": "s",
+      "tier": "L2",
+      "refresh_sec": 300,
+      "owner": "工艺部",
+      "base": 9.6,
+      "spread": 2.2,
+      "description": "相邻两件产出的时间间隔；来自设备数采。"
+    },
+    {
+      "code": "agv.low_battery",
+      "name": "AGV 低电量",
+      "source": "rcs",
+      "formula": "count",
+      "unit": "台",
+      "tier": "L1",
+      "refresh_sec": 10,
+      "owner": "物流部",
+      "base": 0.8,
+      "spread": 1.0,
+      "description": "RCS 电量低于 20% 的 AGV 台数。"
+    },
+    {
+      "code": "device.fault",
+      "name": "设备故障",
+      "source": "device",
+      "formula": "count",
+      "unit": "次",
+      "tier": "L1",
+      "refresh_sec": 10,
+      "owner": "设备部",
+      "base": 0.6,
+      "spread": 1.1,
+      "description": "非计划停机事件计数；含故障码明细。"
+    },
+    {
+      "code": "aux.kitting_rate",
+      "name": "辅材齐套率",
+      "source": "wms",
+      "formula": "ratio",
+      "unit": "%",
+      "tier": "L3",
+      "refresh_sec": 3600,
+      "owner": "供应链",
+      "base": 96.5,
+      "spread": 3.0,
+      "scope_hint": "按物料分类",
+      "description": "可按计划配齐的辅材需求 ÷ 总需求；分子分母同取 WMS 辅材库存。scope=物料分类（胶粘剂/油墨/薄膜/包材）"
+    },
+    {
+      "code": "aux.stock_days",
+      "name": "辅材可用天数",
+      "source": "wms",
+      "formula": "ratio",
+      "unit": "天",
+      "tier": "L2",
+      "refresh_sec": 300,
+      "owner": "供应链",
+      "base": 12.0,
+      "spread": 6.0,
+      "scope_hint": "按物料分类",
+      "description": "当前库存 ÷ 日均耗用；低于安全天数预警。分子分母同取 WMS"
+    },
+    {
+      "code": "aux.consumption",
+      "name": "单位产品辅材耗用",
+      "source": "mes",
+      "formula": "ratio",
+      "unit": "kg/万件",
+      "tier": "L2",
+      "refresh_sec": 300,
+      "owner": "工艺部",
+      "base": 2.4,
+      "spread": 0.6,
+      "scope_hint": "按物料分类",
+      "description": "辅材领用量 ÷ 合格产出（万件）；领用取 WMS 出库、产出取 MES 报工"
+    },
+    {
+      "code": "aux.shortage_stop_min",
+      "name": "辅材缺料停机时长",
+      "source": "mes",
+      "formula": "duration",
+      "unit": "min",
+      "tier": "L2",
+      "refresh_sec": 300,
+      "owner": "供应链",
+      "base": 12.0,
+      "spread": 8.0,
+      "scope_hint": "按物料分类",
+      "description": "MES 停机原因为缺料的时长；与 WMS 库存联动，跨源判定待业务确认"
+    },
+    {
+      "code": "aux.low_stock",
+      "name": "辅材低库存预警",
+      "source": "wms",
+      "formula": "count",
+      "unit": "次",
+      "tier": "L1",
+      "refresh_sec": 10,
+      "owner": "供应链",
+      "base": 1.2,
+      "spread": 1.4,
+      "scope_hint": "按物料分类",
+      "description": "库存低于安全库存的次数；按分类统计"
+    },
+    {
+      "code": "aux.coa_missing",
+      "name": "批次 COA 缺失数",
+      "source": "wms",
+      "formula": "count",
+      "unit": "批",
+      "tier": "L1",
+      "refresh_sec": 10,
+      "owner": "质量部",
+      "base": 0.8,
+      "spread": 1.0,
+      "scope_hint": "按物料分类",
+      "description": "MaterialLot 中 coa_ok=False 或 coa_no 为空的批次数；食品接触合规检查项"
+    },
+    {
+      "code": "aux.expiring_lot",
+      "name": "临期批次",
+      "source": "wms",
+      "formula": "count",
+      "unit": "批",
+      "tier": "L1",
+      "refresh_sec": 10,
+      "owner": "仓储部",
+      "base": 1.0,
+      "spread": 1.2,
+      "scope_hint": "按物料分类",
+      "description": "有效期在 30 天内的批次数；按 FEFO 先出"
+    },
+    {
+      "code": "glue.food_grade_coa",
+      "name": "胶水食品级 COA 合格率",
+      "source": "glue",
+      "formula": "ratio",
+      "unit": "%",
+      "tier": "L3",
+      "refresh_sec": 3600,
+      "owner": "质量部",
+      "base": 98.0,
+      "spread": 2.0,
+      "description": "coa_ok=True 的胶水批次 ÷ 胶水总批次；食品接触包装（GB 4806/GB 9685）合规专项。其余物料用通用 aux.* 指标"
+    }
+  ],
+  "alarms": [
+    {
+      "code": "GLUE_LOW",
+      "level": "warn",
+      "text": "供胶液位低于 20%，预计 6 分钟后缺料",
+      "source": "集中供胶"
+    },
+    {
+      "code": "VISION_OVER_REJECT",
+      "level": "warn",
+      "text": "视觉误剔率连续 3 个桶超 2%",
+      "source": "视觉系统"
+    },
+    {
+      "code": "AGV_LOW_BATTERY",
+      "level": "info",
+      "text": "AGV-06 电量 18%，已自动回充",
+      "source": "RCS"
+    },
+    {
+      "code": "CONVEYOR_BLOCK",
+      "level": "error",
+      "text": "输送线 CV-07 堵料，等待人工确认",
+      "source": "WCS"
+    },
+    {
+      "code": "STACKER_TIMEOUT",
+      "level": "info",
+      "text": "堆垛机 ST-01 取货超时 12s（已恢复）",
+      "source": "WCS"
+    }
+  ]
+}

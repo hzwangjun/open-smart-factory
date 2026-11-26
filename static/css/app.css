@@ -1,0 +1,3293 @@
+/* =====================================================================
+   Open Smart-Factory 前端样式 —— 只引用 mes_theme.css 的 token，与 admin 同源
+   ===================================================================== */
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+
+body {
+  font-family: var(--font-ui, Inter, "Noto Sans SC", "PingFang SC", sans-serif);
+  /* 正文只取 docs/ui_spec.md §2.1 的基准档。
+     原来写 var(--fs-body, 14px)：--fs-body 全仓从来没定义过，
+     14px 是 fallback 兜着的"假统一"——页面看着正常，但改主题时谁也改不动它。
+     同类教训见本文件 bridge 层 --radius-default 的注释。 */
+  font-size: var(--ui-fs-base);
+  color: var(--text);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+}
+/* 等宽数字：数量列必须对齐，否则上下行跳动看错数。
+   注意：模板里用的是 class="num"，所以 [num] 与 .num 两条都要留。 */
+[num], .num { font-variant-numeric: tabular-nums; }
+
+/* Alpine 挂载完成前隐藏未编译的模板，避免首屏闪出 {{ }} / x-text 原始标签 */
+[x-cloak] { display: none !important; }
+
+/* ---------- 布局 ---------- */
+/* 三段式外壳：侧边栏（自己滚）/ 主区（顶栏 + 内容 + 页脚）。
+   高度的唯一源头是这里：#root 定死 100vh，侧边栏和内容区都跟着它算高度。
+
+   为什么要定高（= 为什么滚动从 body 下放到 .content）
+   --------------------------------------------------
+   原来是 `min-height: 100vh`，也就是"**内容有多高，页面就多高**"，滚动条在 body 上。
+   那种结构下页脚（.app-footer）只能跟在内容末尾：内容一长（列表 50 行、
+   甘特图 30 条泳道），页脚就被推到离视口几千像素的地方 ——
+   用户的原话是"滚到底才看得到版权声明"，而版权声明是**分发条件**
+   （OFL 要求随分发提供声明），不该需要用户滚动去找。
+
+   改法照 antd Pro 的 Layout：外层定高 + flex 分栏，
+     · .content  flex:1 + min-height:0 + overflow:auto  → 它是**唯一**的滚动容器
+     · .app-footer flex:0 0 auto                       → 它就是底部那一行
+   两者是**兄弟节点**，一个滚、一个不滚，天然不重叠。
+   ⚠ 所以这里**刻意不用 position:fixed**：fixed 会让页脚脱离文档流、压在内容上
+   （表格最后一行被盖住），上一版就是因为这个才放弃固定的。
+   也没有用 sticky：sticky 需要滚动容器是祖先，而页脚并不在滚动容器里。
+
+   一个必须知道的副作用：顶栏和页脚从此**不再跟着内容滚**（这正是想要的），
+   但"页面滚动位置"这个全局量也随之消失。已经核对过 static/js/app.js：
+   没有任何 window.scrollY / document.scrollingElement 的用法，
+   只有 scrollIntoView（它会自己找最近的滚动祖先），所以不受影响。 */
+#root { display: flex; height: 100vh; overflow: hidden; }
+.sidebar {
+  width: 232px; flex: 0 0 232px;
+  background: var(--panel); border-right: 1px solid var(--line);
+  display: flex; flex-direction: column;
+  position: sticky; top: 0; height: 100vh;
+  /* 2026-10-21 用户要求：品牌区（Open Smart-Factory）滚动时固定不动。
+     做法是把滚动从**整条侧边栏**下放到**菜单区 .nav** ——
+     滚动容器一变，品牌区自然就成了固定头，不需要 position:sticky 那种
+     "占位 + 叠层"的额外处理，也不会出现滚上去时上半截留白。 */
+  overflow: hidden;
+  /* padding-bottom 从侧边栏移到 .nav：留白应该跟着内容走，
+     挂在滚动容器外面会让最后一项与底边的距离随滚动位置变化。 */
+}
+.main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+/* min-height:0 不能省：flex 子项的 min-height 默认是 auto（= 内容高度），
+   内容一长就会把 .main 撑过 100vh，于是 .content 永远不出现滚动条，
+   整个 .main 反而溢出 #root 被裁掉 —— 表现是"页脚不见了、内容也被切掉"。
+   这条和下面 .content 的 min-height:0 是同一个原因，缺一个就白改。 */
+
+/* 内容区 = 唯一滚动容器。三个属性缺一不可：
+     flex:1 1 auto  占满顶栏与页脚之间的全部空间
+     min-height:0   允许它比内容矮（否则内容会把它撑开，滚动条出现在外层）
+     overflow:auto  滚动条长在这一层，而不是 body */
+.content {
+  flex: 1 1 auto; min-height: 0; overflow: auto;
+  /* padding-bottom 从 60px 收到 24px：那 60px 原本是"页脚跟在内容后面"时的
+     人情间距；现在页脚自己占一行、还有上边框，再空 60px 会显得内容区底部
+     漏了一大块。24px 与内容区左右/上下的呼吸感一致。
+     顺带核过甘特图：static/js/app.js 的 schedGanttMeasure 会把祖先的
+     padding-bottom **求和**后从可用高里减掉，24px（而 SG_BOTTOM_GAP=32px）
+     合计 56px，仍大于页脚那一行约 38px —— 所以甘特图不会被页脚顶出一条滚动。 */
+  padding: 20px 24px 24px;
+}
+
+/* ---------- 品牌 ----------
+   尺寸按"一眼能认出来"定：图标视觉高 34px、品牌名 15px/600、副标题 11.5px 弱化色。
+   上一版 32×32 的容器里装的是 240×56 的「图标+文字」长条 SVG，等比缩放后图标只剩
+   约 7px 高（用户反馈"太小看不清"）。现在模板改用方形内联 SVG，
+   尺寸才真正等于视觉尺寸；文字由 .brand-t 用 HTML 排，字号可控、放大不糊。
+
+   顶部条 .sb-head 把「品牌」和「收起侧边栏」并排放：分隔线画在条上，
+   不能画在 .brand 上 —— .brand 现在是 flex item，只占自己那块宽度，
+   线会在按钮前面断掉。 */
+.sb-head {
+  display: flex; align-items: center; gap: 4px;
+  padding-right: 8px; border-bottom: 1px solid var(--line);
+}
+.brand {
+  display: flex; align-items: center; gap: 11px;
+  flex: 1 1 auto; min-width: 0;
+  padding: 15px 0 14px 14px;
+}
+.brand-mark {
+  width: 34px; height: 34px; flex: 0 0 34px;
+  display: block;
+  /* 内联 SVG 用 currentColor：换配色风格 / 切明暗都自动跟随，不用写第二套颜色 */
+  color: var(--accent);
+  /* 工控机多为 1x 屏，细边被插值糊掉时优先保对比度 */
+  image-rendering: -webkit-optimize-contrast;
+}
+/* 兼容：将来若又换成 <img src="img/logo-mes.svg">（它现在也是 40×40 方图），尺寸同样成立 */
+.brand img { width: 34px; height: 34px; flex: 0 0 34px; }
+.brand-t {
+  display: flex; flex-direction: column; gap: 1px;
+  min-width: 0; line-height: 1.2;   /* min-width:0 让超长品牌名走 ellipsis 而不是撑破侧栏 */
+}
+.brand-t b {
+  font-size: 14px; font-weight: 600; letter-spacing: -.1px;
+  color: var(--text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.brand-t small {
+  font-size: 12px; color: var(--text-3); letter-spacing: .3px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+/* ---------- 侧边导航 ----------
+   层级只有两层：分组标题（一级）→ 菜单项（二级）。
+   区分靠**三件事同时成立**，只做一件都会显得"差不多"：
+     ① 字号：一级 13.5 > 二级 13（大一号）
+     ② 字重：一级 700 > 二级 400（加黑）—— 真正拉开差距的是这一条，
+        0.5px 的字号差在 1x 工控屏上肉眼分不出来
+     ③ 归属线：二级整体向右缩进并挂一条竖线（见 .nav-gbody）
+   上一版一级是 11px/600 的"caps 小标签"风格，比二级（13px/400）还小，
+   于是看起来像"一行不起眼的注释"，分组和内容的从属关系读不出来。 */
+/* 菜单区：唯一滚动容器（品牌区在它上面，不参与滚动）。
+   min-height:0 不能省：flex 子项默认 min-height:auto，内容高时不会收缩，
+   overflow 就永远不生效 —— 这是"给整条侧边栏加 overflow 却没效果"的常见原因。 */
+.nav {
+  flex: 1 1 auto; min-height: 0;
+  /* 上内边距改成 0，由第一个分组用 margin-top 顶上（见 .nav-group:first-child）。
+     为什么：滚动容器的 padding 区**不裁掉内容**，滚上去的菜单行会在那 10px
+     里露出一条被切掉半截的字 —— 看起来像渲染坏了（用户截图里就有这一条）。
+     把 10px 换成 margin，滚动区从顶边开始裁，就没有这条缝了。 */
+  padding: 0 8px;
+  /* 滚到底部时最后一项不要贴着边缘 */
+  padding-bottom: 48px;
+  overflow-y: auto;
+  /* 滚动条：不滚/不悬停时完全透明，鼠标进来才显形。
+     为什么不干脆隐藏：隐藏之后用户不知道"下面还有"，
+     而侧边栏有 9 个分组、1366 屏上必然要滚。 */
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  transition: scrollbar-color .2s;
+}
+.nav:hover { scrollbar-color: var(--line) transparent; }
+.nav::-webkit-scrollbar { width: 6px; }
+.nav::-webkit-scrollbar-track { background: transparent; }
+.nav::-webkit-scrollbar-thumb {
+  background: transparent; border-radius: 4px;
+}
+.nav:hover::-webkit-scrollbar-thumb { background: var(--line); }
+.nav::-webkit-scrollbar-thumb:hover { background: var(--text-3); }
+.nav-group { margin-bottom: 10px; }
+/* 原来挂在 .nav 上的上内边距，现在挂在第一个分组上：
+   margin 会被滚动裁掉，padding 不会 —— 我们要的是"滚上去就被裁干净"。
+   （这是与折叠无关的一个小修：滚动容器的 padding 区不裁内容，
+     滚上去的菜单行会露出半截字。保留它是因为它修的是渲染缺陷。） */
+.nav-group:first-child { margin-top: 10px; }
+/* 菜单搜索（2026-10-26）：贴在导航最上方，跟着侧栏宽窄走。
+   为什么不用 .inp 的默认高度：侧栏是纵向密集区，32px 的输入框会把
+   "第一组菜单"挤下去，这里用 30px + 更紧的内距。 */
+.nav-search {
+  display: flex; align-items: center; gap: 6px;
+  margin: 6px 8px 10px; padding: 0 8px;
+  border: 1px solid var(--line); border-radius: var(--radius-default, 6px);
+  background: var(--panel-2);
+}
+.nav-search .material-symbols-outlined { font-size: 18px; color: var(--text-3); }
+.nav-search .inp {
+  flex: 1 1 auto; min-width: 0; height: 30px; padding: 0;
+  border: 0; background: transparent; font-size: var(--ui-fs-sm, 13px);
+}
+.nav-search .inp:focus { outline: none; }
+/* 聚焦环画在**外框**上，不要画在里面的 input 上（2026-10-26 用户截图："搜索框重叠了"）。
+   原因：ui_components.css 给 `.inp:focus-visible` 加了 3px 外环，而这个 input 是
+   **嵌在** .nav-search 外框里的（外框自己有 1px 边框 + 8px 内边距）—— 两层框错开
+   几个像素，看起来就是"一个框套着另一个框、还没对齐"。
+   外框本来就是这整个控件的可见边界，环应该跟着外框走，而不是跟着里面那根无边框的输入行。
+   特异性 (0,3,0) > `.inp:focus-visible` 的 (0,2,0)，所以不受加载顺序影响。 */
+.nav-search .inp:focus-visible { box-shadow: none; }
+/* ⚠ 去掉浏览器给 type=search 自带的 ✕（2026-10-26 实测：会和我们的清除按钮
+   并排出现两个叉，用户不知道该点哪个）。保留 type=search 是为了移动端键盘
+   与语义，只是把原生装饰藏掉。 */
+.nav-search .inp::-webkit-search-cancel-button,
+.nav-search .inp::-webkit-search-decoration { -webkit-appearance: none; appearance: none; }
+.nav-search:focus-within { border-color: var(--accent); box-shadow: var(--ui-focus-ring); }
+.nav-search .iconbtn { width: 22px; height: 22px; flex: 0 0 auto; }
+.nav-search .iconbtn .material-symbols-outlined { font-size: 16px; }
+
+.nav-gtitle {
+  font-size: 13px; font-weight: 700; letter-spacing: .1px;
+  color: var(--text); padding: 8px 8px 6px;
+}
+/* 二级菜单挂在一条竖线上（用户说的"连接线"）。
+   线画在 .nav-gbody 上而不是给每个 .nav-item 加 border-left：
+   画在项上会变成一段一段的短横，项与项之间（margin-bottom: 2px）断掉；
+   画在容器上是一条连续的线，才读得出"这些项同属上面那个分组"。
+   缩进用容器的 margin/padding 做，.nav-item 自己的 padding 不动 ——
+   这样 active 态的圆角背景仍然左右对称。 */
+.nav-gbody {
+  margin-left: 10px; padding-left: 6px;
+  border-left: 1px solid var(--line);
+}
+.nav-item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 10px; margin-bottom: 2px;
+  border-radius: var(--radius-default, 6px);
+  color: var(--text-2); text-decoration: none;
+  font-size: 13px; cursor: pointer;
+  transition: background .15s, color .15s;
+}
+.nav-item:hover { background: var(--panel-hover); color: var(--text); }
+.nav-item.active {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent); font-weight: 600;
+}
+.nav-item .material-symbols-outlined { font-size: 20px; }
+.nav-label { flex: 1; min-width: 0; }
+.ro {
+  font-size: 11px; padding: 1px 5px; border-radius: 4px;
+  background: var(--panel-2); color: var(--text-3); border: 1px solid var(--line);
+}
+.side-foot { padding: 8px; border-top: 1px solid var(--line); }
+
+/* ---------- 顶栏 ---------- */
+.topbar {
+  display: flex; align-items: center; gap: 12px;
+  padding: 0 20px; height: 52px;
+  /* ⚠ flex: 0 0 auto 不能省（2026-10-26 用户报障后补）。
+     外壳 `.main` 是 **flex 列**（topbar + content + footer），
+     只写 `height: 52px` 的顶栏仍然是可压缩的 flex 子项（默认 flex-shrink:1）：
+     一旦某个页面的内容特别长，整列溢出，浏览器按比例压缩所有子项，
+     顶栏就被压到**它的内容高度**（实测 52px → 33px）。
+     症状：切到内容更长的页签/页面时，顶部条自己缩了 19px，
+     下面所有内容跟着上移 —— 看着像"页面跳了一下"，而没有任何报错。
+     `.app-footer` 早就有这一行（注释写着"内容再长也不许压它"），顶栏漏了。
+     铁律：**外壳里固定高度的横条一律 `flex: 0 0 auto`**，
+     让溢出的压力全部由 `.content`（它 `overflow:auto` + `min-height:0`）吸收。 */
+  flex: 0 0 auto;
+  background: var(--panel); border-bottom: 1px solid var(--line);
+  position: sticky; top: 0; z-index: 20;
+}
+/* 1366×768 是车间工控机的最低分辨率：面包屑必须能压缩，
+   否则顶栏右侧的主题/配色/刷新会被挤出去。 */
+.crumb { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; min-width: 0; }
+.crumb .crumb-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crumb .material-symbols-outlined { font-size: 20px; color: var(--accent); }
+/* 顶栏右侧：允许整体收缩，但只让「数据范围」这段文字先被吃掉。
+   做法是 min-width:0 + 子项 flex:0 0 auto（按钮不许被压扁），
+   单独给 .scope 开一个可以收缩到 0 的口子 —— 否则窄屏上按钮会被挤出视口。 */
+.topbar-right {
+  margin-left: auto; display: flex; align-items: center; gap: 10px;
+  min-width: 0;
+}
+.topbar-right > * { flex: 0 0 auto; }
+.scope {
+  font-size: 12px; color: var(--text-3); white-space: nowrap;
+  flex: 0 1 auto; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis;
+}
+
+/* ---------- 页面路径导航（2026-11-11，参照 Ant Design breadcrumb）----------
+   三段：首页 / 分组 / 当前页。分组的颜色比当前页弱、又没有下划线，
+   是在表达"这一层点不动"——分组不是页面，给它链接等于骗人。
+   ⚠ 这一组选择器一律写成 `.crumb .xxx`（后代选择器），不写 `.crumb-xxx`：
+      本项目的前缀守卫按「行首类选择器」统计，写成行首的 `.crumb-it`
+      会被算成一个**新前缀**并直接判红。这里沿用文件里既有的写法，不是巧合。 */
+.crumb .crumb-it { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.crumb .crumb-sep { color: var(--text-3); font-weight: 400; }
+.crumb .crumb-lnk { color: var(--text-2); font-weight: 600; text-decoration: none; }
+.crumb .crumb-lnk:hover { color: var(--accent); }
+.crumb .crumb-t { max-width: 220px; }
+.crumb .crumb-t.is-cur { color: var(--text); }
+
+/* ---------- 多页签栏（2026-11-11，参照 Ant Design Pro 的 tags-view）----------
+   为什么值得加：作业台的高频动作是「工单 → 派工单 → 报工」来回切。
+   没有页签时，一次切换 = 回侧边栏 + 找菜单 + 点进去（2 次点击 + 1 次寻找）；
+   有页签 = 1 次点击。它和侧边栏回答的不是同一个问题：
+   侧边栏是"系统里有哪些页"，页签是"我这次打开了哪些页"。 */
+.ptabs {
+  /* ⚠ flex: 0 0 auto 不能省（与 .topbar 同一条铁律）：
+     `.main` 是 flex 列，只写 height 的横条仍然是可压缩子项，
+     内容一长浏览器按比例压缩所有子项 —— 实测顶栏 52px→33px 就是这么来的。 */
+  flex: 0 0 auto;
+  display: flex; align-items: center;
+  height: 36px; padding: 0 12px;
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--line);
+  min-width: 0;
+}
+/* 页签多了就横向滚动，**不换行**：换行会把外壳撑高，
+   内容区跟着往下跳，切页时屏幕会"抖一下"。 */
+.ptabs-scroll {
+  display: flex; align-items: center; gap: 6px;
+  flex: 1 1 auto; min-width: 0;
+  overflow-x: auto; overflow-y: hidden;
+  scrollbar-width: thin;
+}
+.ptabs-scroll::-webkit-scrollbar { height: 4px; }
+.ptabs-tab {
+  flex: 0 0 auto;
+  display: inline-flex; align-items: center;
+  height: 26px; max-width: 200px;
+  /* 边框常驻（透明色）：选中态只换颜色，不加宽 ——
+     否则选中时整条栏会重排，右边所有页签横向挪 1px。 */
+  border: 1px solid transparent; border-radius: 6px;
+  color: var(--text-2); font-size: 12px;
+  white-space: nowrap;
+}
+/* 可点区域只包住"图标 + 标题"，关闭按钮是它的**兄弟**节点
+   （button 不能嵌在 a 里，见模板注释）。 */
+.ptabs-lnk {
+  display: inline-flex; align-items: center; gap: 5px;
+  height: 100%; min-width: 0; padding: 0 6px 0 8px;
+  color: inherit; text-decoration: none;
+}
+.ptabs-tab:hover { background: var(--panel-hover); color: var(--text); }
+.ptabs-tab.is-on {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  color: var(--accent); font-weight: 600;
+}
+.ptabs-ico { font-size: 16px; }
+.ptabs-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* 关闭按钮 18px：页签整条才 26px 高，做成 24px 会把页签撑高。
+   命中区靠 padding 撑到 18×18 —— 桌面鼠标够用，触屏另有大屏页的 44px 规范。 */
+.ptabs-x {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; margin-right: 3px; padding: 0;
+  border: 0; border-radius: 4px; background: transparent;
+  color: inherit; cursor: pointer; opacity: .65;
+}
+.ptabs-x:hover { background: var(--panel); opacity: 1; }
+.ptabs-x .material-symbols-outlined { font-size: 14px; }
+
+.iconbtn {
+  width: 32px; height: 32px; border-radius: var(--radius-default, 6px);
+  border: 1px solid var(--line); background: var(--panel);
+  color: var(--text-2); cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.iconbtn:hover { background: var(--panel-hover); color: var(--text); }
+.iconbtn:disabled { opacity: .4; cursor: not-allowed; }
+.iconbtn .material-symbols-outlined { font-size: 18px; }
+
+/* AI 查数助手入口（2026-11-21）：图标 + AI 两字，区别于其它纯图标按钮。
+   为什么不新增 class 前缀：class 前缀守卫数行首 `.xxx`，用属性选择器
+   `.iconbtn[data-testid]` 不占前缀预算，且把样式绑在稳定标识上，不靠类名拼写。
+   ① 宽度：`.iconbtn` 默认固定 32px，塞进"图标+文字"会挤出边框贴脸 —— 改 content 撑开；
+   ② 颜色：`--accent` 品牌主色，随明暗主题与 7 套配色自动变（不写死 hex）；
+   ③ 内距：左右 var(--ui-sp-2)=8px、gap var(--ui-sp-1)=4px，都在 8px 栅格内。 */
+.iconbtn[data-testid="ai-open"] {
+  width: auto; min-width: 32px;
+  gap: var(--ui-sp-1, 4px);
+  padding-inline: var(--ui-sp-2, 8px);
+  color: var(--accent);
+}
+.iconbtn[data-testid="ai-open"] [data-ai-cap] {
+  font-size: var(--ui-fs-xs); font-weight: 500; letter-spacing: .02em;
+}
+
+.user { position: relative; }
+.avatar {
+  width: 32px; height: 32px; border-radius: 50%;
+  border: 0; cursor: pointer;
+  background: var(--accent); color: var(--accent-ink); font-weight: 700; font-size: 13px;
+}
+.menu {
+  position: absolute; right: 0; top: 40px; min-width: 180px;
+  background: var(--panel); border: 1px solid var(--line);
+  border-radius: var(--radius, 8px);
+  box-shadow: var(--shadow, 0 4px 14px rgba(15,23,42,.10));
+  padding: 6px; z-index: 50;
+}
+.menu-h { padding: 8px 10px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.menu-h b { display: block; font-size: 13px; }
+.menu-h small { font-size: 11px; color: var(--text-3); }
+.menu a {
+  display: block; padding: 8px 10px; border-radius: 6px;
+  color: var(--text-2); text-decoration: none; font-size: 13px;
+}
+.menu a:hover { background: var(--panel-hover); color: var(--danger, #dc2626); }
+
+/* ---------- 面板 ---------- */
+.panel {
+  background: var(--panel); border: 1px solid var(--line);
+  border-radius: var(--radius, 8px); overflow: hidden;
+  /* 阴影是**层次的主要承担者**，不是装饰：
+     DaisyUI 各主题的 base-100/200/300 在浅色下是 100/98/95 —— 页面底、卡片、表头
+     彼此只差 2~5% 亮度，光靠 1px 边框会糊成一片白（用户反馈"很丑"的根因）。
+     用主题自带的 --shadow（暗色主题里它更重），不写死 rgba。 */
+  box-shadow: var(--shadow);
+}
+.panel-hd {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 11px 16px; border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+.panel-hd h3 { font-size: 14px; font-weight: 700; }
+.tools { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+/* ---------- KPI ---------- */
+.kpi {
+  display: flex; align-items: center; gap: 12px;
+  background: var(--panel); border: 1px solid var(--line);
+  border-radius: var(--radius, 8px); padding: 14px 16px;
+  cursor: default; transition: border-color .15s, transform .15s;
+  /* 2026-11-11 B3：首页 KPI 卡从 <div @click> 换成 <button type="button">，
+     让 Tab / Enter / Space 天然可达，不必再加 tabindex+role+keydown 三件套。
+     button 的浏览器默认样式会盖掉上面几条，这里显式归零，保证视觉不变。 */
+  width: 100%; color: inherit; font: inherit; text-align: left;
+}
+.kpi:not(:disabled):hover { cursor: pointer; border-color: var(--accent); transform: translateY(-1px); }
+.kpi-ico {
+  width: 36px; height: 36px; border-radius: var(--radius-default, 6px);
+  display: flex; align-items: center; justify-content: center;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent); flex: 0 0 36px;
+}
+.kpi-t { font-size: 12px; color: var(--text-3); margin-bottom: 2px; }
+.kpi-v { font-size: 20px; font-weight: 700; line-height: 1.15; }
+
+/* ---------- 表格 ---------- */
+/* 列宽策略（与 app.js 的 thStyle/tblStyle 配套）：
+     · 默认 table-layout:auto —— 宽度由内容决定，"状态"不会占 90px 空一半，
+       "工单号"也不会被截断；
+     · 用户拖过表头 -> .cols-fixed（fixed 布局 + 每列像素宽），此时宽度才是精确值；
+     · .tbl-wrap 已有 overflow-x:auto，列宽总和超出容器就横向滚动，不压缩内容。 */
+.tbl-wrap { overflow-x: auto; }
+.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+.tbl th {
+  position: relative;              /* 拖拽手柄的定位基准 */
+  text-align: left; font-weight: 600; font-size: 12px; color: var(--text);
+  background: var(--panel-2); padding: 8px 10px;
+  /* 表头分隔用 --line-strong：与 --panel-2 只差 2% 亮度时，
+     细 --line 根本看不出表头在哪 */
+  border-bottom: 1px solid var(--line-strong); white-space: nowrap;
+  min-width: 72px;                 /* 自适应时的保底宽度：再窄表头就断行 */
+}
+/* 表头文字独立成块：th 里还要放绝对定位的拖拽手柄，
+   直接给 th 加省略号会把 ::before 等伪元素也一起裁掉。 */
+.tbl th .th-l {
+  display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+/* fixed 布局只在用户拖过列宽时启用 —— 默认仍让内容自己撑开 */
+.tbl.cols-fixed { table-layout: fixed; }
+/* 拖动中：禁止选中文本（否则会选出一整片表头文字，松手后还留着蓝底） */
+.tbl.cols-drag, .tbl.cols-drag * { user-select: none; }
+
+/* 列宽拖拽手柄：5px 热区贴在表头右边缘。
+   平时完全透明（不抢注意力），hover/拖动时才显出一道主色细线 ——
+   这就是"可拖动"的唯一提示，所以光标必须是 col-resize。 */
+.col-grip {
+  position: absolute; top: 0; right: 0; bottom: 0; width: 5px;
+  cursor: col-resize; user-select: none; z-index: 2;
+}
+.col-grip::after {
+  content: ""; position: absolute; top: 4px; bottom: 4px; left: 2px; width: 1px;
+  background: transparent; transition: background .12s;
+}
+.tbl th:hover .col-grip::after { background: var(--line-strong); }
+.col-grip:hover::after,
+.tbl.cols-drag .col-grip::after { background: var(--accent); }
+/* 手柄可键盘聚焦（←/→ 微调列宽）：必须给出可见的焦点环，
+   否则 Tab 到这里完全看不出来停在哪 —— 纯键盘用户会以为卡住了。 */
+.col-grip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: 4px;
+}
+
+.tbl td {
+  padding: 8px 10px; border-bottom: 1px solid var(--line);
+  vertical-align: middle; white-space: nowrap;
+}
+.tbl tbody tr:last-child td { border-bottom: 0; }
+.tbl tbody tr:hover { background: var(--panel-hover); }
+.tbl .r { text-align: right; }
+/* 负数标红：目前用于「剩余派单量」（负数 = 超派，必须人工处理）。
+   用 --danger 而不是徽标：这一格是**数量**，套个药丸框会让数字列参差不齐；
+   红色 + 加粗已经足够从一列数字里跳出来。 */
+.tbl td.neg { color: var(--danger); font-weight: 600; }
+/* ---------- 紧凑列（tight）：短内容列压到内容最小宽度 ----------
+   用户原话："达成率、状态 这几个列是可以再调低宽度的，这样可以保证下部
+   不出现滚动条；或者做成自适应；目标就是下部不出现滚动条。"
+
+   为什么用 width:1% 而不是写死像素：
+     `width:1%` 在表格布局里表示"这一列尽量窄，窄到只装得下内容"，
+     浏览器会把它压到 min-content 并把剩余空间全部分给其它列。
+     写死 60px 的问题是：中文表头"达成率"3 个字在 12.5px 字号下约 40px、
+     加上左右 padding 约 58px —— 写 60px 看着够，一旦字号/字体变一点点
+     表头就折行；而 1% + nowrap 让浏览器自己算，永远刚好装下。
+
+   为什么必须 nowrap：
+     不写的话浏览器为了压缩会把"剩余派单"折成两行，表头高度从一行变两行，
+     所有行的首格基线一起下移 —— 比出横向滚动条更难看。
+
+   ⚠ 必须写成 `.tbl th.tight` / `.tbl td.tight` 两级选择器：
+     前面有 `.tbl th { min-width: 72px }` 那条保底规则，单写 `.tight`
+     特异性不够，72px 会赢（选择列当初踩过同一个坑）。 */
+.tbl th.tight, .tbl td.tight { width: 1%; white-space: nowrap; min-width: 0; }
+/* ---------- 列顺序拖拽（2026-10-19） ----------
+   表头整格可拖（换列顺序），右边缘 5px 的手柄仍是调宽 ——
+   两套手势靠"手柄上 mousedown.stop"分开，不互相抢。
+   光标：整格 grab / 手柄 col-resize（手柄自己的规则在后面，会覆盖这条）。 */
+.tbl th[draggable="true"] { cursor: grab; }
+.tbl th[draggable="true"]:active { cursor: grabbing; }
+/* 正在拖的那一列：降透明度 + 底色，让"从哪一格拿起来的"一眼看见。
+   不改变布局（不用 transform/scale）—— 那会让表头错位、相邻列跟着跳。 */
+.tbl th.is-col-dragging { opacity: .45; background: var(--panel-2); }
+/* ⚠ 2026-10-19 撤回：这里原本有一条
+     .tbl.cols-fixed td { overflow: hidden; text-overflow: ellipsis; }
+   本意是"防止 fixed 布局下文字叠到隔壁列"，但它**制造了新的问题**：
+   列被拖窄（或用了旧版本保存的列宽）时，单号会被截断成「…」——
+   用户看到的就是「单选框后面多了 3 个点」，而且完全不知道那是什么。
+   更糟的是它掩盖了真正的原因（列宽不足），只给你一个省略号。
+   正确处理见 app.js 的 `minW`：给「工单号 / 派工单号 / 订单号」这类
+   **标识列**一个够放全长的下限，让它们根本不会被压到需要截断。
+   宁可横向滚动（操作列已经是 sticky 吸附，滚走了也能点），
+   也不要一个看不清的单号 —— 单号是我们对账时唯一的锚点。 */
+.empty-cell { text-align: center; color: var(--text-3); padding: 28px 0 !important; }
+
+/* ---------- 列表选择列（对齐 unfold / Django admin 的 changelist） ----------
+   宽度写死 36px：它是一个"开关"不是数据列，跟着内容自适应只会在
+   dense / loose 切换时左右抖一下。
+   必须用 .tbl th.sel-th 这种两级选择器压掉 `.tbl th { min-width: 72px }`
+   那条保底宽度 —— 否则 72px 的空白列会把表头第一格撑得像断了一截。
+   checkbox 用原生控件 + accent-color，不自己画一套：
+   自绘的方框要接管 checked / indeterminate / disabled / focus / 深色模式
+   五套状态，而这个开关只需要跟随主色。 */
+.tbl th.sel-th,
+.tbl td.sel-td {
+  width: 36px; min-width: 36px; max-width: 36px;
+  padding: 9px 0 9px 12px;
+}
+.tbl.dense th.sel-th,
+.tbl.dense td.sel-td { padding-top: 5px; padding-bottom: 5px; }
+.sel-box {
+  width: 15px; height: 15px; margin: 0; vertical-align: middle;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.sel-box:disabled { cursor: not-allowed; opacity: .45; }
+/* 选中行给一层极淡的主色底：勾了哪几行要能"扫一眼看出来"，
+   只靠 15px 的小方框在长表里非常容易看漏。 */
+.tbl tbody tr.is-picked > td {
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+
+/* ---------- 行首 twisty（展开 / 收起子表） ----------
+   对齐 unfold 的 changelist：第一列一个**线框小三角**，不带任何文案。
+   用户原话「这个用户很好理解，不需要文案」—— 上一版是操作列里一个
+   「展开派工」文字按钮，占了 170px 宽操作列里最显眼的一格，
+   而它只是"看子表"，不是对单据的操作，混在"开工/完工/编辑/删除"里权重不对。
+   为什么用 chevron_right + rotate(90°) 而不是换字形：
+   两个字形（chevron_right / expand_more）在 14~16px 下的视觉重心不一样，
+   切换时图标会"跳"一下；旋转同一个字形则完全连续。 */
+.tbl th.tw-th,
+.tbl td.tw-td {
+  width: 26px; min-width: 26px; max-width: 26px;
+  padding: 9px 0;
+  text-align: center;
+}
+.tbl.dense th.tw-th,
+.tbl.dense td.tw-td { padding-top: 5px; padding-bottom: 5px; }
+.tw-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; padding: 0;
+  border: 0; border-radius: 4px; background: transparent;
+  color: var(--text-3); cursor: pointer;
+  transition: transform .15s ease, color .15s, background .15s;
+}
+.tw-btn:hover { background: var(--panel-2); color: var(--text); }
+.tw-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tw-btn .material-symbols-outlined { font-size: 16px; }
+/* 展开态：三角转 90° 朝下，同时换主色 —— 颜色是第二重提示，
+   只靠方向在密集表格里不够快（"哪个是开着的"要能一眼扫出来）。 */
+.tw-btn.is-open { transform: rotate(90deg); color: var(--accent); }
+/* 内联三角（2026-10-19）：展开按钮不再占独立列，而是嵌在**工单号单元格**的
+   最前面（用户原话"放在订单头部"）。18px + 负的 vertical-align 让它跟
+   单号文字基线对齐，看起来是"单号前面那个小箭头"而不是一个独立控件。
+   注意：这里不写 border/padding —— 它共用 .tw-btn 的透明底，
+   否则单号左边会多出一个小方块。 */
+.tw-btn.tw-inline { width: 18px; height: 18px; vertical-align: -4px; margin-right: 2px; }
+.tw-btn.tw-inline .material-symbols-outlined { font-size: 16px; }
+@media (prefers-reduced-motion: reduce) {
+  .tw-btn { transition: none; }
+}
+
+/* 选中提示条 —— 固定在视口底部的批量操作浮条（unfold 的做法）。
+   ---------------------------------------------------------------------
+   第一版放在表格上方，占了一整行：勾第一行时表头往下跳一次，取消勾选又跳回来。
+   用户原话「改变了整个页面的布局，会影响操作」—— 所以改成 fixed 浮层，
+   彻底脱离文档流，勾选 / 取消都不动任何布局。
+   宽度=内容区（不是视口全宽）：left 要跳过侧边栏，否则浮条会横穿左侧导航。
+   为什么用 CSS 类而不是把浮条挪进 .main：移动 DOM 位置会让它落进
+   某个 x-if 模板分支里（模板嵌套很深），而浮条只需要"知道侧边栏多宽"这一件事。
+   .is-narrow 由 :class="{'is-narrow': navRail}" 绑定，和 .sidebar.is-rail 同步。
+   三个必要细节：
+     1) z-index 要低于 .modal（170）和 .trace 抽屉，否则弹窗底部按钮会被它压住；
+        高于 .topbar（20）是因为滚到页面中部时它必须还在最上层。
+     2) 主色**实底** + 白字：这是"你正在对一批数据操作"的状态提示，
+        权重比普通淡色提示条高；且白字压主色在深浅主题下都过 AA。
+     3) 底部浮条不可避免会盖住侧边栏最下面一小截（侧边栏是 100vh 独立滚动），
+        给它留一条 padding-bottom，滚到底也能看到最后一个菜单项。 */
+.selbar {
+  position: fixed; right: 0; bottom: 0; left: 232px; z-index: 30;
+  display: flex; align-items: center; gap: 8px;
+  height: 46px; padding: 0 20px;
+  background: var(--accent); color: var(--accent-ink, #fff);
+  font-size: 13px;
+  box-shadow: 0 -6px 18px color-mix(in srgb, #000 18%, transparent);
+  animation: selbar-in .18s ease both;
+  /* 侧边栏收起/展开有 .16s 的宽度过渡，浮条的 left 要跟得上，
+     否则会出现"侧边栏已经收好、浮条晚半拍才补位"的错位闪现。 */
+  transition: left .16s;
+}
+/* 侧边栏收起成 64px 图标列时，浮条跟着左移（宽度与 .sidebar.is-rail 一致） */
+.selbar.is-narrow { left: 64px; }
+@keyframes selbar-in {
+  from { transform: translateY(100%); opacity: 0; }
+  to   { transform: none; opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .selbar { animation: none; transition: none; }
+}
+/* 窄屏（≤900px）侧边栏是 fixed 抽屉（left:-232px 藏在视口外），**不占布局宽度** ——
+   此时浮条必须贴左边，否则左侧会空出一条 232px 的缝，看起来像浮条没对齐。
+   这条必须写在 .selbar 基础规则**之后**：媒体查询不提升特异性，
+   同特异性下按源码顺序，写在前面会被基础规则覆盖掉（改了就静默失效）。 */
+@media (max-width: 900px) {
+  .selbar, .selbar.is-narrow { left: 0; }
+}
+.selbar .material-symbols-outlined { font-size: 20px; }
+.selbar b { font-variant-numeric: tabular-nums; font-weight: 700; }
+.selbar-tip { opacity: .82; font-size: 12px; }
+/* 深底上的次级按钮：不能用 .lnk（那个是给浅底设计的深色文字，会看不见） */
+.selbar-act {
+  margin-left: auto;
+  height: 28px; padding: 0 12px;
+  border: 1px solid color-mix(in srgb, #fff 55%, transparent);
+  border-radius: 6px;
+  background: transparent; color: var(--accent-ink, #fff);
+  font: inherit; font-size: 13px; cursor: pointer;
+}
+.selbar-act:hover {
+  background: color-mix(in srgb, #fff 16%, transparent);
+  border-color: color-mix(in srgb, #fff 80%, transparent);
+}
+
+/* 行高两档：loose 办公看数，dense 车间触屏点选（选择存在 localStorage） */
+.tbl.loose td { padding: 9px 12px; }
+.tbl.loose th { padding: 9px 12px; }
+.tbl.dense td { padding: 4px 12px; font-size: 13px; }
+.tbl.dense th { padding: 5px 12px; }
+.tbl.dense .prog { height: 12px; }
+/* 操作列按钮在紧凑模式下也要留够点击热区 */
+.tbl .acts { white-space: nowrap; }
+/* 操作列按钮水平内边距压到 5px（2026-10-19）：6 个动作（派工/开工/暂停/
+   完工/编辑/删除）在 8px 下要把这一列撑到 229px，是全表第二大宽度来源。
+   5px 仍保证相邻两个词的点击热区不粘连（每边 5px，合计 10px 间隔），
+   但整列能省 ~36px —— 对"消掉底部横向滚动条"这个目标来说这是实打实的。
+   不改字号：12.5px 已经偏小，再小现场戴手套/大屏远看都吃力。 */
+.tbl .acts .lnk { padding: 4px 5px; }
+.tbl.dense .acts .lnk { padding: 6px 5px; }
+
+/* 操作列吸附在右边（position: sticky）。
+   ---------------------------------------------------------------------
+   为什么必须做：工单页列一多（11 列 + 操作）在 1600px 下整表 1409px > 容器
+   1318px，横向滚动时「操作」列被裁掉约 90px —— 用户看到的是"删除按钮只剩
+   一半"，而按钮明明在 DOM 里。更糟的是操作列是**最后一列**，滚到最右才能
+   点，等于每次操作多一步。
+   吸附之后：表格照旧横向滚动，但操作列永远贴住右边缘。
+   三个必要细节：
+     1) **不透明背景**必须给。sticky 只是视觉位移，不透明背景缺了，
+        横向滚动时下面的单元格文字会从按钮背后透出来；
+     2) 背景色要跟着行状态变（hover / 展开态），否则鼠标划过去时
+        右侧会留一条不跟着高亮的"条带"，看着像渲染错位；
+     3) z-index 只需压过普通单元格，不要压过表头 sticky 与小三角手柄。
+   为什么不改成"少放几列"：那只是把问题推给下一个新列，
+   而操作列在宽表里永远是最右边那一列，吸附是根治。 */
+.tbl th.acts-th,
+.tbl td.acts {
+  position: sticky; right: 0; z-index: 2;
+  background: var(--panel);
+  /* 左侧一条分隔线：没有它，滚动时右侧這块"悬浮区"会和内容糊在一起 */
+  box-shadow: -1px 0 0 0 var(--line);
+}
+.tbl th.acts-th { background: var(--panel-2); }
+@media (max-width: 600px) {
+  .tbl th.acts-th, .tbl td.acts { position: static; box-shadow: none; }
+}
+.tbl tbody tr:hover td.acts { background: var(--panel-hover); }
+.tbl .row-parent.is-open:not(.is-deeplink-hit):not(.is-picked) > td.acts { background: color-mix(in srgb, var(--accent) 6%, var(--panel)); }
+
+/* ── 展开区（派工子表）里的 sticky 操作列必须跟随子区底色 ──────────────
+   2026-10-26 用户报障："派工单右侧操作列 5 个按钮底色偏白，跟整体不匹配"。
+   根因不是按钮自己的背景（`.lnk` 是 transparent），而是它所在的**单元格**：
+      · 展开区 `td.sub-cell` 的底色是 `--panel-2`（浅灰）；
+      · 而 sticky 操作列固定 `background: var(--panel)`（纯白）——
+        它本来是为了横向滚动时不透出内容才必须给不透明底。
+   两条规则叠在一起，就在灰色展开区的右侧长出一条**纯白竖带**，
+   5 个按钮正好落在这条白带上，看起来像"按钮自带白底"。
+   修法：在子表上下文里让操作列改用子区的底色 —— 仍然不透明（滚动照样不透），
+   但颜色跟上环境；hover 另给一条更高特异性的规则，别把悬停反馈压掉。 */
+.tbl .sub-cell .tbl td.acts { background: var(--panel-2); }
+.tbl .sub-cell .tbl th.acts-th { background: var(--panel-2); }
+.tbl .sub-cell .tbl tbody tr:hover td.acts { background: var(--panel-hover); }
+
+/* 深链命中行（`#pageId?no=<单号>`）：从大屏/复制链接进来时要能一眼找到目标行。
+   为什么用左侧色条 + 淡底而不是整行高亮：整行高亮会和"展开态"(is-open)、
+   hover、斑马纹三种底色打架，分不清当前是哪种状态；左侧色条不改底色语义。
+   类名刻意写成 is-deeplink-hit 而不是 .active / .selected —— 这个项目里
+   通用类名已经撞过一次（.card 把机台卡片的 position 覆盖掉），
+   撞名的后果是"DOM 数对、屏幕上少东西"，极难查。 */
+.tbl .row-parent.is-deeplink-hit > td {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: inset 3px 0 0 0 var(--accent);
+}
+/* 操作列是 sticky 的（有自己的不透明底色），必须单独覆盖，
+   否则命中行的右侧会留一条不跟着高亮的"条带"。 */
+.tbl .row-parent.is-deeplink-hit > td.acts {
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+}
+html.dark .tbl .row-parent.is-deeplink-hit > td {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+html.dark .tbl .row-parent.is-deeplink-hit > td.acts {
+  background: color-mix(in srgb, var(--accent) 22%, var(--panel));
+}
+
+/* ---------- 徽标（统一语义色） ---------- */
+/* =====================================================================
+   通用统计卡（stat）
+   ---------------------------------------------------------------------
+   语义照 DaisyUI 的 stat：标题（k）/ 数值（v）/ 说明（s）三段。
+   这里只保留**一套**，其它页面（生产总览、仓库大屏、仿真）都用它 ——
+   之前生产仿真自造了 .sim-kpi，和别处卡片视觉不一致，删掉了。
+
+   ⚠ 颜色只用主题语义变量（--panel/--line/--text-3 等），**不写死 hex**：
+   换任何一套 DaisyUI 主题，这块跟着变，不会出现"某主题下白字白底"。
+
+   ⚠ 圆角与间距：bridge 层**没有** --radius-* / --space-* 变量（实测 0 个），
+   所以本文件自己定义一档，取值只允许 4 / 8 / 12 / 16 —— 不要再散写 14px/10px。
+   ===================================================================== */
+:root {
+  /* ---- 本文件内的短别名，指向 open_shared.css 的 --ui-* ----
+     为什么要这层别名：app.css 里有 15 处 `var(--radius-default, 6px)`，
+     而 `--radius-default` **从来没有被定义过** —— 全靠 var() 的 fallback 兜着。
+     那种状态叫"假统一"：值看起来是 6px，但没人能改它，改了也不生效。
+     2026-10-25 把落点补上，真正的值仍在 open_shared.css（前后台共用、机器校验）。
+     ⚠ 不要在这里写死像素值 —— 会与 --ui-* 分叉。 */
+  --radius-default: var(--ui-radius, 6px);          /* 控件圆角 */
+  --radius-card: var(--ui-radius-card, 8px);        /* 卡片圆角 */
+  --radius-pill: var(--ui-radius-pill, 999px);      /* 真胶囊（toast / 圆点按钮） */
+  --gap-card: var(--ui-sp-3, 12px);                 /* 卡片之间、卡片内小节之间 */
+  --gap-block: var(--ui-sp-4, 16px);                /* 区块之间 */
+}
+.stat-grid {
+  display: grid; gap: var(--gap-card);
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+}
+.stat {
+  background: var(--panel); border: 1px solid var(--line);
+  border-radius: var(--radius-card); padding: 14px var(--gap-block);
+  min-width: 0;
+  /* 两层之间只差 2% 亮度时，"卡片浮起来"全靠这层阴影 + 边框。
+     用主题的 --shadow（暗色主题里它自动更重），不写死 rgba。 */
+  box-shadow: var(--shadow);
+}
+.stat-k { font-size: 12px; color: var(--text-3); }
+.stat-v {
+  /* 22px 在 281~401px 宽的卡里明显偏小（用户反馈"看着空"）→ 28px。
+     数字是这类卡唯一的主角，字号要压得住留白。 */
+  font-size: 28px; line-height: 1.15; font-weight: 600; margin-top: 6px;
+  color: var(--text);
+  /* 数字用等宽字体 + tabular-nums：切换数值时不会左右抖（远看不会"跳"） */
+  font-family: var(--font-num, ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+}
+.stat-s { font-size: 12px; color: var(--text-3); margin-top: 4px; line-height: 1.5; }
+
+/* 间距 / 布局工具类（替代模板里的内联 style，取值只允许 4/8/12/16 档） */
+.mt-3 { margin-top: var(--gap-card); }
+.ml-2 { margin-left: 8px; }
+.p-4 { padding: var(--gap-block); }
+/* 面板里的小字说明：贴边对齐面板内边距，别用一次性 padding 数字 */
+.hint-inset { padding: 0 var(--gap-card) var(--gap-card); }
+.min-w-0 { min-width: 0; }        /* grid/flex 子项默认 min-width:auto 会把表格撑宽 */
+.clickable { cursor: pointer; }
+
+/* 表格列宽工具类：列宽是数据表的结构约束，但散写 style="width:110px" 会
+   让"改一处忘一处"，收敛成固定几档。只允许下面这些档位，不要现加。 */
+.tw-56 { width: 56px; } .tw-90 { width: 90px; } .tw-110 { width: 110px; }
+.tw-130 { width: 130px; } .tw-150 { width: 150px; } .tw-180 { width: 180px; }
+.tw-240 { width: 240px; }
+.tw-min-150 { min-width: 150px; } .tw-min-180 { min-width: 180px; }
+.tw-min-240 { min-width: 240px; }
+
+/* ===================== 语义徽标配色（2026-10-24 全局重做）=====================
+   徽标 = 浅底(--*-bg) + 深字(--*)，两者都来自 daisy_bridge.css 的**语义色唯一出口**。
+   曾经这里是 `color: var(--ok)`，而 --ok 当时等于 DaisyUI 的填充色
+   （oklch 76% 亮度），压在浅底上只有 1.6~3.3:1，用户看到的就是"绿色有点奇怪"。
+   现在 --ok 已改成 AA 安全的深色（≥4.5:1），实心块改用 --ok-fill，各管一件事。
+   ============================================================================= */
+.badge {
+  display: inline-flex; align-items: center; gap: 5px;
+  /* DaisyUI 的 badge 是**胶囊**：全圆角 + 略松的内距。
+     原来 4px 圆角 + 2/8 内距，在宽表里像个小方块，和"标签"的语义不符。 */
+  padding: 3px 10px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; line-height: 1.4;
+  background: var(--panel-2); color: var(--text-2);
+}
+.badge::before {
+  content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor;
+}
+/* 文字用 --*，浅底用 --*-bg。**不许**把 color 改成 --*-fill（那是给色块的亮色）。 */
+.badge.ok   { background: var(--ok-bg,   #e8f6ee); color: var(--ok,   #0f6b3a); }
+.badge.warn { background: var(--warn-bg, #fdf2e2); color: var(--warn, #8a4a08); }
+.badge.err  { background: var(--err-bg,  #fdeaea); color: var(--danger, #a51f1f); }
+.badge.info { background: var(--info-bg, #eaefff); color: var(--info, #1e40af); }
+/* 中性标签的文字色走 antd 的 `--ui-fg-2`（与品牌色解耦的半透明黑/白）。
+   实测：浅色 7.57:1、深色 6.4:1 —— 都过 4.5。用主题算出来的 `--text-3`
+   只有 3.66 / 3.96（见 open_shared.css 色彩地基里的说明）。 */
+.badge.mute { background: var(--panel-2, #f1f4f8); color: var(--ui-fg-2, #595959); }
+/* ⚠ `.badge.mute` 的文字色**不许**退回 `--text-3`（2026-10-26 实测）。
+   12px / 600 的标签按 WCAG 2.0 要 4.5:1，而 `--text-3` 在浅色下只有
+   3.66:1（深色 3.96:1）—— 实测数字，不是估计。
+   Ant Design 的规范也一样：三级灰 #8c8c8c 对白底是 3.5:1，它只用于
+   说明/占位这类**非关键**信息；标签这种要"看清写的是什么"的文本，
+   应该用二级文字（rgba(0,0,0,.65) ≈ 7:1）。
+   "更淡一点更好看"在这里是拿可读性换的 —— 不值得。 */
+
+/* ---------- 进度条 ----------
+   2026-10-19 用户反馈："进度条底色调整一下透明度；字体颜色也适配一下；
+   现在看的不明显"。原来两个问题叠在一起：
+     · 轨道底是 --panel-2（中性浅灰），日间模式下和白底只差一点点，
+       整条进度条看不出边界，"完成了多少"要靠数字猜；
+     · 文字 color: var(--text) 是深色，正好压在蓝色填充条上 ——
+       深色字 + 深蓝底，对比度最低的地方只有 2 出头，读不出来。
+   改法：轨道改成 accent 的半透明版本（明确"这是待完成的部分"），
+   文字加一层**反向描边**（日间浅描边、深色深描边），
+   这样同一种字色在"蓝条上"和"淡底上"都能读。 */
+.prog {
+  position: relative; height: 16px; min-width: 74px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border-radius: 4px; overflow: hidden;
+  /* 内描边让轨道边界清晰 —— 只靠半透明底色时，浅色主题下几乎看不见 */
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.prog i { display: block; height: 100%; background: var(--accent); transition: width .3s; }
+.prog em {
+  position: absolute; inset: 0; display: flex; align-items: center;
+  justify-content: center; font-style: normal; font-size: 11px; font-weight: 700;
+  color: var(--text);
+  /* 描边用 --panel（页面底色）而不是黑色：日间是白描边，深色模式自动变深描边。
+     一层 offset 阴影 + 一层 0 偏移光晕，10px 的小字也立得起来。 */
+  text-shadow: 0 1px 2px var(--panel), 0 0 2px var(--panel);
+}
+
+/* ---------- 状态列表 ---------- */
+.stat-list { list-style: none; padding: 10px 14px; }
+.stat-list li {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 0; font-size: 13px; border-bottom: 1px solid var(--line);
+}
+.stat-list li:last-child { border-bottom: 0; }
+.stat-list b { margin-left: auto; font-size: 14px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
+.dot.running { background: var(--ok-fill, #15803d); }
+.dot.standby { background: var(--warn-fill, #b45309); }
+.dot.fault { background: var(--danger-fill, #dc2626); }
+.dot.maintenance { background: var(--info-fill, #1d4ed8); }
+
+/* ---------- 表单控件 ---------- */
+.inp {
+  height: 32px; padding: 0 10px;
+  border: 1px solid var(--line-strong, var(--line));
+  border-radius: var(--radius-default, 6px);
+  background: var(--panel); color: var(--text);
+  font-size: 13px; font-family: inherit; min-width: 130px;
+}
+.inp:focus { outline: none; border-color: var(--accent); }
+
+.btn {
+  height: 32px; padding: 0 12px;
+  border: 1px solid var(--line); border-radius: var(--radius-default, 6px);
+  background: var(--panel); color: var(--text-2);
+  font-size: 13px; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.btn:hover { background: var(--panel-hover); color: var(--text); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn.primary:hover { background: color-mix(in srgb, var(--accent) 85%, #000); }
+html[data-accent="amber"] .btn.primary:hover { background: color-mix(in srgb, var(--accent) 85%, #fff); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn .material-symbols-outlined { font-size: 16px; }
+
+.lnk {
+  border: 0; background: none; cursor: pointer;
+  color: var(--accent); font-size: 13px; padding: 2px 6px; border-radius: 4px;
+}
+.lnk:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+/* 表格里的追溯链接：<a> 有默认下划线/蓝色，会破坏表格配色，
+   必须显式继承 accent 色并去掉下划线。 */
+.lnk-cell {
+  display: inline-flex; align-items: center; padding: 2px 4px;
+  font-weight: 600; text-decoration: none; color: var(--accent);
+  border-bottom: 1px dashed color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.lnk-cell:hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-bottom-style: solid;
+}
+/* Accent text is darker on light surfaces; filled buttons keep the chosen colour. */
+html:not(.dark) .lnk:not(:disabled),
+html:not(.dark) .lnk-cell,
+html:not(.dark) .nav-item.active,
+html:not(.dark) .ptabs-tab.is-on,
+html:not(.dark) .ptabs .ptabs-menu-item.is-on,
+html:not(.dark) .seg-b.on {
+  color: color-mix(in srgb, var(--accent) 55%, var(--text));
+}
+/* Keep link text legible on dark surfaces while preserving the selected hue. */
+html.dark .lnk:not(:disabled), html.dark .lnk-cell {
+  color: color-mix(in srgb, var(--accent) 50%, var(--text));
+}
+/* Selected navigation and segmented controls sit on dark surfaces too. */
+html.dark .nav-item.active,
+html.dark .ptabs-tab.is-on,
+html.dark .ptabs .ptabs-menu-item.is-on,
+html.dark .seg-b.on {
+  color: color-mix(in srgb, var(--accent) 42%, var(--text));
+}
+/* 行操作置灰：与 .btn:disabled 同口径，但 .lnk 是 <button>，
+   原生 disabled 已阻止点击，这里只补视觉（灰 + not-allowed 光标）。 */
+.lnk:disabled {
+  color: var(--text-3); cursor: not-allowed;
+  background: none; opacity: .55;
+}
+
+/* ---------- 触摸屏（工控机 / 平板）：高频按钮放大到 44px ----------
+   为什么必须做：工控机大概率是触摸屏，戴手套点 20px 高的行操作按钮点不中 ——
+   这不是"体验略差"，而是**反复漏提交 / 重复提交**的直接原因（数据准确性问题）。
+   为什么**只在这一段媒体查询里、只针对这 5 个按钮**：
+     无差别放大列表行会让行高上涨，1366×768 一次少看 2~3 行，
+     车间看单效率反而下降。所以只放大"会改数据"的入口：
+     行操作（认领/开始/暂停/完工）+ 弹窗主按钮（保存/提交）。
+   为什么用 any-pointer 而不是 pointer：
+     pointer 只描述"主指针"，带鼠标的触摸笔记本会报 fine —— 等于刚好漏掉
+     那批"既能触也能点"的机器；any-pointer: coarse 表示"存在触摸输入"。
+   注意：.btn 写的是固定 height:32px，min-height 更大时会胜出，不用改 height。 */
+@media (any-pointer: coarse) {
+  .tbl .acts .lnk,
+  .modal-ft .btn { min-height: 44px; }
+}
+
+/* ---------- 分页 ---------- */
+.pager {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 10px 16px; border-top: 1px solid var(--line);
+  font-size: 12px; color: var(--text-3);
+}
+.pager-b { display: flex; align-items: center; gap: 8px; }
+.pager-cur { font-weight: 600; color: var(--text-2); min-width: 58px; text-align: center; }
+
+/* ---------- 加载 / 空态 ---------- */
+.loading {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 40px; color: var(--text-3); font-size: 13px;
+}
+.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.empty { text-align: center; padding: 48px 20px; color: var(--text-3); }
+.empty .material-symbols-outlined { font-size: 44px; opacity: .5; }
+.empty h3 { font-size: 14px; margin: 10px 0 4px; color: var(--text-2); }
+.empty p { font-size: 13px; }
+/* 表格内嵌的空态：矮一些，且允许放按钮 */
+.empty.sm { padding: 26px 16px; }
+.empty.sm .material-symbols-outlined { font-size: 32px; }
+.empty.sm h3 { font-size: 13px; margin: 6px 0 3px; }
+.empty.sm p { font-size: 12px; margin-bottom: 10px; }
+
+/* ---------- 可见错误条：接口报错必须常驻，不能只靠一闪而过的 toast ---------- */
+.banner {
+  display: flex; align-items: center; gap: 8px;
+  padding: 9px 14px; border-radius: var(--radius-default, 6px);
+  font-size: 13px; border: 1px solid var(--line);
+}
+.banner .material-symbols-outlined { font-size: 18px; flex: 0 0 auto; }
+.banner .btn { margin-left: auto; height: 26px; padding: 0 10px; font-size: 12px; }
+.banner.err {
+  background: var(--err-bg, #fdecec);
+  border-color: color-mix(in srgb, var(--danger, #dc2626) 40%, var(--line));
+  color: var(--danger, #dc2626);
+}
+.banner.err .btn { color: var(--danger, #dc2626); }
+/* 成功回执 */
+.banner.ok {
+  background: var(--ok-bg, #eafaf0);
+  border-color: color-mix(in srgb, var(--ok, #15803d) 40%, var(--line));
+  color: var(--ok, #15803d);
+}
+/* 警告回执：如"已入库过，已跳过，未重复入库"——不能当成功静默吞掉 */
+.banner.warn {
+  background: var(--warn-bg, #fff7e6);
+  border-color: color-mix(in srgb, var(--warn, #b45309) 45%, var(--line));
+  color: var(--warn, #b45309);
+}
+.banner .iconbtn { margin-left: auto; width: 24px; height: 24px; }
+.banner .iconbtn .material-symbols-outlined { font-size: 16px; }
+
+/* ---------- 口径 / 只读提示条 ---------- */
+.note {
+  display: flex; align-items: flex-start; gap: 8px;
+  padding: 8px 16px; font-size: 13px; line-height: 1.6;
+  color: var(--text-2);
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--line);
+}
+.note .material-symbols-outlined { font-size: 18px; color: var(--info, #1d4ed8); }
+.note.ro-note { color: var(--warn, #b45309); }
+.note.ro-note .material-symbols-outlined { color: var(--warn, #b45309); }
+
+/* ---------- 启动失败面板 ---------- */
+.boot-error {
+  display: flex; align-items: flex-start; gap: 14px;
+  padding: 28px; margin-top: 12px;
+  background: var(--panel); border: 1px solid var(--line);
+  border-left: 3px solid var(--danger, #dc2626);
+  border-radius: var(--radius, 8px);
+}
+.boot-error > .material-symbols-outlined { font-size: 32px; color: var(--danger, #dc2626); }
+.boot-error h3 { font-size: 14px; margin-bottom: 6px; }
+.boot-error p { font-size: 13px; color: var(--text-2); margin-bottom: 12px; }
+
+/* ---------- 弹窗 ---------- */
+/* 层级：侧边栏 20 < 追溯抽屉 150 < 工艺路线浮层 160 < **模态表单 170** < Toast 200
+   为什么表单必须是 170 而不是原来的 100
+   ------------------------------------
+   原值是 100，低于追溯抽屉（150）和工艺路线浮层（160）。
+   后果是：在「工序与流程图」浮层里双击节点，工序表单**弹在浮层背面**——
+   DOM 里确实打开了、值也预填了，但用户看到的还是画布，
+   于是"双击节点不能编辑"这个 bug 一直存在且看不出来原因。
+   同理，从追溯抽屉里点编辑也是弹在抽屉后面。
+   定在 170 就同时压住两个全屏浮层，而 Toast（200）仍然在最上面。 */
+.modal { position: fixed; inset: 0; z-index: 170; }
+.modal-mask { position: absolute; inset: 0; background: rgba(15,23,42,.5); }
+/* ============ `.mask` 壳 —— 补 2026-10-26 ============
+   全站**从来没有** `.mask` 这个类的样式（`grep -rn "\.mask" static/css/` 一条都没有），
+   而 5 个弹窗用的是 `<div class="mask"><div class="modal">…</div></div>` 这套老标记：
+     收货 · 按单号入库 · 多行明细建单 · 改派货位 · 派工
+   于是它们全都没有遮罩、不居中、`.modal` 的 `position:fixed;inset:0` 还把
+   整块内容铺在页面左上角 —— 用户看到的是"弹窗叠在侧栏上、背景还透出来"。
+
+   为什么补 CSS 而不是把那 5 处改成 `.modal/.modal-mask/.modal-box`：
+   5 处模板各改一遍是这个月第 4 次同类返工，而它们内部结构（hd/bd/ft）本来就
+   是对的，缺的只是外层壳。**一处补齐，5 个弹窗同时好**；
+   以后要么统一走新壳，要么继续用 `.mask`，两条都不至于"打开是坏的"。
+
+   `> .modal` 的特异性 (0,2,0) 高于 `.modal` (0,1,0)，
+   所以能盖掉上面那个 `position:fixed; inset:0` —— 不靠源码顺序。 */
+.mask {
+  position: fixed; inset: 0; z-index: 170;
+  background: rgba(15,23,42,.5);
+  overflow-y: auto;
+}
+.mask > .modal {
+  position: relative; inset: auto;
+  margin: 6vh auto 0;
+  width: fit-content; min-width: 420px; max-width: 92vw;
+  max-height: 88vh;
+  display: flex; flex-direction: column;
+  background: var(--panel); border: 1px solid var(--line);
+  border-radius: var(--radius-default, 6px);
+  box-shadow: 0 20px 50px rgba(15,23,42,.25);
+}
+/* 宽度**按内容自适应**：原来写死 520px —— 报工（4 个字段）空出一大片白，
+   而带"仓库 / 库位 / 批次"长文案的下拉又被挤成省略号。
+     · fit-content = 有内容的宽度（下拉按最长选项撑开），
+     · min-width 兜底短表单，不让它缩成一条，
+     · max-width:92vw 兜住超长内容，永远不出屏。
+   用户拖过右下角手柄后，:style="modalStyle" 会给出精确像素宽高。 */
+.modal-box {
+  position: relative; margin: 6vh auto 0;
+  width: fit-content; min-width: 420px; max-width: 92vw;
+  max-height: 88vh;
+  display: flex; flex-direction: column;
+  background: var(--panel); border: 1px solid var(--line);
+  border-radius: var(--radius-default, 6px);
+  box-shadow: 0 20px 50px rgba(15,23,42,.25);
+}
+.modal-hd {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px 16px; border-bottom: 1px solid var(--line);
+}
+.modal-hd h3 { font-size: 14px; }
+/* 可拖动的标题栏（2026-10-19，排产预览弹窗用）：
+   光标给 move，这是"这里能抓起来"的唯一提示；user-select:none 防止
+   拖动时把标题文字一起选中（选出一片蓝底会让人以为界面坏了）。 */
+.modal-hd.is-drag { cursor: move; user-select: none; }
+.modal-bd {
+  padding: 16px; overflow-y: auto; min-width: 0;
+  /* 内容区吸收剩余高度（2026-10-19 修）：
+     排产弹窗能拖高度之后，页脚按钮会停在"内容结束的位置"——
+     视觉上就是**停在中间**，下面留一大片空白（用户报的就是这个）。
+     flex:1 让 bd 吃掉多余高度，页脚自然被推到右下角。
+     ⚠ min-height:0 不能省：flex 子项默认 min-height:auto，
+       内容高时不会收缩，overflow-y 就永远不生效（长表格会把弹窗顶出屏幕）。 */
+  flex: 1 1 auto; min-height: 0;
+}
+/* 自适应宽度的"刹车片"：
+   fit-content 会把最长的一行文字也算进 max-content，而这些弹窗里的
+   hint（"工单 WO-001：计划 100，已完工 40，剩余 60…"）往往是一整句话，
+   不加约束就会把每个弹窗都顶到 92vw —— 等于没做自适应。
+   给文字块与字段块各自封顶，弹窗宽度就落在 420~672px 这个合理区间：
+   短表单不空荡，长下拉（仓库/库位/批次）也能撑开。 */
+.modal-bd .note,
+.modal-bd .banner { max-width: 560px; }
+.modal-bd .field { max-width: 640px; }
+/* 表单弹窗（统一模态只服务表单）：默认至少 560px 宽。
+   原来是 420px —— 一列竖排时够用，改成两列网格后 420px 只能塞下两个 180px
+   的输入框，"仓库 / 库位 / 派工单"这类长下拉全被截成省略号。
+   min(560px,92vw)：大屏给足排版空间，小屏（<609px）自动收到 92vw 不出屏。 */
+.modal-box.is-form { min-width: min(560px, 92vw); }
+/* ---------- 右侧抽屉（2026-10-26）----------
+   复用 .modal 的遮罩与盒子，只把位置从"居中"改成"贴右边"。
+   为什么不新起一套 .drawer-*：遮罩、滚动、层级、关闭方式全都一样，
+   复制一份只会让"点遮罩关不关"这类行为在两个组件上分叉。 */
+.modal-box.is-drawer {
+  position: fixed; top: 0; right: 0; bottom: 0; left: auto;
+  margin: 0; height: 100vh; max-height: 100vh;
+  width: min(460px, 94vw); max-width: 94vw; min-width: 0;
+  border-radius: var(--ui-radius-card, 8px) 0 0 var(--ui-radius-card, 8px);
+  border-top: 0; border-right: 0; border-bottom: 0;
+}
+.modal-box.is-drawer .modal-bd { overflow: auto; }
+
+/* 二次确认框不走表单宽度：它只有一段后果说明 + 两个按钮，
+   560px 会显得空荡，也更容易让人以为是表单页。文案放宽到 480px 便于阅读。 */
+.modal-box.is-confirm { min-width: min(400px, 92vw); max-width: min(480px, 92vw); }
+.modal-box.is-confirm .modal-bd { padding: 14px 16px; }
+.modal-box.is-confirm .banner { margin-bottom: 0; }
+/* 明细浮层（BOM / 调度单详情）：只读表格，按内容自适应但要有下限，
+   否则 8 列的 BOM 在 420px 里会挤成一列一个字。 */
+.modal-box.is-sheet { min-width: min(720px, 94vw); max-width: min(1100px, 94vw); }
+.modal-box.is-sheet .modal-bd { max-height: 64vh; }
+.modal-box.is-sheet .modal-bd .note { max-width: none; }
+.modal-ft {
+  display: flex; justify-content: flex-end; gap: 8px;
+  /* 页脚永远贴底（配合 .modal-bd 的 flex:1）：
+     margin-top:auto 是第二道保险 —— 哪天 bd 的 flex 被改掉，
+     按钮仍然是右下角，而不是回到"内容下面"。 */
+  flex: 0 0 auto; margin-top: auto;
+  padding: 12px 16px; border-top: 1px solid var(--line);
+}
+/* 尺寸手柄（右下角）：13px 小三角，cursor:nwse-resize 是"可缩放"的通用光标。
+   用自定义手柄而不是 CSS resize:both —— 原生 resize 没有"结束"事件，
+   拿不到最终尺寸就无法持久化，下次开弹窗又回到默认大小。 */
+.modal-grip {
+  position: absolute; right: 0; bottom: 0; width: 14px; height: 14px;
+  cursor: nwse-resize; color: var(--text-3); opacity: .55;
+  background:
+    linear-gradient(135deg, transparent 0 55%, currentColor 55% 62%, transparent 62% 72%,
+                    currentColor 72% 79%, transparent 79%) no-repeat center / 10px 10px;
+}
+.modal-grip:hover { opacity: 1; color: var(--accent); }
+
+.modal-bd .banner { margin-bottom: 12px; }
+.modal-bd .note {
+  margin-bottom: 12px; border: 1px solid var(--line);
+  border-radius: var(--radius-default, 6px);
+}
+
+.field { display: block; margin-bottom: 12px; }
+.field > span { display: block; font-size: 12px; color: var(--text-2); margin-bottom: 4px; }
+.field .inp { width: 100%; }
+/* 必填标记 */
+.field .req { color: var(--danger, #dc2626); font-style: normal; margin-left: 3px; }
+/* 字段级错误 */
+.field.has-err .inp { border-color: var(--danger, #dc2626); }
+.field .ferr {
+  display: block; margin-top: 4px;
+  font-size: 12px; color: var(--danger, #dc2626);
+}
+
+/* ---------- 表单字段：横向网格（一个弹窗里排 2 列） ----------
+   原来所有字段竖排成一列，弹窗又窄又长：桌面端整片横向空间浪费，
+   一屏看不完还得滚。改成网格后，短字段并排、长字段跨列。
+   分列规则（谁占几列）在 static/js/app.js 的 formSpans() 上方的注释里。 */
+.form-grid {
+  display: grid;
+  /* 基础列宽：容器 600px、列距 18px -> (600-18)/2 ≈ 291px。
+     变量给 .field.wide / .field.stretch 算"2 倍列宽"的拉伸上限用。 */
+  --fg-col: 291px;
+  --fg-gap: 18px;
+  /* auto-fit + minmax：可用宽度够就多排一列，不够就回落；
+     每列最小 200px —— 再窄，中文标签（"超交允收率"）就会换行。 */
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  /* 行距 14px / 列距 18px：列距略大，避免把左边字段的输入框
+     和右边字段的标签看成同一个整体。 */
+  gap: 14px var(--fg-gap);
+  /* 顶部对齐：某个字段下面多一行错误文案时，不会把右边的字段一起拉高 */
+  align-items: start;
+  /* 成对字段换行时，行尾那半格留白由容器自然吸收（不加占位元素）。
+     显式写出来：不要 justify-content:center/stretch，否则留白会跑到中间，
+     看着像"这行少渲染了一个字段"。 */
+  justify-content: flex-start;
+}
+/* 网格内字段的竖间距交给 gap；.field 自带的 margin-bottom 会让行距翻倍 */
+.form-grid .field { margin-bottom: 0; }
+/* 自动跨列只有一种：wide = 2 列（名称 / 规格 / 备注 / 派工单这类长单行字段）。
+   **必须封顶 2 倍列宽**（2 列 + 中间那道列距 = 291*2+18 = 600px）：
+   字段宽度是"期望输入量"的隐式信号，8 个字符的客户款号若被拉成 900px 整行，
+   录入员会以为要填一大段，而 1366 工控机上光标横跨整屏一天要几百次。
+   grid-column 用 1 / span 2 而不是 1 / -1：-1 在列数变化时会变成"整行"。 */
+.form-grid .field.wide {
+  grid-column: 1 / span 2;
+  max-width: calc(var(--fg-col) * 2 + var(--fg-gap));
+}
+/* full = 整行，只留给 remark / description 这类**真正的长文本**字段
+   （由 fieldSpanKind 的 FIELD_FULL_KEYS 或显式 span:"all" 给出）。
+   整行与"2 倍列宽封顶"的差别只在大屏/拖宽后显现：宽格里 full 会铺满，
+   wide 到 600px 就停住留白。 */
+.form-grid .field.full { grid-column: 1 / -1; }
+/* 成对字段强制同排：pair 相同的两个字段（正宽+侧宽 / 每扎只数+每箱只数 /
+   上机长+上机宽 / 印刷方式+印刷面数）绝不能被行尾挤开 —— 1366 工控机上
+   正宽在第一行、侧宽掉到第二行，录入时视线来回扫，错行填错规格是真会发生的。
+   当前行只剩 1 格时，整组换行并从这里起排（由 app.js 的 formSpans 计算）。 */
+.form-grid .field.rowstart { grid-column-start: 1; }
+/* 可选行为（app.js 的 FORM_STRETCH_PUSHED=true）：被成对组挤开的前一个字段
+   拉宽，同样封顶 2 倍列宽，到顶留白。
+   默认 false（team-lead / 产品侧定的）：短字段保持 1 列原宽，右格留空 ——
+   同一张表单里字段宽度忽 200 忽 600 才是真的视觉失衡。 */
+.form-grid .field.stretch {
+  grid-column: 1 / -1;
+  max-width: calc(var(--fg-col) * 2 + var(--fg-gap));
+}
+/* 两列上限：.modal-bd .field 的 640px "刹车片"让内容宽落在 640px 附近，
+   而按 minmax(200px,1fr) 算，3 列只需要 636px —— 正好卡在边界上，
+   拖动几个像素就会在 2 列 / 3 列之间跳。这里显式收口到 600px：
+   表单列数属于排版约定，不该随拖动抖动。 */
+.modal-bd .form-grid { max-width: 600px; }
+/* 窄屏（手机 / 竖屏工控终端）：退成 1 列。
+   360~640px 上两列每列只剩 150px 左右，标签和输入框都要折行，比竖排更难填。
+   注意 width/full 两类的 span 必须一起改成整行：单列网格里 span 2 会
+   额外生成一条隐式列，把弹窗顶出横向滚动条。 */
+@media (max-width: 640px) {
+  .form-grid { grid-template-columns: 1fr; }
+  .form-grid .field.wide,
+  .form-grid .field.full { grid-column: 1 / -1; }
+}
+
+/* ---------- Toast ---------- */
+.toast {
+  position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%);
+  padding: 9px 18px; border-radius: 999px;
+  font-size: 13px; color: #fff; z-index: 200;
+  box-shadow: 0 6px 20px rgba(15,23,42,.25);
+}
+.toast.ok   { background: var(--ok-fill, #15803d); }
+.toast.err  { background: var(--danger-fill, #dc2626); }
+.toast.info { background: var(--info-fill, #1d4ed8); }
+
+/* ---------- 布局工具类 ----------
+ *
+ * 2026-11-20：删掉了仿 Tailwind 的 `.grid` / `.grid-cols-1` / `.sm:grid-cols-2`
+ * / `.lg:grid-cols-4` 四个类。原因不是"它们没用"，是**它们造成误判**：
+ * 项目从没引入 Tailwind（无 package.json、无构建链、无 vendor），
+ * 这 4 个类只是手抄的两个断点。但名字让人以为有完整的 Tailwind，
+ * 于是写出 `lg:grid-cols-2` 这种**不存在的类**，样式静默失效、页面塌成单列，
+ * 而且检查不报错（未知 class 在 HTML 里完全合法）。
+ *
+ * 保留 `.flex` / `.flex-col` / `.gap-*` / `.grow` / `.lg:flex-row`：
+ * 它们在 240+ 处使用，且是真实布局基础，不属于"假 Tailwind"陷阱。
+ * 栅格改用下面两个语义类 —— 名字说明用途，不假装是框架。
+ */
+
+.flex { display: flex; }
+.flex-col { flex-direction: column; }
+.gap-4 { gap: 16px; }
+.gap-6 { gap: 24px; }
+.grow { flex: 1; min-width: 0; }
+
+/* KPI 栅格：窄屏 1 列 → ≥640 两列 → ≥1024 四列（生产总览与 TOC 大屏用） */
+.kpi-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+}
+@media (min-width: 640px) {
+  .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 1024px) {
+  .kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+/* 两栏栅格：窄屏 1 列 → ≥640 两列（运营分析的两段清单用） */
+.split-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+}
+@media (min-width: 640px) {
+  .split-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (min-width: 1024px) {
+  .lg\:flex-row { flex-direction: row; }
+}
+
+@media (min-width: 901px) {
+  .nav-mobile-toggle, .nav-mobile-backdrop { display: none; }
+}
+@media (max-width: 900px) {
+  .nav-mobile-toggle { display: inline-flex; }
+  .pro-shell-active .nav-mobile-toggle { display: none; }
+  .nav-mobile-backdrop { display: block; position: fixed; inset: 0; background: rgba(0, 0, 0, .4); z-index: 59; }
+  .sidebar { position: fixed; left: -232px; transition: left .2s; z-index: 60; }
+  .sidebar.open { left: 0; }
+  .content { padding: 14px; }
+}
+
+/* ---------- 1366×768 工控机 / 车间大屏适配 ----------
+   顶栏元素较多（面包屑 + 数据范围 + 明暗 + 配色 + 刷新 + 头像），
+   窄屏下优先牺牲"数据范围"文案和配色圆点，保证操作控件不被挤出视口。 */
+@media (max-width: 1366px) {
+  .topbar { padding: 0 12px; gap: 8px; }
+  .topbar-right { gap: 6px; }
+  .content { padding: 16px 16px 48px; }
+  .panel-hd { padding: 10px 12px; }
+  .tools .inp { min-width: 108px; }
+  .admin-wrap { height: calc(100vh - 52px - 32px); }
+}
+@media (max-width: 1180px) {
+  .scope { display: none; }         /* 数据范围改由侧栏/提示体现，不再占顶栏 */
+}
+
+/* =====================================================================
+   Material Symbols 图标
+   ---------------------------------------------------------------------
+   .material-symbols-outlined 这个类原本由 unfold 的 Tailwind 包提供，
+   但 app/base.html 不加载 unfold 的 styles.css（避免 Tailwind reset
+   与 Element Plus / 自有样式冲突），所以必须在这里自己声明，
+   否则连字（ligature）不生效，图标名会以文字形式显示。
+   字体文件本身用项目自己的 /static/vendor/material-symbols/（2026-10-23 从 unfold
+   静态目录复制过来并随项目维护）—— 后台皮肤换成 django-daisy 之后不能再蹭 unfold 的目录，
+   否则这里会 404 而图标全部退化成文字。
+   ===================================================================== */
+.material-symbols-outlined {
+  font-family: "Material Symbols Outlined";
+  font-weight: normal;
+  font-style: normal;
+  font-size: 20px;
+  line-height: 1;
+  letter-spacing: normal;
+  text-transform: none;
+  display: inline-block;
+  white-space: nowrap;
+  word-wrap: normal;
+  direction: ltr;
+  -webkit-font-feature-settings: "liga";
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "liga";
+  font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 24;
+}
+
+
+/* =====================================================================
+   后台管理内嵌视图
+   ---------------------------------------------------------------------
+   注意：.admin-wrap 的完整定义在后面的「模块入口宫格」一节（统一到 6px 圆角），
+   这里只留 iframe 工具条 —— 同一选择器写两遍是上一版遗留，
+   两处的 border-radius 会互相覆盖，属于"看着能跑、改一处没反应"的坑。
+   ===================================================================== */
+.admin-bar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+.admin-crumb {
+  display: flex; align-items: center; gap: 4px;
+  font-size: 13px; color: var(--text-2);
+}
+.admin-crumb .sep { margin: 0 6px; color: var(--text-3); }
+.admin-acts { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.admin-acts .inp { min-width: 170px; }
+.admin-acts .btn { height: 32px; padding: 0 12px; text-decoration: none; }
+.admin-frame { flex: 1; width: 100%; border: 0; background: var(--bg); }
+
+/* =====================================================================
+   顶栏主题控件：日/夜单按钮 + 配色 popover
+   ---------------------------------------------------------------------
+   .seg / .seg-b 保留 —— 表格行高切换和工艺路线视图切换（canvas-tabs）还在用。
+   顶栏原来那排常驻色点（.dotbtn）已收进 popover，相关样式整体下移到 .pal-* 。
+   ===================================================================== */
+.seg {
+  display: inline-flex; align-items: center; gap: 2px;
+  padding: 2px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-default, 6px);
+}
+.seg-b {
+  width: 26px; height: 24px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 0; border-radius: 4px;
+  background: transparent; color: var(--text-3);
+  cursor: pointer;
+}
+.seg-b .material-symbols-outlined { font-size: 16px; }
+.seg-b:hover { color: var(--text); background: var(--panel-hover); }
+.seg-b.on { color: var(--accent); background: var(--panel); }
+
+/* 两个图标按钮的容器：横排、间距与其它顶栏控件一致 */
+.tb-theme { display: inline-flex; align-items: center; gap: 6px; }
+
+/* 图标按钮的"按下/展开"态：只换描边和图标色，不加阴影不加发光 */
+.iconbtn.on {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+}
+
+/* ---------- 配色 popover ---------- */
+/* 分组标题吸顶：滚到「深色系」时仍知道自己在看哪一组 */
+/* 选中态：主色描边 + 淡主色底 + 勾，强光车间屏上也分得清 */
+/* 色卡预览：外框是这套主题的**底色**，中间圆点是它的**主色**。
+   这就是"光看名字不知道长什么样"的解法 —— 底色和主色是主题的两个决定性别。 */
+
+
+/* =====================================================================
+   暗色模式适配
+   app 页面靠 <html class="dark"> 切换，必须显式覆盖语义变量
+   ===================================================================== */
+html.dark {
+  --bg:        var(--color-base-950);
+  --panel:     var(--color-base-900);
+  --panel-2:   var(--color-base-950);
+  --panel-hover: var(--color-base-800);
+  --tile:      var(--color-base-900);
+  --line:      var(--color-base-800);
+  --line-strong: var(--color-base-700);
+  --head-bg:   var(--color-base-900);
+  --text:      var(--color-base-100);
+  --text-2:    var(--color-base-300);
+  --text-3:    var(--color-base-400);
+  --accent:    var(--color-primary-500);
+  --accent-ink: #ffffff;
+  --ok-bg:     #052e16; --warn-bg: #3b2506; --err-bg: #3f1212; --info-bg: #172554;
+}
+
+html.dark body { background: var(--bg); }
+html.dark .sidebar { background: var(--panel); }
+/* 分组标题（一级菜单）不在这条里：它现在用 --text 加粗，深浅主题都成立。
+   之前写的 html.dark .nav-gtitle { color: var(--text-3) } 会把深色下的
+   一级菜单重新压回弱色 —— 日间改好了、深色没改，等于只修了一半。 */
+html.dark .brand-t small,
+html.dark .scope { color: var(--text-3); }
+html.dark .inp { background: var(--panel-2); color: var(--text); }
+html.dark .btn:not(.primary) { background: var(--panel-2); }
+/* 中性徽标（深色）：背景固定 #1e293b，文字改走 antd 的半透明白。
+   原来是 `color: var(--text-3)` —— 实测 3.96:1（12px 需 4.5），
+   而且它属于"跟着主题算出来的灰"，换个主题还会再掉。 */
+html.dark .badge.mute { background: #1e293b; color: var(--ui-fg-2, rgba(255, 255, 255, 0.65)); }
+html.dark .prog {
+  /* 深色下把轨道提亮一档：同一个 16% 的蓝色叠在深底上几乎看不出边界 */
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent);
+}
+html.dark .prog em {
+  /* 深色模式换浅字 + 深描边：--panel 在深色下是深底，若沿用日间那条
+     text-shadow 会得到"浅字 + 浅描边"，条上一片糊。 */
+  color: #f8fafc;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .8), 0 0 2px rgba(0, 0, 0, .65);
+}
+html.dark .dot { background: var(--text-3); }
+
+/* =====================================================================
+   KPI 副标题（待入库工单的"待入库数量"）
+   ===================================================================== */
+.kpi-sub { font-size: 11px; color: var(--text-3); margin-top: 2px; }
+
+/* =====================================================================
+   表单字段：后缀 / 无权限置灰
+   ===================================================================== */
+.field .fsuffix { color: var(--text-3); font-style: normal; margin-left: 3px; }
+.field .flock {
+  display: inline-block; margin-top: 4px;
+  font-size: 12px; color: var(--warn, #b45309);
+}
+.inp:disabled, select.inp:disabled {
+  background: var(--panel-2); color: var(--text-3);
+  cursor: not-allowed; opacity: .65;
+}
+
+/* =====================================================================
+   单据追溯抽屉（全屏右侧抽屉）
+   ---------------------------------------------------------------------
+   为什么全屏而不是居中弹窗：追溯内容多（时间轴 + 多张表），
+   居中弹窗在 1366×768 工控机上高度不够，底部 stage 要靠滚动才看得到，
+   而滚动条的层级在遮罩之下，容易误以为面板到底了。
+   ===================================================================== */
+/* 层级必须**高于 .modal（170）**：追溯抽屉可以从客户详情抽屉里打开（点单号），
+   两块面板都是右侧贴边、都占大半个屏。z-index 150 → 180 之前，
+   点单号的真实表现是"点了没反应" —— trace 被 170 的抽屉整个盖住。 */
+.trace { position: fixed; inset: 0; z-index: 180; }
+.trace-mask { position: absolute; inset: 0; background: rgba(15,23,42,.55); }
+/* 宽度三档自适应（原来死写 min(1080px,94vw)：1080 在 27 寸屏上仍要横向滚）：
+     窄屏(<900px) 100vw / 普通屏 86vw / 宽屏最多 1520px。
+   用户拖过左边缘后由 :style 给像素宽（CSS 里这条 clamp 仍然是"没拖过"时的默认）。 */
+.trace-box {
+  position: absolute; top: 0; right: 0; bottom: 0;
+  width: clamp(880px, 86vw, 1520px);
+  display: flex; flex-direction: column;
+  background: var(--bg);
+  border-left: 1px solid var(--line);
+  box-shadow: -12px 0 40px rgba(15,23,42,.28);
+  animation: traceIn .18s ease-out;
+  /* 与 `.modal-box.is-drawer` 对齐（2026-11-12）：同为右侧抽屉，贴边那个角不能一圆一方。 */
+  border-radius: var(--ui-radius-card) 0 0 var(--ui-radius-card);
+}
+@keyframes traceIn {
+  from { transform: translateX(24px); opacity: .4; }
+  to   { transform: translateX(0);    opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .trace-box { animation: none; }
+}
+
+/* 左边缘尺寸手柄：6px 热区 + 中间一道短竖条（明确"这里能拖"）。
+   手柄在抽屉内部左侧，压在 trace-hd/trace-bd 上面一层（z-index:2）。 */
+.trace-grip {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 6px;
+  cursor: col-resize; z-index: 2;
+}
+.trace-grip::after {
+  content: ""; position: absolute; left: 2px; top: 50%;
+  transform: translateY(-50%);
+  width: 2px; height: 44px; border-radius: 4px;
+  background: var(--line-strong); transition: background .12s;
+}
+.trace-grip:hover::after { background: var(--accent); }
+
+/* 窄屏（平板 / 手机）：拖拽失去意义，直接整屏 —— 用 !important 是因为
+   用户可能在宽屏上拖过宽度并把像素值存在 localStorage，换到窄屏时
+   内联 style 会盖住这里的 100vw。 */
+@media (max-width: 900px) {
+  .trace-box { width: 100vw !important; }
+  .trace-grip { display: none; }
+}
+
+.trace-hd {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 12px 16px; border-bottom: 1px solid var(--line);
+  background: var(--panel); flex: 0 0 auto;
+}
+.trace-hd-l { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.trace-ico { font-size: 24px; color: var(--accent); }
+.trace-hd h3 {
+  font-size: 14px; font-weight: 700;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.trace-sub {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 12px; color: var(--text-3); margin-top: 2px;
+}
+.trace-no { font-variant-numeric: tabular-nums; }
+.trace-hd-r { display: flex; gap: 8px; flex: 0 0 auto; }
+
+.trace-topbar {
+  padding: 12px 16px; border-bottom: 1px solid var(--line);
+  background: var(--panel); flex: 0 0 auto;
+}
+.trace-prog { display: flex; align-items: center; gap: 10px; }
+.trace-prog .prog { flex: 1; }
+.trace-prog-t { font-size: 12px; color: var(--text-3); white-space: nowrap; }
+/* summary 键值区：自适应列，窄屏自动折行 */
+.trace-sum {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 6px 16px; margin-top: 10px;
+}
+.trace-sum dt { font-size: 12px; color: var(--text-3); }
+.trace-sum dd {
+  font-size: 13px; color: var(--text); font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+.trace-bd { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; }
+
+/* ---------- 时间轴 ---------- */
+.tl { position: relative; padding-left: 26px; }
+/* 竖线：从第一个节点中心贯穿到最后一个节点中心，
+   用 ::before 画在 .tl 上而不是每个节点，避免最后一个节点下方多出一截。 */
+.tl::before {
+  content: ""; position: absolute; left: 9px; top: 12px; bottom: 12px;
+  width: 2px; background: var(--line);
+}
+.tl-node { position: relative; margin-bottom: 16px; }
+.tl-node:last-child { margin-bottom: 0; }
+.tl-dot {
+  position: absolute; left: -26px; top: 2px;
+  width: 20px; height: 20px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--panel); border: 1px solid var(--line);
+}
+.tl-dot .material-symbols-outlined { font-size: 14px; color: var(--ok, #15803d); }
+.tl-node.is-empty .tl-dot .material-symbols-outlined { color: var(--text-3); }
+
+.tl-body {
+  background: var(--panel); border: 1px solid var(--line);
+  border-radius: var(--radius, 8px); overflow: hidden;
+}
+.tl-h {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 12px; border-bottom: 1px solid var(--line);
+  background: var(--panel-2);
+}
+.tl-h h4 { font-size: 13px; font-weight: 700; }
+.tl-cnt { margin-left: auto; font-size: 12px; color: var(--text-3); }
+/* 空 stage 占位：灰色，明确"这一步还没发生"，而不是把整段藏起来 */
+.tl-empty {
+  display: flex; align-items: center; gap: 6px;
+  padding: 14px 12px; font-size: 13px; color: var(--text-3);
+}
+.tl-empty .material-symbols-outlined { font-size: 16px; }
+.tl-node.is-empty .tl-body { border-style: dashed; }
+.tl-node.is-empty .tl-h h4 { color: var(--text-3); }
+.tl .tbl th { font-size: 12px; }
+
+
+/* =====================================================================
+   生产总览图表区（ECharts）
+   =====================================================================
+   .chart-box **必须有高度** —— ECharts 在 0 高度容器里 init 出来的
+   是 0×0 画布，之后容器尺寸变了它也不会自己重新 measure，
+   表现就是"图表区永远空白"。这里给 min-height 兜底，
+   具体高度由模板的 :style='height:Npx' 给定。
+   ===================================================================== */
+.chart-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(440px, 1fr));
+  gap: 16px;
+}
+/* 1366×768 工控机放不下两列并排的宽图，降为一列 */
+@media (max-width: 1100px) { .chart-grid { grid-template-columns: 1fr; } }
+.chart-panel { display: flex; flex-direction: column; }
+.chart-panel .panel-hd { align-items: baseline; gap: 8px; }
+.chart-sub { font-size: 12px; color: var(--text-3); }
+.chart-body { position: relative; padding: 4px 6px 6px; }
+.chart-box { width: 100%; min-height: 260px; }
+.chart-empty {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 6px;
+  font-size: 13px; color: var(--text-3);
+  pointer-events: none;
+}
+.chart-empty .material-symbols-outlined { font-size: 32px; opacity: .45; }
+/* 加载/错误层盖在容器上方，避免容器被撑高出现跳动 */
+.chart-body > .loading,
+.chart-body > .banner { position: absolute; inset: 4px 6px; z-index: 2; }
+
+
+/* =====================================================================
+   后台管理：模块入口宫格
+   =====================================================================
+   原来是一个 12 项下拉框 —— 视觉上就是一份文件目录，
+   用户完全不知道"用户管理"该点哪。现在按"我要做什么"分组：
+   账号 / 授权 / 数据范围 / 枚举值，四件管理事务各一张卡。
+
+   视觉语言与右侧 iframe 里的 django-unfold **对齐**（统一 = 不割裂）：
+     · 卡片白底 + 1px 细边框 + 6px 圆角 + 极轻阴影（跟 unfold 的卡片同款）
+     · 图标块用 unfold 的 primary-50 底 / primary-600 图标
+     · 间距一律 16px 基准，圆角只用 6px 一档（不再 8px/9px 混用）
+   全部取 CSS 变量，明暗模式与品牌配色自动跟随，不写死任何颜色。
+   ===================================================================== */
+.admin-wrap {
+  display: flex; flex-direction: column;
+  height: calc(100vh - 52px - 80px);
+  min-height: 560px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-default, 6px);
+  overflow: hidden;
+}
+.admin-portal { padding: 16px; overflow-y: auto; }
+.admin-frame-wrap { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+
+/* 顶部说明：白底 + 左侧主色竖条（unfold 的 "description" 提示条风格） */
+.admin-note {
+  display: flex; gap: 12px;
+  padding: 12px 16px; margin-bottom: 16px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-default, 6px);
+  box-shadow: var(--shadow, none);
+  font-size: 13px; color: var(--text-2); line-height: 1.7;
+}
+.admin-note .material-symbols-outlined { font-size: 18px; color: var(--accent); flex: 0 0 auto; }
+.admin-note b { color: var(--text); }
+.admin-note p { margin: 2px 0 0; }
+
+/* ---- 5 张模块卡 ---- */
+.mod-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 16px;
+}
+.mod-card {
+  display: flex; flex-direction: column;
+  padding: 16px;
+  background: var(--panel);                     /* 与 iframe 里的白卡同底 */
+  border: 1px solid var(--line);
+  border-radius: var(--radius-default, 6px);    /* 只用 6px 一档，不再 8px/9px 混搭 */
+  box-shadow: var(--shadow, none);
+  transition: border-color .15s;
+}
+/* hover 只换边框色：抬升/缩放这类动效在列表里做多了会晃眼，
+   而"边框亮起来"已经足够表达可点击（与 .kpi / .panel 的做法一致）。 */
+.mod-card:hover { border-color: var(--accent); }
+.mod-top { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.mod-ico {
+  width: 36px; height: 36px; flex: 0 0 auto;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: var(--radius-default, 6px);
+  /* 2026-10-23 换 DaisyUI：原来直接用 unfold 的 --color-primary-50/600，
+     会跟 DaisyUI 主题的主色对不上（页面上"一半紫一半主题色"）。
+     现在走 --accent-glow（主色的淡底）与 --accent，
+     这两个值由 daisy_themes.css 按**每套主题**算好 ——
+     亮色主题是浅底 + 深主色，暗色主题是深底 + 亮主色，一套规则通吃。 */
+  background: var(--accent-glow);
+  color: var(--accent);
+}
+/* 注：原来这里还有一条 html.dark .mod-ico 覆盖（primary-500 20% 透明 + primary-300），
+   是为了修"深色模式下 primary-50 太亮、白得像块补丁"。现在 --accent-glow 本身
+   就随主题明暗变化，那条覆盖已无必要，删掉。 */
+.mod-ico .material-symbols-outlined { font-size: 20px; }
+.mod-card h4 { font-size: 14px; font-weight: 700; color: var(--text); }
+/* 一句话说明：卡片的核心价值。写"用户管理"不如写"账号增删改查 + 停用后立即无法登录" */
+.mod-desc {
+  flex: 1;
+  font-size: 13px; line-height: 1.65; color: var(--text-2);
+  margin-bottom: 16px;
+}
+.mod-ft { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+/* 与 unfold 的 primary 按钮同规格：32px 高 / 13px 字 / 6px 圆角 */
+.mod-ft .btn { height: 32px; font-size: 13px; }
+.mod-ft .lnk { font-size: 13px; padding: 4px 8px; }
+
+/* ---- 次级入口：全部后台页面（折叠） ----
+   收敛成 unfold 风格的"细边框分组"：外框一个折叠头，展开后每组一个细边框小卡。
+   不做卡片套卡片的重阴影，避免和上面的模块卡抢层级。 */
+.all-admin { margin-top: 16px; }
+.all-admin-hd {
+  display: flex; align-items: center; gap: 8px;
+  width: 100%; height: 32px; padding: 0 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-default, 6px);
+  font-size: 13px; font-weight: 600; color: var(--text-2);
+  cursor: pointer; text-align: left;
+}
+.all-admin-hd:hover { border-color: var(--accent); color: var(--text); }
+.all-admin-hd .material-symbols-outlined {
+  font-size: 18px; transition: transform .15s;
+}
+.all-admin-hd.is-open .material-symbols-outlined { transform: rotate(180deg); }
+.all-admin-hd small { font-weight: 400; color: var(--text-3); }
+.all-admin-bd {
+  padding: 12px 0 0;
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px;
+  /* 每组高度各自贴合内容：不加 align-items 时同一行的分组会被拉成等高，
+     链接少的组（如"总览"只有 1 个）里会留一大块空白。 */
+  align-items: start;
+}
+.all-admin-grp {
+  padding: 10px 12px 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-default, 6px);
+}
+.all-admin-gt {
+  font-size: 12px; font-weight: 600; letter-spacing: .4px; color: var(--text-3);
+  padding-bottom: 6px; margin-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.all-admin-lk { display: flex; flex-wrap: wrap; gap: 2px 4px; }
+.all-admin-lk .lnk { font-size: 13px; padding: 4px 8px; border-radius: 4px; }
+
+
+/* =====================================================================
+   工艺路线画布（X6）—— 独立全屏浮层
+   =====================================================================
+   .canvas-host 同样必须有确定高度：X6 会按容器尺寸算网格与视口，
+   高度为 0 时所有元素都画到视口外，表现为"打开画布一片空白"。
+   用 flex:1 + min-height:0 而不是固定 px，父级是全屏所以高度自适应。
+   ===================================================================== */
+.canvas { position: fixed; inset: 0; z-index: 160; }
+/* 复用追溯抽屉的入场动画，保证两个全屏浮层观感一致 */
+.canvas-box {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column;
+  background: var(--bg);
+  animation: traceIn .18s ease-out;
+}
+
+/* ---------- 右侧抽屉形态（2026-10-27 用户要求：工序与流程图从全屏改抽屉）
+   工艺路线和物料档案复用该布局（外层加 .canvas-drawer）；BOM 树仍保留全屏。
+   宽度给 clamp 而不是死值：1366 工控机上 68vw≈929px，8 列工序表刚好放得下；
+   再窄就整屏 —— 抽屉在 900px 以下没有意义（剩余的空间放不下表格）。 */
+.canvas.canvas-drawer {
+  /* 抽屉只占右边一部分，左边必须能看见列表并且点不动：
+     半透明遮罩兼当"点击关闭区域"（结构与 .trace 一致）。 */
+  background: rgba(15, 23, 42, .5);
+}
+.canvas.canvas-drawer > .canvas-box {
+  inset: 0 0 0 auto;
+  width: clamp(760px, 68vw, 1320px);
+  border-left: 1px solid var(--line);
+  box-shadow: -12px 0 40px rgba(15, 23, 42, .28);
+}
+@media (max-width: 900px) {
+  .canvas.canvas-drawer > .canvas-box { width: 100vw; }
+}
+
+/* ---------- 面包屑 + 视图切换 ----------
+   面包屑给"返回工艺路线列表"的路径：浮层盖住了侧边栏，
+   没有它用户关掉浮层后不记得自己在哪条路线上。 */
+.canvas-crumb {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 9px 14px 0;
+  font-size: 13px; color: var(--text-3);
+}
+.canvas-crumb .lnk { display: inline-flex; align-items: center; gap: 3px; }
+.canvas-crumb .lnk .material-symbols-outlined { font-size: 16px; }
+.canvas-crumb .sep { color: var(--line-strong); }
+.canvas-crumb-cur { font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+.canvas-crumb-name { color: var(--text-2); }
+.canvas-crumb-sub { margin-left: auto; font-variant-numeric: tabular-nums; }
+
+/* 分段按钮做视图切换：比两个菜单项少一次"我是不是换了个功能"的犹豫 */
+.canvas-tabs { margin: 8px 14px 0; align-self: flex-start; }
+/* ⚠ .seg-b 的公共样式是**纯图标按钮**（width:26px / height:24px），
+   而这里的两个按钮带文字（"工序列表" / "流程图"）。
+   只覆盖 height 不覆盖 width 的后果：文字被压进 26px 里竖着折行，
+   两个按钮叠成一坨挤在面包屑下面 —— 视觉上就是"按钮坏了"。
+   所以必须同时把 width 放成 auto + nowrap。 */
+.canvas-tabs .seg-b {
+  width: auto; min-width: 0;
+  height: 30px; padding: 0 12px;
+  gap: 5px; white-space: nowrap;
+  font-size: 13px;
+}
+.canvas-tabs .seg-b .material-symbols-outlined { font-size: 16px; }
+
+.canvas-ico { font-size: 20px; color: var(--accent); }
+.canvas-hd h3 { font-size: 14px; font-weight: 700; }
+.canvas-sub { font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.canvas-acts { display: flex; gap: 6px; flex: 0 0 auto; flex-wrap: wrap; }
+.canvas-acts .btn { height: 30px; padding: 0 10px; white-space: nowrap; }
+.canvas-bd { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+
+/* ---------- 视图一：工序列表 ----------
+   列表要能滚动（工序多的路线有几十道），所以自己带 overflow；
+   不能靠 .canvas-bd 的 overflow:hidden，那是给画布留的。 */
+.stepview {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column;
+  overflow-y: auto;
+  padding: 10px 14px 14px;
+}
+.stepview-bar {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding-bottom: 8px;
+}
+.stepview-tip {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 12px; color: var(--text-3);
+}
+.stepview-tip .material-symbols-outlined { font-size: 16px; }
+.stepview-bar .canvas-acts { margin-left: auto; }
+.stepview-tbl { overflow-x: auto; }
+/* 备注列可能很长，限宽 + 省略号 + title 全文：
+   不限宽的话一列备注就能把整个表格撑到横向滚很远 */
+.step-remark {
+  max-width: 320px; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap;
+  color: var(--text-3);
+}
+.tbl tbody tr.sel { background: var(--panel-hover); }
+.tbl .acts .lnk.danger { color: var(--danger); }
+/* 只读角色下操作列整列不渲染（x-show 在 th/td 上），
+   但给个 min-width 防止有按钮时列宽塌陷 */
+.tbl .acts .lnk[disabled] { opacity: .4; cursor: not-allowed; }
+
+/* ---------- 视图二：流程图 ---------- */
+.graphview {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column;
+  overflow: hidden;
+}
+.canvas-acts-bar { padding: 8px 14px 6px; }
+/* 选中节点操作条：固定在画布顶部一条，不跟着节点飘。
+   飘浮 tooltip 在工控机小屏上会被视口裁掉，固定条永远点得到。 */
+.node-actions {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin: 0 14px 8px; padding: 6px 10px;
+  background: var(--panel);
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  font-size: 13px;
+}
+.node-actions .na-ico {
+  display: inline-flex; align-items: center;
+  color: var(--accent);
+}
+.node-actions .na-ico .material-symbols-outlined { font-size: 16px; }
+.node-actions .na-txt { display: inline-flex; align-items: baseline; gap: 4px; }
+.node-actions .na-txt b { color: var(--text); }
+.node-actions .na-txt small { color: var(--text-3); font-size: 12px; }
+.node-actions .na-sep {
+  width: 1px; align-self: stretch; background: var(--line-strong);
+}
+.node-actions .lnk.danger { color: var(--danger); }
+
+.canvas-host {
+  position: relative; flex: 1; min-height: 0;
+  margin: 0 14px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  background:
+    /* 轻网格底纹，帮助用户感知拖拽落点（车间现场画工艺流程需要参照） */
+    linear-gradient(var(--line) 1px, transparent 1px) 0 0 / 100% 16px,
+    linear-gradient(90deg, var(--line) 1px, transparent 1px) 0 0 / 16px 100%;
+  background-color: var(--bg);
+}
+
+/* =====================================================================
+   流程图画布：工序卡片节点（X6 HTML 节点）
+   ---------------------------------------------------------------------
+   节点从"一块写着两行字的矩形"改成卡片，是为了让三种信息各自有位置：
+     · 左侧竖条   = 工艺段的状态色（与全站语义色一致）
+     · 序号徽标   = **先后顺序**，一眼可读（这是工艺图的核心信息）
+     · 主标题+副标题 = 工序名 + 「车间 · 标准工时」
+     · 右上角按钮 = 悬停才出现（不悬停时不占视觉重量）
+     · 右下角小旗 = 质检关卡
+   卡片本身**透明**：边框和底色由 X6 的 body 矩形画（这样选中/悬停/质检
+   三种描边色都在 X6 的 attrs 里统一管，明暗主题重画一次就同步）。
+   ===================================================================== */
+.mes-card {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%; height: 100%;
+  display: flex; align-items: center; gap: 8px;
+  padding: 0 10px 0 14px;
+  border-radius: 8px;
+  font-family: inherit;
+  color: var(--text);
+  /* 卡片自身不设背景/边框：交给 X6 的 body 矩形，避免双描边 */
+  background: transparent;
+  overflow: hidden;
+  cursor: grab;
+  user-select: none;
+}
+.mes-card:active { cursor: grabbing; }
+
+/* 左侧状态色竖条：普通=中性灰蓝，质检=警示黄。
+   inset 一点让它不顶到圆角外。 */
+.mes-card .mc-bar {
+  position: absolute; left: 0; top: 8px; bottom: 8px; width: 4px;
+  border-radius: 0 4px 4px 0;
+  background: var(--accent);
+  opacity: .85;
+}
+.mes-card.is-qc .mc-bar { background: var(--warn-fill); opacity: 1; }
+
+/* 序号徽标：工艺图上"谁先谁后"的第一信息源 */
+.mes-card .mc-seq {
+  flex: 0 0 auto;
+  min-width: 22px; height: 22px; padding: 0 5px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 8px;
+  background: var(--panel-hover, var(--panel-2));
+  border: 1px solid var(--line-strong);
+  color: var(--text-2);
+  font-size: 12px; font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.mes-card.is-qc .mc-seq { border-color: var(--warn); color: var(--warn); }
+
+.mes-card .mc-body {
+  flex: 1 1 auto; min-width: 0;
+  display: flex; align-items: center; gap: 8px;
+}
+.mes-card .mc-txt { min-width: 0; }
+.mes-card .mc-title {
+  font-size: 13px; font-weight: 700; line-height: 1.25;
+  color: var(--text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.mes-card .mc-sub {
+  margin-top: 2px;
+  font-size: 11px; line-height: 1.2;
+  color: var(--text-3);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 质检小旗：右下角一个角标，比"整个节点变黄"更省视觉面积，
+   又能在一眼扫过时定位到质检关卡 */
+.mes-card .mc-qc {
+  position: absolute; right: 6px; bottom: 5px;
+  padding: 0 5px; height: 14px; line-height: 14px;
+  border-radius: 4px;
+  background: var(--warn); color: #1a1206;
+  font-size: 11px; font-weight: 700;
+  letter-spacing: .5px;
+}
+
+/* 节点操作按钮：**悬停才显示**。
+   只剩「+」一个（在其后插入）；删除统一走操作条 —— 卡片上**不放破坏性操作**。
+   为什么不用 display:none：卡片 DOM 会随数据重渲染，用 display 切换会让
+   "悬停时出现"这件事参与布局；opacity 不参与布局，切换时卡片不会抖。
+   （触摸屏没有 hover，这条的后半句原来说"保证点得到"其实是个隐患：
+   看不见却可点，用户点标题会命中按钮。现在剩下的是非破坏性的 +，
+   最坏结果只是多弹一个可取消的插入表单，所以不再需要 hover 能力分叉。） */
+.mes-card .mc-acts {
+  position: absolute; top: 2px; right: 2px;
+  display: flex; gap: 10px;
+  opacity: 0;
+  transition: opacity .12s ease-out;
+  pointer-events: auto;
+}
+.mes-card:hover .mc-acts,
+.mes-card:focus-within .mc-acts { opacity: 1; }
+/* 有按钮的卡片右侧留位：按钮盖在标题上会让"点标题编辑"变成"点按钮"。
+   30px = 一个 20px 按钮 + right:2 + 一点余量。 */
+.mes-card.has-acts { padding-right: 30px; }
+.mes-card .mc-btn {
+  width: 20px; height: 20px; padding: 0; position: relative;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 4px;
+  border: 1px solid var(--line-strong);
+  background: var(--panel);
+  color: var(--text-2);
+  font-size: 13px; font-weight: 700; line-height: 1;
+  cursor: pointer;
+  pointer-events: auto;
+}
+/* 视觉 20px，命中区 30px（::before 负 inset 扩热区，零布局改动）。
+   车间工控机是触摸屏，20px 直接点偏率高。
+   gap:10px + inset:-5px 让相邻热区**恰好相接不重叠** —— 重叠会让右边的按钮
+   抢走左边按钮的点击，这类误触比点不中更糟。 */
+.mes-card .mc-btn::before {
+  content: ""; position: absolute; inset: -5px;
+}
+.mes-card .mc-btn:hover { color: var(--text); border-color: var(--accent); }
+.mes-card .mc-btn.add:hover { color: var(--ok); border-color: var(--ok); }
+/* 卡片上不再有删除按钮（.mc-btn.del 的样式已随按钮一起移除）。
+   删除走操作条 .node-actions / 工具栏的「删除选中的工序」。 */
+
+/* X6 的 foreignObject 默认 pointer-events 由框架控制：
+   卡片内容必须能接到鼠标事件，否则双击/悬停全失效。 */
+.x6-node .mes-card { pointer-events: auto; }
+
+/* ---------- 降级：X6 未加载时的纵向工序列表 ---------- */
+.canvas-nolib .nolib-list {
+  list-style: none; margin: 12px auto 14px; padding: 0;
+  max-width: 620px; text-align: left;
+}
+.canvas-nolib .nolib-list li {
+  display: flex; align-items: center; gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  font-size: 13px;
+}
+.canvas-nolib .nolib-list li + li { margin-top: 6px; }
+.canvas-nolib .nolib-list b {
+  flex: 0 0 auto; min-width: 20px; height: 20px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 8px;
+  background: var(--panel-2); border: 1px solid var(--line-strong);
+  color: var(--text-2); font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.canvas-nolib .nl-name { flex: 0 1 auto; font-weight: 600; color: var(--text); }
+.canvas-nolib .nl-sub {
+  flex: 1 1 auto; min-width: 0;
+  color: var(--text-3); font-size: 12px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.canvas-nolib .nl-empty { justify-content: center; color: var(--text-3); }
+/* 降级视图与空态在 graphview 里是兄弟节点，需要盖住画布区。
+   刻意给不透明底色：空态盖在 X6 画布上，透出底下的网格会让引导
+   文案看起来像"浮在半空的碎片"。 */
+.graphview > .canvas-fallback,
+.graphview > .empty {
+  position: absolute; inset: 44px 14px 10px; overflow-y: auto; padding: 0;
+  background: var(--bg);
+}
+.graphview > .empty { display: block; text-align: center; padding-top: 40px; }
+.canvas-fallback { overflow-y: auto; padding: 16px; }
+.canvas-ft {
+  display: flex; align-items: center; gap: 12px;
+  padding: 8px 14px;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  font-size: 12px; color: var(--text-3);
+}
+.canvas-tip { display: flex; align-items: center; gap: 6px; }
+.canvas-tip .material-symbols-outlined { font-size: 16px; }
+.canvas-ft .btn { margin-left: auto; }
+
+/* =====================================================================
+   二级菜单折叠（2026-10）
+   ---------------------------------------------------------------------
+   分组标题从纯文本改成按钮：8 组 21 项在 1366×768 上一屏放不下，
+   车间用户常用的是其中 1~2 组。只有一项的分组不给折叠按钮（见 app.js
+   canCollapseGroup），所以按钮与静态标题是两套样式。
+   ===================================================================== */
+.nav-gtitle.as-btn {
+  display: flex; align-items: center; gap: 4px; width: 100%;
+  margin: 0; padding: 8px 8px 6px;
+  background: none; border: 0; border-radius: 4px;
+  font: inherit; font-size: 13px; font-weight: 700; letter-spacing: .1px;
+  color: var(--text); text-align: left; cursor: pointer;
+  transition: background .15s, color .15s;
+}
+.nav-gtitle.as-btn:hover { background: var(--panel-hover); color: var(--text); }
+/* 键盘 Tab 到这里必须看得见：纯键盘用户不然会以为卡住了 */
+.nav-gtitle.as-btn:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 1px;
+}
+.nav-gt-t {
+  flex: 1; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+/* 展开态箭头朝下，收起态转 -90° 指右：一个图标 + 旋转，比换字形更连贯。
+   160ms/线性克制收尾，不做弹跳（车间屏幕上看久了会烦）。 */
+.nav-gchev {
+  font-size: 16px; flex: none;
+  transition: transform .16s ease;
+}
+.nav-gchev.is-collapsed { transform: rotate(-90deg); }
+@media (prefers-reduced-motion: reduce) {
+  .nav-gchev { transition: none; }
+}
+
+/* =====================================================================
+   工单列表：父行 + 派工子行
+   ---------------------------------------------------------------------
+   子行是一整行 colspan 的容器（内部另排一张小表），靠**左缩进 + 左侧竖线**
+   表达从属关系 —— 只用背景色深浅区分，在车间强光下的廉价屏上几乎看不出来。
+   ===================================================================== */
+.tbl .acts .lnk .act-ico {
+  font-size: 16px; vertical-align: -3px; margin-right: 1px;
+}
+/* 工单号后面的「派工 N 张 / 未派工」注脚：比正文小一号，不抢工单号本身。
+   0 张时进一步降灰（未派工是正常状态，不用警告色）。 */
+.wo-cnt {
+  margin-left: 6px; font-size: 11px; white-space: nowrap;
+  color: var(--text-2);
+}
+.wo-cnt.is-zero { color: var(--text-3); opacity: .85; }
+
+.tbl .row-parent.is-open:not(.is-deeplink-hit):not(.is-picked) > td {
+  background: color-mix(in srgb, var(--accent) 6%, var(--panel));
+}
+/* 1px 分隔线：多个 tbody 并列后 `tr:last-child` 会在每个组里都命中，
+   把分隔线全吃掉 —— 这里按"父行"补回来（选择器权重高于原规则）。 */
+.tbl .row-grp > tr.row-parent > td { border-bottom: 1px solid var(--line); }
+
+.tbl .sub-row > td.sub-cell {
+  padding: 0;
+  white-space: normal;          /* 子行里有说明文字，必须允许换行 */
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--line-strong);
+}
+.sub-wrap {
+  padding: 10px 12px 12px 34px;  /* 左缩进 = 挂在上面那张工单下的视觉从属 */
+  border-left: 3px solid var(--accent);
+  position: sticky; left: 0; max-width: min(100%, max(280px, calc(100vw - 310px))); overflow-x: auto;
+}
+.sub-hd {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  margin-bottom: 10px;
+  font-size: 13px; color: var(--text-2);
+}
+.sub-hd .material-symbols-outlined { font-size: 16px; color: var(--text-3); }
+.sub-hd b { color: var(--text); }
+.sub-hd .sub-note {
+  flex: 1; min-width: 0; color: var(--text-3); font-size: 12px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.sub-state {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 2px; font-size: 13px; color: var(--text-2);
+}
+.sub-state.err { color: var(--danger); }
+.sub-state.empty { align-items: flex-start; color: var(--text-2); }
+.sub-state.empty .material-symbols-outlined { font-size: 20px; color: var(--text-3); }
+.sub-state.empty b { display: block; color: var(--text); margin-bottom: 2px; }
+.sub-state.empty p { margin: 0; color: var(--text-3); font-size: 12px; }
+/* 内侧小表 —— 2026-10 从"7 列 dense 小一号"改成与父行**同级**：
+   用户原话"派工单需要再拉大一点，太小了，跟工单不是很和谐"。
+   具体做法：
+     · 去掉 dense（dense 的 11px 字号正是"看着像截图"的原因）；
+     · 字号 13px = 父行正文；行高/内边距比父行略紧（它是从属明细，
+       但不能紧到读不出数字）；
+     · 宽度随可用空间展开并限制最大宽度，减少大片空白，避免宽屏过度拉伸；
+     · min-width 提到 760px：10 列 + 状态徽标 + 6 个操作按钮，
+       再窄就会把「删除」挤出去。
+   只在这里覆盖 .tbl 的 padding，不碰主表 —— 主表还有 dense 开关在用。 */
+.sub-tbl { width: 100%; max-width: 1600px; min-width: 760px; }
+.sub-tbl th {
+  background: color-mix(in srgb, var(--accent) 5%, var(--panel-2));
+  padding: 8px 14px; color: var(--text-2);
+  font-size: 12px; letter-spacing: .02em;
+}
+.sub-tbl td { padding: 9px 14px; font-size: 13px; }
+.sub-tbl .sub-no { color: var(--text); font-weight: 600; }
+/* 进度条在子行里要细一点，否则一行被撑得比父行还高 */
+.sub-tbl .sub-prog { min-width: 96px; }
+/* 子行操作按钮：和父行操作列同一套 .lnk 语言，但按钮之间留 10px，
+   戴手套点 6 个挨在一起的按钮一定会点错。 */
+.sub-tbl td.acts { white-space: nowrap; }
+.sub-tbl td.acts .lnk { margin-left: 10px; }
+.sub-tbl td.acts .lnk:first-child { margin-left: 0; }
+
+/* 窄窗口下子表操作列吸附会盖住进度和状态；随表格滚动可完整查看各列。
+   主工单操作列仍保持吸附，避免影响常用操作入口。 */
+@media (max-width: 1500px) {
+  .tbl .sub-cell .sub-tbl td.acts { position: static; box-shadow: none; }
+}
+/* 计划 / 已派 / 差额：一行三个数必须一起读得出来，所以给等宽数字 + 分隔符。
+   超派（已派 > 计划）标红：后端 dispatch_from_work_order 会拒，但界面上
+   先让人看见，不必等点了才知道。 */
+.sub-qty {
+  font-size: 12px; color: var(--text-2); white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 8px; border-radius: 999px;
+  background: var(--panel); border: 1px solid var(--line);
+}
+.sub-qty.is-over {
+  color: var(--danger); border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+.sub-hd .sub-ro { margin: 0 0 6px; }
+.sub-more {
+  display: flex; align-items: center; gap: 6px;
+  margin-top: 6px; font-size: 12px; color: var(--text-3);
+}
+.sub-more .material-symbols-outlined { font-size: 14px; }
+
+/* =====================================================================
+   就地编辑单元格（Notion 式：点单元格 → 改 → Enter/失焦 → 弹确认）
+   ---------------------------------------------------------------------
+   最关键的一条：编辑层是**绝对定位**的，不参与表格布局。
+   若把 <input> 直接塞进 <td> 的常规流里，input 的默认宽度（size=20 ≈ 180px）
+   会把这一列撑宽，整张表重排一次 —— 用户看到的就是"点一下格子整行抖一下"，
+   而且因为列宽是内容自适应（table-layout:auto），抖完还会停在新的宽度上。
+   叠一层 + 固定宽度 100%（相对 td）就没有这个问题：td 宽度由原文本决定，
+   input 只是盖在它上面。
+   td 必须 position:relative 才能让绝对定位以它为参照 —— 只给可编辑的
+   td 加（.cell-can），避免给 20 行 × 10 列都加上定位上下文。
+   ===================================================================== */
+.tbl td.cell-can { position: relative; }
+.tbl .cell-ed {
+  cursor: text;
+  border-radius: 4px;
+  /* 用一条虚下划线暗示"这里能改"，而不是加背景色 ——
+     背景色会和行 hover / 展开态的底色打架，也会让整张表看起来像一堆输入框。 */
+  box-shadow: inset 0 -1px 0 0 var(--line-strong);
+}
+.tbl .cell-ed:hover {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  box-shadow: inset 0 -1px 0 0 var(--accent);
+}
+.tbl .cell-in {
+  position: absolute; inset: 2px 4px;
+  width: calc(100% - 8px); min-width: 64px;
+  padding: 2px 6px;
+  font: inherit; color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  outline: none;
+  z-index: 2;
+  /* 阴影而不是增加边框宽度：加边框会让 input 比 td 高 2px，行高跟着变 */
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+/* 深色主题下 color-mix 的 10% accent 几乎看不见，提到 18% 保证"能点"看得出来。
+   选择器口径与全站一致：明暗是 html.dark 这个 class（见 app.js applyMode），
+   不是 data-theme 属性 —— 写错属性名会静默不生效，且只在深色下才看得出。 */
+html.dark .tbl .cell-ed:hover {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+/* 外链型菜单（数字孪生大屏）：名字后面挂一个"小窗户"图标。
+   点它会离开带侧边栏的工作台，不提前说明的话用户会以为侧边栏丢了。 */
+.nav-item .nav-ext { font-size: 14px; flex: none; color: var(--text-3); }
+
+/* =====================================================================
+   BOM 结构树（全屏浮层，左树 + 右明细）
+   =====================================================================
+   为什么缩进用 padding 而不是嵌套 ul/li：树是线性化渲染的（一个 x-for 出所有可见行），
+   缩进只由 depth 决定，这样折叠/展开不会重建整棵 DOM，也便于自动化脚本按
+   [data] 顺序断言"第几层"。depth 来自 level，**不解析 path**。
+   ===================================================================== */
+/* ===================== 两栏布局 .split（2026-10-25 收口） =====================
+   同一个"左树右详情"原来有 **四套实现、三套断点**：
+     .bomtree     flex，左 46% + min-width 320，**无断点**
+     .org-layout  flex，gap 16 + 左固定 320 + max-height calc(100vh-220px)，断点 无
+     .tp-cols     grid 两等分 + gap 16，断点 1000
+     .ml-grid     grid 两等分 + gap 12，断点 1100
+   结果是同类页面在不同屏上表现不一致，且每新增一页都要重新决定一遍参数
+   —— 这正是"做着做着就没规范"的机制。
+
+   收敛成一套：栏宽 / gap / 断点 / 是否撑高，全由修饰类决定。
+     <div class="split is-fill is-wide-left">   左树右详情（树栏撑高、自己滚）
+     <div class="split is-even">                主从两栏（两列等宽）
+   ========================================================================== */
+.split {
+  --split-left: 320px;
+  --split-gap: var(--ui-sp-4, 16px);   /* 统一 16：原来有 0 / 12 / 16 三套 */
+  display: grid;
+  grid-template-columns: var(--split-left) minmax(0, 1fr);
+  gap: var(--split-gap);
+  align-items: start;
+  min-height: 0;
+}
+/* 主从两栏：两列等宽 */
+.split.is-even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+/* 左树右详情：树栏要宽一些（BOM 树左侧要放产品下拉，320 不够） */
+.split.is-wide-left { --split-left: 46%; }
+/* 撑满可用高度：树栏自己滚，右栏跟着长 */
+.split.is-fill { flex: 1 1 auto; align-items: stretch; }
+.split.is-fill > .split-left {
+  display: flex; flex-direction: column; min-height: 0;
+  max-height: var(--split-max-h, calc(100vh - 220px));
+  overflow: hidden;
+}
+.split-left, .split-right { min-width: 0; min-height: 0; }
+.split-right { display: flex; flex-direction: column; }
+/* 栏内工具条 / 标题行 / 滚动体（原 bomtree-bar / bomtree-detail-hd / bomtree-tree）*/
+.split-bar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 8px 12px; border-bottom: 1px solid var(--line);
+}
+.split-hd {
+  display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
+  padding: 9px 14px 7px; border-bottom: 1px solid var(--line);
+  font-size: var(--ui-fs-sm, 13px);
+}
+.split-body { flex: 1 1 auto; overflow: auto; min-height: 0; padding: 4px 0 12px; }
+
+/* 断点统一 1100 —— 原来 1000 / 1100 / 无 三套，等于三块屏三种折叠时机 */
+@media (max-width: 1100px) {
+  .split, .split.is-even, .split.is-wide-left { grid-template-columns: minmax(0, 1fr); }
+  /* 贴成单列后树栏不能吃掉整屏：限 40vh，右栏才看得见。
+     这条原来只在组织架构的 900 断点里写，BOM 树漏了 —— 泛化后两页一致。 */
+  .split.is-fill > .split-left { max-height: 40vh; }
+}
+
+.canvas-bd.bomtree-bd { display: flex; flex-direction: column; overflow: hidden; }
+
+/* ---------- 原「BOM 单明细浮层」的 .bomtree-lines-bd 已删除（2026-10-27 二次改造）----------
+   那个浮层整块退役：行明细搬进 BOM 维护页的右栏，外壳改用通用的 .split / .split-right，
+   不再需要一条"浮层专用的表容器"规则。留着就是死代码 —— 下一个人会以为还有第二处用它。 */
+/* 基准量条：根行（产品本身的计划量）。单独一行、不进物料表 ——
+   它不是"用多少料"的行，能改却不生效。 */
+.bomtree-base {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 13px; color: var(--text-2);
+}
+.bomtree-base b { color: var(--text); font-variant-numeric: tabular-nums; }
+/* 层级提示图标：只做视觉引导（子件数已在「子件」列给出），所以压小、降噪。
+   ⚠ 三个类都用 `bomtree-` 前缀而不是新造 `bomlines-`：
+   本项目有一道机器校验（tools/check_class_prefix.py）专门挡"又造一套页面私有词汇"，
+   而这两个浮层本来就是同一族（BOM 的两种看法），共用前缀是它的本意。 */
+.bomtree-caret { font-size: 14px; color: var(--text-3); vertical-align: -3px; }
+.bomtree-matname { margin-left: 6px; color: var(--text-2); }
+/* 消耗工序下拉：宽度够放「质检入库」四个字，但不占满整列
+   （占满会把右侧「子件/备注/操作」挤成折行） */
+.bomtree-ops { min-width: 110px; max-width: 160px; }
+
+.bomtree-sel { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-3); }
+.bomtree-sel select {
+  height: 30px; min-width: 260px; max-width: 380px;
+  background: var(--panel); color: var(--text);
+  border: 1px solid var(--line); border-radius: 6px; padding: 0 8px;
+  font: inherit; font-size: 13px;
+}
+@media (max-width: 600px) {
+  [data-testid="bom-page"] .bomtree-sel { min-width: 0; width: 100%; }
+  [data-testid="bom-page"] .bomtree-sel select { min-width: 0; max-width: 100%; flex: 1; }
+}
+.split-bar .btn { height: 30px; padding: 0 10px; white-space: nowrap; }
+
+/* ---------- 左：树 ---------- */
+.bt-row {
+  display: flex; align-items: center; gap: 6px;
+  min-height: 30px; padding: 3px 10px 3px 0;
+  font-size: 13px; color: var(--text-2);
+  cursor: pointer; border-left: 2px solid transparent;
+}
+.bt-row:hover { background: var(--panel-hover); color: var(--text); }
+.bt-row.cur { background: var(--panel-hover); border-left-color: var(--accent); color: var(--text); }
+/* kind 差异：图标不同 + 右侧文字标签（不只靠颜色，色盲可读） */
+.bt-row.kproduct { font-weight: 650; color: var(--text); }
+.bt-ico { font-size: 16px; color: var(--text-3); flex: 0 0 auto; }
+.bt-ico.k-product { color: var(--accent); }
+.bt-ico.k-bom { color: var(--text-2); }
+.bt-tw {
+  width: 18px; height: 18px; flex: 0 0 18px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: none; border: 0; color: var(--text-3); cursor: pointer;
+}
+.bt-tw .material-symbols-outlined { font-size: 18px; }
+.bt-tw.ghost { cursor: default; }
+.bt-label {
+  flex: 0 1 auto; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.bt-kind {
+  flex: 0 0 auto; font-size: 11px; color: var(--text-3);
+  border: 1px solid var(--line); border-radius: 4px; padding: 0 4px;
+}
+.bt-qty {
+  margin-left: auto; flex: 0 0 auto;
+  font-size: 12px; color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+/* 重复出现的物料：虚线左边 + 徽标。不折叠（用户要数"用了几种料"），
+   但**不展开它的下级**，避免同一棵子树出现两遍。 */
+.bt-row.rep { border-left-style: dashed; border-left-color: var(--warn); }
+.rep-badge { background: var(--warn-bg); color: var(--warn); border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent); }
+
+/* ---------- 右：明细 ---------- */
+.bomtree-hint { font-size: 11px; color: var(--text-3); }
+.split-right .tbl-wrap { flex: 1 1 auto; overflow: auto; padding: 0 6px 12px; }
+
+/* ---------- warnings 条 ---------- */
+.bomtree-warns {
+  flex: 0 0 auto; max-height: 30%; overflow: auto;
+  padding: 4px 14px 4px; border-bottom: 1px solid var(--line);
+}
+.bw-hd {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  font-size: 12px; color: var(--text-3); padding: 2px 0 3px;
+  position: sticky; top: 0; background: var(--bg); z-index: 1;
+}
+.bw-hd .material-symbols-outlined { font-size: 16px; }
+.bw-cnt { border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; font-size: 11px; }
+.bw-toggle { margin-left: auto; height: 24px; padding: 0 8px; font-size: 12px; }
+.bw-list { padding-bottom: 2px; }
+.bw {
+  display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap;
+  padding: 2px 0; font-size: 12px; color: var(--text-2);
+}
+.bw-ico { font-size: 16px; color: var(--text-3); flex: 0 0 auto; }
+.bw-sev { flex: 0 0 auto; font-size: 11px; padding: 0 5px; border-radius: 4px;
+  border: 1px solid var(--line); color: var(--text-3); }
+.bw.err .bw-ico { color: var(--danger); }
+.bw.err .bw-sev { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.bw.warn .bw-ico { color: var(--warn); }
+.bw.warn .bw-sev { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+  background: var(--warn-bg); }
+.bw-txt { flex: 1 1 auto; min-width: 0; color: var(--text); }
+.bw-conf { font-size: 11px; color: var(--warn); }
+.bw-act { flex: 1 1 100%; padding-left: 22px; font-size: 11px; color: var(--text-3); }
+.bw[data-code] { cursor: help; }
+.bomtrunc { margin: 8px 14px 0; }
+
+/* 环：数据缺陷，必须比"重复"更醒目（重复是正常现象）。用 ✕ 语义 + 高对比红。 */
+.cyc-badge {
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+  color: var(--danger);
+  border: 1px solid color-mix(in srgb, var(--danger) 55%, transparent);
+  font-weight: 700;
+}
+.bt-row.cyc { border-left-color: var(--danger); }
+.bt-row.rep.cyc { border-left-color: var(--danger); }
+.bomcycl { margin: 8px 14px 0; }
+
+/* 树顶口径声明：一行、低对比，但必须可读（它不是装饰，是防"把估算当实测"的护栏） */
+.bomnote {
+  display: flex; align-items: flex-start; gap: 7px;
+  margin: 6px 14px 0; padding: 6px 9px;
+  font-size: 12px; line-height: 1.5; color: var(--text-2);
+  background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px;
+}
+.bomnote .material-symbols-outlined { font-size: 16px; color: var(--text-3); flex: 0 0 auto; }
+.bomnote b { color: var(--text); font-weight: 650; }
+
+/* ---------- 口径说明：折叠版（2026-10-25） ----------
+   原先是两段常驻长文本，在 1440px 宽屏上各折 2 行、合计吃掉首屏约 90px，
+   把 BOM 树挤到下面 —— 而这一页的主语是树。改成 <details> 折叠：
+   默认只留一行摘要，点开才是完整说法（信息一个字没删）。
+   行宽上限 92ch ≈ 46 个中文字：再宽的话眼睛回行会跳行，长句反而更难读。 */
+.bomnote-fold { display: block; padding: 0; }
+.bomnote-fold > summary {
+  display: flex; align-items: center; gap: 7px;
+  padding: 6px 9px; cursor: pointer; list-style: none;
+  font-size: var(--ui-fs-xs, 12px); line-height: 1.5; color: var(--text-2);
+}
+.bomnote-fold > summary::-webkit-details-marker { display: none; }
+.bomnote-fold > summary .bn-sum { flex: 1 1 auto; min-width: 0; }
+/* 展开/收起文字用伪元素，避免再往模板里塞两个 x-show 分支 */
+.bomnote-fold > summary .bn-more { flex: 0 0 auto; color: var(--accent); font-weight: 600; }
+.bomnote-fold:not([open]) > summary .bn-more::after { content: "展开"; }
+.bomnote-fold[open] > summary .bn-more::after { content: "收起"; }
+.bomnote-fold[open] > summary { border-bottom: 1px solid var(--line); }
+.bn-body { display: flex; flex-direction: column; gap: 5px; padding: 7px 9px 8px 31px; }
+.bn-item {
+  display: flex; align-items: flex-start; gap: 7px;
+  max-width: 92ch;
+  font-size: var(--ui-fs-xs, 12px); line-height: 1.6; color: var(--text-2);
+}
+.bn-item .material-symbols-outlined { font-size: 16px; color: var(--text-3); flex: 0 0 auto; }
+.bn-item b { color: var(--text); font-weight: 650; }
+
+/* 「行业」标记：小、但必须看得见（它是"这个数不是实测"的唯一逐行证据） */
+.illus-badge {
+  margin-left: 4px; font-size: 11px; padding: 0 3px; border-radius: 4px;
+  background: var(--warn-bg); color: var(--warn);
+  border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
+  vertical-align: 1px;
+}
+.dnitem { display: block; }
+.dnitem + .dnitem { margin-top: 2px; }
+
+/* =====================================================================
+   产品档案（三 Block 竖向、不等高）
+   =====================================================================
+   不等高是**刻意的**：① 是身份（短）、② 是摘要（≤6 行）、③ 在 80% 产品上是空的。
+   三块等分会把空的那块撑成一屏白（业务实测 32/40 无 BOM）。
+   ===================================================================== */
+.pd-bd { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 16px; overflow-y: auto; }
+.pd-meter {
+  display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+  padding: 7px 10px; border-radius: 6px; font-size: 13px;
+  border: 1px solid var(--line); background: var(--panel-2); color: var(--text-2);
+}
+.pd-meter .material-symbols-outlined { font-size: 16px; }
+.pd-meter.is-miss { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
+.pd-meter-hint { color: var(--text-3); font-size: 12px; }
+
+.pd-block {
+  border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
+  border-left: 2px solid var(--accent);
+}
+.pd-hd {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 13px;
+}
+.pd-hd-btn { cursor: pointer; }
+.pd-hd-btn:hover { background: var(--panel-hover); }
+.pd-no { color: var(--accent); font-weight: 700; }
+.pd-chip {
+  font-size: 11px; padding: 0 6px; border-radius: 4px;
+  border: 1px solid var(--line); color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.pd-chip.soft { color: var(--text-3); }
+.pd-chip.warnc { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+  background: var(--warn-bg); }
+.pd-fold { margin-left: auto; color: var(--text-3); font-size: 12px; }
+.pd-link { color: var(--accent); font-size: 12px; cursor: pointer; }
+.pd-link:hover { text-decoration: underline; }
+
+/* ① 名片行：比普通字段显眼一级（它是这一页的第一判断） */
+.pd-name { padding: 10px 12px 2px; font-size: 16px; font-weight: 700; color: var(--text); }
+.pd-grid {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px 14px; padding: 10px 12px 12px;
+}
+@media (max-width: 600px) { .pd-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.pd-f { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pd-f small { font-size: 11px; color: var(--text-3); }
+.pd-f span { font-size: 13px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-attr em { font-style: normal; color: var(--text-3); font-size: 11px; }
+
+.pd-body { padding: 8px 12px 12px; }
+.pd-hint {
+  display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+  font-size: 12px; color: var(--text-2); padding: 4px 0;
+}
+.pd-hint.warnc { color: var(--warn); }
+.pd-hint.err { color: var(--danger); }
+.pd-tbl { margin-top: 4px; }
+.pd-open { margin-left: auto; height: 26px; padding: 0 10px; }
+
+/* 产品编码做成二级页入口：看起来像链接，但仍是按钮（键盘可达） */
+.plink { color: var(--accent); font: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.plink:hover { text-decoration: underline; }
+/* 块内编辑：表格里的输入控件保持表格密度，不要撑高行 */
+.pd-edit-table td { padding: 2px 4px; }
+.pd-inp {
+  width: 100%; height: 26px; padding: 0 6px; box-sizing: border-box;
+  background: var(--panel-2); color: var(--text);
+  border: 1px solid var(--line); border-radius: 4px; font: inherit; font-size: 13px;
+}
+.pd-inp[disabled], .pd-inp[readonly] { opacity: .65; cursor: not-allowed; }
+.pd-actions { display: flex; gap: 6px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+.pd-actions .btn { height: 26px; padding: 0 10px; }
+.pd-msg { color: var(--ok, #22c55e); font-size: 12px; }
+.pd-msg.err { color: var(--danger); }
+
+/* 急停：人按的（要人复位），与"故障"（设备坏的，要维修）**必须不同色**。
+   用橙而不是红 —— 红留给"故障/失败"这类需要维修或已失败的状态。 */
+.badge.estop {
+  background: color-mix(in srgb, #f59e0b 22%, transparent);
+  color: #f59e0b;
+  border: 1px solid color-mix(in srgb, #f59e0b 55%, transparent);
+}
+
+/* 详情弹窗顶部只读进度：复用列表 .prog 的条（宽度/颜色都在那里），
+   这里只负责把"计划 / 完成 / 百分比"排在条上方。
+   深色主题不用另写：`.prog` 的底色已由 `html.dark .prog` 单独给了口径（见 853 行附近），
+   文字色走 --text / --text-3（项目没有 --muted 这个变量，写错会静默失效）。 */
+.dlg-prog { margin: 0 0 10px; }
+.dlg-prog-hd {
+  display: flex; align-items: baseline; justify-content: space-between;
+  gap: 12px; margin-bottom: 4px; font-size: 13px;
+}
+.dlg-prog-hd em { font-style: normal; color: var(--text-3); }
+.dlg-prog-hd b { font-weight: 600; }
+.dlg-prog-sep { color: var(--text-3); margin: 0 6px; }
+.dlg-prog-pct { font-variant-numeric: tabular-nums; }
+
+/* =====================================================================
+   组织架构：左树 + 右列表
+   ---------------------------------------------------------------------
+   两栏固定比例（树 320px，可滚动）；窄屏退成上下堆叠。
+   颜色只用项目里**已定义**的变量（--text / --text-3 / --panel-2 / --accent / --line）。
+   写一个不存在的变量名（如 --muted）不会报错，只会静默失效 —— 这类错误最难查。
+   ===================================================================== */
+.org-tree-tools { display: flex; gap: 8px; padding: 0 12px 8px; }
+.org-tree-tools .inp { flex: 1 1 auto; min-width: 0; }
+.org-list { list-style: none; margin: 0; padding: 4px 6px 10px; overflow: auto; flex: 1 1 auto; }
+.org-node {
+  display: flex; align-items: center; gap: 6px;
+  padding: 5px 8px; border-radius: 6px; cursor: pointer;
+  color: var(--text); font-size: 13px; line-height: 1.4;
+}
+.org-node:hover { background: var(--panel-2); }
+.org-node.is-sel { background: var(--accent); color: var(--accent-ink); }
+/* 人数徽标（.badge.mute）**自带浅底** --panel-2，日间近白。
+   只把 color 刷白 = 白字压浅底，实测对比度约 1.1:1，等于看不见。
+   所以选中态必须连**底色一起换**，且要往**暗**里换、不是往亮里换：
+     · 半透明白（24%）压在紫底上 -> 合成 rgb(136,139,244)，白字对比度 2.98:1
+       —— 比 1.1 好很多，但小字仍不到 AA 的 4.5；
+     · 半透明黑（22%）压上去 -> 合成 rgb(77,80,188)，白字对比度 6.58:1。
+   方向反了一个量级，所以用黑不用白。
+   深浅主题都成立：--accent 在两边都是饱和色，不需要再分主题写一份。
+   `.org-ws` 的边框同理 —— 它默认 var(--line)，在紫底上会显得像脏边。 */
+.org-node.is-sel .org-people {
+  background: color-mix(in srgb, #000 22%, transparent);
+  color: var(--accent-ink);
+  opacity: 1;
+}
+.org-node.is-sel .org-ws {
+  color: var(--accent-ink);
+  border-color: color-mix(in srgb, #fff 42%, transparent);
+  opacity: .95;
+}
+.org-node.is-sel .org-ico { color: var(--accent-ink); opacity: .9; }
+.org-node.is-match { outline: 1px dashed var(--accent); }
+.org-twist {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; flex: 0 0 18px;
+  border: 0; background: transparent; color: var(--text-3); cursor: pointer; padding: 0;
+}
+.org-twist .material-symbols-outlined { font-size: 16px; }
+.org-twist.is-blank { cursor: default; }
+.org-ico { font-size: 16px; color: var(--text-3); flex: 0 0 16px; }
+.org-name { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.org-people { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+.org-ws {
+  flex: 0 0 auto; font-size: 11px; color: var(--text-3);
+  border: 1px solid var(--line); border-radius: 4px; padding: 0 4px;
+}
+.org-right { min-width: 0; }
+.org-info { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 3px 4px; }
+.org-info > div { display: block; padding: 0; border: 0; background: transparent; }
+.org-info dt { color: var(--text-3); font-size: 12px; }
+.org-info dd { margin: 0 0 6px; font-size: 13px; }
+.org-info .hint { color: var(--text-3); font-style: normal; font-size: 12px; }
+/* 含行内强调的说明按文字自然换行，窄屏不会被拆成多列。 */
+.org-emp-note { display: block; padding: 0 12px 8px; color: var(--text-3); line-height: 1.6; }
+.org-emp-note .material-symbols-outlined { font-size: 16px; vertical-align: -3px; }
+/* 窄屏保持表格内部横向滚动，避免操作入口被面板裁掉。 */
+@media (max-width: 700px) {
+  [data-testid="qc-set-modal"] .modal-ft { flex-wrap: wrap; }
+  [data-testid="qc-set-modal"] .modal-ft .btn { white-space: nowrap; }
+  [data-testid="qc-pending-wo"], [data-testid="qc-pending-dp"] {
+    display: block; max-width: 100%; overflow-x: auto;
+  }
+}
+/* 质量管理页「待检」里的分组小标题（按工单 / 按派工单）：
+   两块表同在一个 panel 里，靠这个小标题分段 —— 用 h4 而不是再加两个 panel，
+   因为它们是**同一件事的两种视角**，拆成两个 panel 会让人以为要分别处理。 */
+.qc-sub {
+  margin: 14px 12px 6px; font-size: 13px; font-weight: 700;
+  color: var(--text-3); letter-spacing: .02em;
+}
+
+html.dark .org-node:hover { background: #1e293b; }
+html.dark .org-ws { border-color: #334155; }
+html.dark .org-node.is-sel { background: var(--accent); color: var(--accent-ink); }
+
+/* =====================================================================
+   侧边栏「收起成图标列」（navRail）
+   ---------------------------------------------------------------------
+   与"分组折叠"是两件事：分组折叠藏的是组内菜单，这里把整列窄成 64px。
+   右侧内容区是 flex:1，会自动变宽（不用给 .main 写任何东西）。
+   ===================================================================== */
+/* 侧边栏收起按钮：品牌行右端的小图标按钮（不是整行大按钮）。
+   尺寸 26×26 + 圆角 6，与 .btn 的次级操作视觉权重一致；
+   悬停才显底色，平时不抢品牌名的注意力。 */
+.nav-rail-btn {
+  display: flex; align-items: center; justify-content: center;
+  flex: 0 0 auto; width: 26px; height: 26px;
+  margin: 0; padding: 0;
+  border: 1px solid transparent; border-radius: 6px;
+  background: transparent; color: var(--text-3); cursor: pointer;
+}
+.nav-rail-btn:hover { background: var(--panel-2); color: var(--text); border-color: var(--line); }
+.nav-rail-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.nav-rail-btn .material-symbols-outlined { font-size: 18px; }
+
+.sidebar.is-rail { width: 64px; flex: 0 0 64px; transition: width .16s, flex-basis .16s; }
+/* 收起态：顶部条改成一列 —— 64px 宽放不下「40px 图标 + 26px 按钮」并排，
+   按钮落到图标下方居中，仍然是"贴着列头"的位置，不跳回菜单区。 */
+.sidebar.is-rail .sb-head { flex-direction: column; gap: 2px; padding: 0 0 8px; }
+.sidebar.is-rail .brand { padding: 10px 0 4px; justify-content: center; flex: 0 0 auto; }
+/* 文字全隐藏：品牌名、菜单名、分组标题文字 */
+.sidebar.is-rail .brand-t,
+.sidebar.is-rail .nav-label,
+.sidebar.is-rail .nav-gt-t { display: none; }
+.sidebar.is-rail .nav-rail-btn { width: 32px; height: 22px; margin: 0; }
+/* 收起态去掉归属线的缩进：64px 里再缩 16px，图标会被挤到只剩半个 */
+.sidebar.is-rail .nav-gbody { margin-left: 0; padding-left: 0; border-left: 0; }
+.sidebar.is-rail .nav-item { justify-content: center; padding: 8px 0; }
+.sidebar.is-rail .nav-item .material-symbols-outlined { margin: 0; }
+/* 分组标题 -> 一条分隔线（不留空壳：文字节点被 display:none，盒子只留 1px 高） */
+.sidebar.is-rail .nav-gtitle {
+  height: 0; padding: 0; margin: 8px 14px; overflow: hidden;
+  border-top: 1px solid var(--line); font-size: 0; line-height: 0;
+}
+.sidebar.is-rail .nav-gtitle.as-btn { min-height: 0; border-radius: 0; }
+.sidebar.is-rail .nav-gchev { display: none; }
+
+/* 收起按钮平时不带边框（只有 hover 才出现），所以这里不能给它写实色边框 ——
+   写了会在深色模式下变成"平时就有一圈灰边的方块"，与 hover 态失去区别。 */
+html.dark .nav-rail-btn { color: var(--text-3); }
+html.dark .nav-rail-btn:hover { background: #1e293b; color: var(--text); }
+html.dark .sidebar.is-rail .nav-gtitle { border-top-color: #334155; }
+
+/* 菜单配置页：组 + 行（行内：图标 / 名称 / 状态 / 上移下移 / 显示开关） */
+/* AUTO 角标（2026-10-19）：标在工单号/派工单号右上角，
+   说明"这张单的计划是算法排的"。
+   为什么用上标小标签而不是给整行染色：角标是**来源标记**，
+   不影响这行怎么读；给行染色会和状态徽标（红/黄）抢注意力，
+   而状态才是操作时要看的东西。 */
+.auto-tag {
+  display: inline-block; margin-left: 4px;
+  padding: 0 4px; border-radius: 4px;
+  font-size: 11px; font-weight: 700; line-height: 1.5;
+  letter-spacing: .04em; vertical-align: super;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 38%, transparent);
+  cursor: help;
+}
+
+/* ---------- 自动排产页：输入体检（2026-10-19） ----------
+   五项检查横排成一行 —— 这五项是"排产能不能成立"的并列前提，
+   横排才能一眼看出"哪一项拖后腿"；竖排会让人从上往下读，
+   而这里没有阅读顺序，只有"全绿才是能排"。
+   窄屏（<1100px）自动折行，不切成两行硬塞。 */
+.sched-checks {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px; padding: 0 12px 12px;
+}
+@media (max-width: 1100px) {
+  .sched-checks { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.sched-check {
+  display: flex; gap: 8px; align-items: flex-start;
+  padding: 10px 12px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--panel-2);
+}
+/* 不通过的那一项才染色 —— 全绿时五格都是中性色，一眼看到"没有红"就够了；
+   每格都染绿会让"哪项有问题"需要逐个看（颜色成了背景）。 */
+.sched-check.is-bad {
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
+  background: color-mix(in srgb, var(--danger) 8%, var(--panel-2));
+}
+.sched-check .material-symbols-outlined { font-size: 18px; flex: 0 0 auto; }
+.sched-check.is-ok .material-symbols-outlined { color: var(--ok); }
+.sched-check.is-bad .material-symbols-outlined { color: var(--danger); }
+.sched-ck-l { font-size: 12px; color: var(--text-3); }
+.sched-ck-v {
+  font-size: 16px; font-weight: 700; line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+.sched-ck-h { font-size: 11px; color: var(--danger); margin-top: 2px; }
+/* 体检卡片的状态明细（机台项：共 N 台 · 故障 X · 保养 Y）。
+   弱色、不抢眼：它是"背景下的事实"，红色留给真正的 blocker。 */
+.sched-ck-sub { font-size: 11px; color: var(--text-3); margin-top: 2px; }
+/* hint 里的「去补」链接：跟提示文字同一行，但用主色，
+   一眼能看出"这句红字是可以点的"（纯文字提示用户只会读、不会点）。 */
+.sched-ck-h .lnk { margin-left: 6px; white-space: nowrap; }
+/* 待排工单表的「可排」列：徽标 + 「去补」链接并排。
+   不换行是因为换行会让这一行比别的行高，整张表的行高就参差了。 */
+.tbl .sched-fix { margin-left: 6px; white-space: nowrap; }
+/* 工单号单元格：三角 + 单号链接，永远一行。
+   单号被折行会让人以为有两张单（单号是纯标识，不允许断行）。 */
+.tbl .wo-no-cell { white-space: nowrap; }
+/* 策略下拉：与工具栏其它控件同高，标签用弱色（它是说明不是内容） */
+.sched-policy {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12px; color: var(--text-3);
+}
+.sched-policy select {
+  height: 28px; font-size: 13px; max-width: 300px;
+  /* 不设 min-width：策略名长短不一时，固定宽度会把长名字截断，
+     而"选错了哪套策略"是会导致排产结果全错的错误，必须看全 */
+}
+/* 排产结果摘要：四个并列指标 */
+.sched-sum {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px; padding: 0 12px 12px;
+}
+@media (max-width: 900px) {
+  .sched-sum { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.sched-sum > div { display: flex; flex-direction: column; gap: 2px; }
+.sched-sum em { font-style: normal; font-size: 11px; color: var(--text-3); }
+.sched-sum b { font-size: 14px; font-variant-numeric: tabular-nums; }
+
+/* ---------- 菜单配置页（2026-10-19 重做） ----------
+   用户原话："页面 UI 有点丑，内容太空了，留白太多，按 unfold 的 UI 规范优化一下。"
+
+   原来的毛病（实测）：
+     · 每行是 flex 横排 —— 图标+名称靠左、"上移/下移/显示"挤在最右，
+       中间空出约 700px 的白带，整页看起来"稀稀拉拉"；
+     · 7 个分组纵向堆叠、每行 30px，28 行要滚动才能看全；
+     · 行没有横向基准线，像一堆散落的点而不是一张表。
+   现在：**两列卡片 + 组内表格化**（.tbl.dense 与列表页同一套规范）。
+*/
+.ml-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px; padding: 0 12px 12px; align-items: start;
+}
+/* 窄屏退回单列：两列在 1100px 以下会把"显示"那个勾选框挤到换行 */
+@media (max-width: 1100px) { .ml-grid { grid-template-columns: 1fr; } }
+
+.ml-card { min-width: 0; }        /* 卡片在 grid 里必须允许收缩，否则长标题撑破列 */
+.ml-card .ml-card-hd { padding: 7px 10px; }
+.ml-card .ml-card-hd h3 { font-size: 13px; font-weight: 700; }
+.ml-card .ml-card-hd .tag { font-size: 11px; }
+
+/* 组内表格：去掉外框与左右内边距，让它贴着卡片边（卡片本身已有边框，
+   再套一层就是"框中框"，unfold 的 changelist 也不是这么做的） */
+.ml-tbl { border: 0; border-radius: 0; font-size: 13px; }
+.ml-tbl tbody tr:last-child td { border-bottom: 0; }
+.ml-tbl td { padding: 5px 10px; }
+
+/* 顺序号：只有上移/下移按钮时用户看不出"现在是第几项"，就只能数手指 */
+.ml-idx {
+  width: 26px; text-align: right; color: var(--text-3);
+  font-variant-numeric: tabular-nums; font-size: 12px;
+}
+.ml-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ml-name .material-symbols-outlined {
+  font-size: 18px; color: var(--text-3); vertical-align: -3px; margin-right: 4px;
+}
+.ml-title { font-size: 13px; }
+/* 隐藏的行整体降透明度：一眼能看出"这条不显示"，
+   只靠右边一个未勾选的框不够 —— 扫视时看的是左边 */
+.ml-row.is-hidden-row .ml-name { opacity: .45; }
+
+/* 上移/下移：收成 22px 图标按钮（原来是两个文字链接，占 80px 宽）。
+   方向自明，不需要"上移/下移"四个字；aria-label 仍然给完整文案。 */
+.ml-ops { width: 58px; text-align: right; white-space: nowrap; }
+.ml-arrow {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; padding: 0; margin-left: 2px;
+  border: 1px solid transparent; border-radius: 4px;
+  background: transparent; color: var(--text-3); cursor: pointer;
+}
+.ml-arrow .material-symbols-outlined { font-size: 16px; }
+.ml-arrow:hover:not(:disabled) {
+  /* 边框色用 --line（本项目定义的分隔线 token）；
+     ⚠ 别写 --border —— 那个变量在本项目**不存在**，
+     浏览器会静默失效（不报错、只是边框不显示）。smoke 有守卫专门抓这个。 */
+  background: var(--panel-2); border-color: var(--line); color: var(--text);
+}
+.ml-arrow:disabled { opacity: .25; cursor: not-allowed; }
+.ml-arrow:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.ml-sw { width: 62px; text-align: right; }
+.ml-switch {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 12px; color: var(--text-3); cursor: pointer;
+}
+.ml-switch input { width: 15px; height: 15px; accent-color: var(--accent); }
+
+/* =====================================================================
+   派工单页：左车间树 + 右列表
+   ---------------------------------------------------------------------
+   只在 view==='dispatches' 时生效（其它列表页仍是单列，布局不变）。
+   窄屏退成上下：树在列表上方，避免 240px 树把表格挤成横向滚动。
+   ===================================================================== */
+.disp-grid { display: grid; grid-template-columns: 220px minmax(0, 1fr); align-items: start; }
+.disp-grid > .banner { grid-column: 1 / -1; }
+/* ⚠ top 必须是 0（2026-10-26 用户报障：同一页左右两块面板顶部没对齐）。
+   sticky 的 `top` 是**相对滚动视口**算的，不是"滚动之后才生效"：
+   设 12px 等于让左栏在任何时候都比右栏低 12px —— 实测左 84 / 右 72。
+   要对齐只能写 0，代价是滚动时它会贴住内容区上沿（有面板边框，观感可接受）。
+   这条规则适用于所有「左树右列表」页（生产设备 / 派工单 / 任务与设备）。 */
+.disp-tree { position: sticky; top: 0; }
+.disp-tree-list { list-style: none; margin: 0; padding: 4px 6px 10px; }
+.disp-tree-node {
+  display: flex; align-items: center; gap: 8px;
+  padding: 7px 8px; border-radius: 6px; cursor: pointer;
+  font-size: 13px; color: var(--text);
+}
+.disp-tree-node:hover { background: var(--panel-2); }
+.disp-tree-node .material-symbols-outlined { font-size: 18px; color: var(--text-3); }
+.disp-tree-node.is-sel { background: var(--accent); color: var(--accent-ink); }
+.disp-tree-node.is-sel .material-symbols-outlined { color: var(--accent-ink); opacity: .9; }
+.disp-tree-name { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html.dark .disp-tree-node:hover { background: #1e293b; }
+html.dark .disp-tree-node.is-sel { background: var(--accent); }
+@media (max-width: 900px) {
+  .disp-grid { grid-template-columns: 1fr; }
+  .disp-tree { position: static; }
+}
+/* 车间树的数量徽标：右对齐、等宽数字（切换车间时不跳动） */
+.disp-count { margin-left: auto; font-variant-numeric: tabular-nums; }
+
+/* =====================================================================
+   单据中心（分段切换）+ 任务与设备（一页两栏）
+   ===================================================================== */
+.seg { display: inline-flex; gap: 2px; padding: 3px; background: var(--panel-2);
+       border: 1px solid var(--line); border-radius: 8px; flex-wrap: wrap; }
+.seg-btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px;
+           border: 0; background: transparent; color: var(--text-3); cursor: pointer;
+           border-radius: 8px; font-size: 13px; }
+.seg-btn:hover { color: var(--text); }
+.seg-btn.is-on { background: var(--panel); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.seg-btn b { font-weight: 700; font-variant-numeric: tabular-nums; }
+html.dark .seg { background: #0f172a; }
+html.dark .seg-btn.is-on { background: #1e293b; }
+
+/* 任务与设备两栏：窄屏堆叠（表格式信息堆在右侧会难读） */
+.tp-list { display: flex; flex-direction: column; }
+.tp-item { padding: 10px 12px; border-top: 1px solid var(--line); }
+.tp-item:first-child { border-top: 0; }
+/* 任务信息按单分组，便于现场快速对应库位、物料和操作。 */
+[data-testid="tp-tasks"] .tp-list { gap: 8px; padding: 8px 12px 12px; }
+[data-testid="tp-tasks"] .tp-item,
+[data-testid="tp-tasks"] .tp-item:first-child {
+  padding: 12px; border: 1px solid var(--line);
+  border-radius: var(--ui-radius-card, 8px); background: var(--panel-2);
+}
+[data-testid="tp-tasks"] .tp-line { color: var(--text-2); line-height: 1.5; }
+/* 现场确认入口保持清晰的主操作样式。 */
+[data-testid="tp-tasks"] button[x-show="t.can_prepare_production === true"],
+[data-testid="tp-tasks"] button[data-testid^="tp-complete-"],
+html.dark [data-testid="tp-tasks"] button[x-show="t.can_prepare_production === true"],
+html.dark [data-testid="tp-tasks"] button[data-testid^="tp-complete-"] {
+  background: var(--accent); border-color: var(--accent); color: var(--accent-ink);
+}
+[data-testid="tp-tasks"] button[x-show="t.can_prepare_production === true"]:hover,
+[data-testid="tp-tasks"] button[data-testid^="tp-complete-"]:hover { filter: brightness(.9); }
+.tp-hd { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.tp-hd b { font-variant-numeric: tabular-nums; }
+.tp-prio { margin-left: auto; font-size: 12px; color: var(--text-3); }
+.tp-line { margin-top: 4px; font-size: 13px; color: var(--text-3);
+           display: flex; gap: 10px; flex-wrap: wrap; }
+.tp-eq { color: var(--text); font-variant-numeric: tabular-nums; }
+html.dark .tp-item { border-top-color: #1e293b; }
+
+/* 盘点：左列表 / 右明细 */
+.sc-cols { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 1000px) { .sc-cols { grid-template-columns: 1fr; } }
+.sc-row { cursor: pointer; }
+.sc-row:hover { background: var(--panel-2); }
+.sc-row.is-sel { background: color-mix(in srgb, var(--accent) 10%, var(--panel)); box-shadow: inset 3px 0 var(--accent); }
+.sc-qty { width: 92px; text-align: right; }
+/* 差异行高亮：这是要人立刻看到的（账实不符） */
+tr.sc-diff td { background: rgba(239, 68, 68, .10); }
+html.dark .sc-row:hover { background: var(--panel-hover); }
+html.dark tr.sc-diff td { background: rgba(239, 68, 68, .18); }
+
+/* ---------- 工序变更日志（统一的表单弹窗里那块"最近变更"） ----------
+   2026-10-19 用户要求"配置开放，记录修改日志就行"。
+   视觉上是一条附属信息带：浅底 + 顶部细线，与可填字段区分开 ——
+   日志是"读的"，不是"填的"，长得像表单会让人以为能改。 */
+.steplog {
+  margin-top: 14px; padding-top: 10px;
+  border-top: 1px dashed var(--line);
+}
+.steplog-hd {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 12px; color: var(--text-2); margin-bottom: 6px;
+}
+.steplog-hd .material-symbols-outlined { font-size: 16px; }
+.steplog-hd .hint { font-size: 11px; }
+.steplog table.tbl { max-height: 180px; }
+/* 改前弱化、改后强调：扫一眼就知道"现在是什么" */
+.steplog .steplog-old { color: var(--text-3); text-decoration: line-through; }
+.steplog .steplog-new { color: var(--accent); font-weight: 600; }
+
+/* ==================== 菜单配置：拖动与改名（2026-10-22） ==================== */
+/* 拖动手柄：只在 hover 时显出"可抓"，平时不抢视觉。光标 grab 是唯一的可发现性提示。 */
+.ml-grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-right: 2px;
+  border-radius: 4px;
+  color: var(--muted, #94a3b8);
+  cursor: grab;
+  flex: 0 0 auto;
+}
+.ml-grip:hover { background: var(--hover, rgba(148,163,184,.18)); color: var(--text-2, #475569); }
+.ml-grip:active { cursor: grabbing; }
+
+/* 拖动经过时给目标卡一个可见落点：不然用户不知道会插到哪儿 */
+.ml-card.is-drop { outline: 2px dashed var(--accent, #6366f1); outline-offset: 2px; }
+
+.ml-card-hd { display: flex; align-items: center; gap: 8px; }
+.ml-card-hd h3 { margin: 0; }
+
+/* 改名输入框：看起来像文字，聚焦才像输入框 —— 28 个输入框全画成方框会很吵 */
+.ml-group-name,
+.ml-item-name {
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 2px 4px;
+  min-width: 60px;
+}
+.ml-group-name { font-weight: 600; font-size: 14px; flex: 1 1 auto; max-width: 220px; }
+.ml-item-name { flex: 1 1 auto; max-width: 200px; }
+.ml-group-name:hover,
+.ml-item-name:hover { border-color: var(--line, #e2e8f0); background: rgba(148,163,184,.06); }
+.ml-group-name:focus,
+.ml-item-name:focus {
+  outline: none;
+  border-color: var(--accent, #6366f1);
+  background: var(--panel, #fff);
+}
+
+/* 页面级工具按钮（2026-10-22）：与筛选区同排，靠右不抢视线 */
+.list-tools { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0 8px; }
+.list-tools .btn { height: 30px; padding: 0 12px; font-size: 13px; }
+.list-tools .material-symbols-outlined { font-size: 16px; }
+
+/* 孪生节点页：分类树（2026-10-22）—— 原生 details/summary，自带键盘与读屏支持 */
+.list-tree { margin: 6px 0 10px; }
+.list-tree .tree-head { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+.list-tree .tree-all { font-size: 13px; }
+.list-tree .tree-hint { font-size: 12px; color: var(--muted, #94a3b8); }
+.list-tree details.tree-node { border: 1px solid var(--line, #e2e8f0); border-radius: 8px; margin-bottom: 6px; background: var(--panel, #fff); }
+.list-tree details.tree-node > summary {
+  cursor: pointer; padding: 7px 12px; font-size: 13px; font-weight: 600;
+  display: flex; align-items: center; gap: 8px; list-style: none;
+}
+.list-tree details.tree-node > summary::-webkit-details-marker { display: none; }
+.list-tree details.tree-node > summary::before { content: "▸"; color: var(--muted, #94a3b8); }
+.list-tree details.tree-node[open] > summary::before { content: "▾"; }
+.list-tree details.tree-node > summary b { margin-left: auto; font-weight: 600; color: var(--muted, #64748b); }
+.list-tree .tree-kids { list-style: none; margin: 0; padding: 0 0 6px; }
+.list-tree .tree-kids li a {
+  display: flex; align-items: center; gap: 8px; padding: 5px 12px 5px 30px;
+  font-size: 13px; color: inherit; text-decoration: none;
+}
+.list-tree .tree-kids li a:hover { background: var(--hover, rgba(148,163,184,.12)); }
+.list-tree .tree-kids li a b { margin-left: auto; color: var(--muted, #64748b); }
+.list-tree .tree-empty { font-size: 13px; color: var(--muted, #94a3b8); padding: 6px 2px; }
+
+/* 孪生节点页：左树 + 右列表（2026-10-22）
+   ⚠ 形态照抄派工单页的 .disp-grid（同为"左侧树 + 右侧列表"），
+   不另发明一套 —— 两种页面的差别只是树的内容与列宽。 */
+.twin-grid { display: grid; grid-template-columns: 264px minmax(0, 1fr); align-items: start; }
+/* ⚠ 同 .disp-tree：sticky 的 top 会**始终**生效（不是滚动后才生效），
+   写 12px 就等于让左树一直比右栏低 12px。孪生资产页曾经就是这样错位的。 */
+.twin-tree { position: sticky; top: 0; padding: 10px 12px; }
+.twin-tree .tree-head { margin-bottom: 6px; }
+.twin-tree .tree-all { font-weight: 600; }
+.twin-tree .tree-hint { color: var(--text-3, #94a3b8); font-size: 12px; }
+.twin-tree details.tree-node { border: 1px solid var(--line, #e2e8f0); border-radius: 8px; margin-bottom: 6px; background: var(--panel, #fff); }
+.twin-tree details.tree-node > summary {
+  cursor: pointer; padding: 7px 10px; font-size: 13px; font-weight: 600;
+  display: flex; align-items: center; gap: 8px; list-style: none;
+}
+.twin-tree details.tree-node > summary::-webkit-details-marker { display: none; }
+.twin-tree details.tree-node > summary::before { content: "▸"; color: var(--text-3, #94a3b8); }
+.twin-tree details.tree-node[open] > summary::before { content: "▾"; }
+.twin-tree details.tree-node > summary b { margin-left: auto; font-weight: 600; color: var(--text-3, #64748b); }
+.twin-tree .tree-kids { list-style: none; margin: 0; padding: 0 0 6px; }
+.twin-tree .tree-kids li a {
+  display: flex; align-items: center; gap: 8px; padding: 5px 8px 5px 24px;
+  font-size: 13px; color: inherit; text-decoration: none; border-radius: 6px;
+}
+.twin-tree .tree-kids li a:hover { background: var(--panel-2, rgba(148,163,184,.12)); }
+.twin-tree .tree-kids li a b { margin-left: auto; color: var(--text-3, #64748b); }
+.twin-tree .tree-empty { font-size: 13px; color: var(--text-3, #94a3b8); padding: 6px 2px; }
+@media (max-width: 1180px) {
+  .twin-grid { grid-template-columns: 1fr; }
+  .twin-tree { position: static; }
+}
+
+/* ================= 页脚（版权 + 开源字体声明） =================
+   它现在是 .main 的**第三个 flex 子项**（顶栏 / 内容 / 页脚），
+   所以"贴在内容区底部"是靠 flex 布局实现的，不是靠定位：
+
+     .main   display:flex; flex-direction:column;（高度 = 100vh，见文件头布局段）
+     .content    flex:1 1 auto + overflow:auto   → 吃掉中间全部空间，自己滚
+     .app-footer flex:0 0 auto                   → 只占自己那一行，永不压缩
+
+   ## 为什么坚决不用 position:fixed / sticky
+
+   · fixed：脱离文档流，会**压在内容上**。长表格滚到最后一行时，
+     页脚正好盖住那一行（上一版就是因为这个放弃了固定）。
+   · sticky：粘的是**滚动容器的窗口**。上一版页脚在 .content 里面，
+     sticky 只会让它粘在内容区底部、内容滚完就跟着滚走；而且 sticky 元素
+     还要占位，等于白留一行高度。
+   flex 子项没有这两个问题：它参与布局、占位、不重叠，内容再长也只是
+   让 .content 出现滚动条。
+
+   ## 为什么居中而不是左对齐
+   它在任何页面宽度下都只有一行，左对齐会跟表格的左边界错开一截，
+   看起来像被裁掉了半行。
+
+   ## 为什么加 border-top + 底色
+   页脚和内容之间原来靠"内容底部 60px 空白"分隔。现在内容区自己滚，
+   滚动条紧贴页脚，没有一条分隔线的话，用户分不清"这是内容底部还是页脚"，
+   而且表格的最后一行会跟版权行粘在一起。1px 线 + panel 底色是最轻的解法
+   （不用阴影：暗色主题下阴影几乎看不见，反而会脏）。 */
+.app-footer {
+  flex: 0 0 auto;                       /* 不参与伸缩：内容再长也不许压它 */
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+  gap: 4px 20px;
+  padding: 10px 20px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+  font-size: 12px;
+  color: var(--text-3, #94a3b8);
+}
+.app-footer a {
+  color: inherit; text-decoration: underline; text-underline-offset: 2px;
+  text-decoration-thickness: 1px;
+}
+.app-footer a:hover { color: var(--accent, #6366f1); }
+.app-footer a:focus-visible { outline: 2px solid var(--accent, #6366f1); outline-offset: 2px; }
+
+/* ===================== 生产仿真 · 数据就绪度（2026-10-24）=====================
+   只用现有的 .panel / .tbl / .badge / .note，额外只补两块网格和一行小字 ——
+   这一页的重点是"数能不能核对"，不是好看，所以不加图表库、不加动效。 */
+.sim-stack { display: flex; flex-direction: column; gap: var(--gap-card); }
+/* 统计卡 / 区块标题已收敛到通用类 .stat* 与 .panel-hd > h3（见上方组件区） */
+/* 表格里第二行的小字（缺口的"分母是什么"、页面底部说明） */
+.sim-sub { font-size: 12px; color: var(--text-3); line-height: 1.6; }
+
+/* 生产仿真的两张图：左边走势宽、右边车间工时窄；窄屏叠成上下 */
+.sim-charts { display: grid; gap: 12px; grid-template-columns: 2fr 1fr; }
+.sim-chart { height: 260px; min-width: 0; }
+@media (max-width: 900px) {
+  .sim-charts { grid-template-columns: 1fr; }
+  .sim-chart { height: 220px; }
+}
+
+/* 负荷推演的参数行：一行放不下就换行，别把输入框压成 40px */
+.sim-whatif-form {
+  display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end;
+}
+.sim-whatif-form label {
+  display: flex; flex-direction: column; gap: 4px;
+  font-size: 12px; color: var(--text-3); min-width: 120px;
+}
+.sim-whatif-form .inp { height: 32px; }
+
+/* 生产仿真的页签条：吸顶，滚长表时不用滚回去才能切页签 */
+.sim-tabs {
+  position: sticky; top: 0; z-index: 2;
+  background: var(--bg); padding: 6px 0; margin: 0;
+}
+.sim-tabs .seg-btn { gap: 6px; }
+/* 页签是文字按钮，不是 .seg-b（那是 26px 纯图标按钮，塞中文会溢出重叠） */
+/* 页签上的计数徽标：只用来提示"这里有东西"，不做成红点（红点会让人以为出错） */
+.sim-tab-n {
+  display: inline-flex; align-items: center; justify-content: center;
+  flex: 0 0 auto;
+  min-width: 18px; height: 17px; padding: 0 5px; border-radius: 8px;
+  font-size: 11px; line-height: 18px; text-align: center;
+  background: var(--panel-2); color: var(--text-3);
+}
+.sim-tab-n.warn { background: var(--warn-bg); color: var(--warn); }
+
+/* ==================== 业务形态组件（2026-11-20）====================
+ *
+ * 上面那批是"骨架"（面板/表格/徽标/指标卡），这批是"业务页面高频形态"。
+ *
+ * 为什么现在才补：做 TOC 大屏与运营分析时，页头、筛选栏、详情列表
+ * 都没有统一组件，每个页面各写各的 —— 报表页有 .rpt-title、工单页用裸 h1、
+ * 详情有的用 table 有的用 div+span。同一个"工单详情"在列表页和弹窗里
+ * 长得不一样，看着像不同人做的。
+ *
+ * 命名原则：**能复用就不新建**。筛选栏内部复用 .field（它已有标签字号、
+ * 必填标记、错误态三件），详情列表用语义化的 dl/dt/dd 而不是再造一套表格。
+ */
+
+/* ---------- 页头：标题 + 副标题 + 右侧操作 ---------- */
+.page-hd {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 16px; margin: 0 0 16px;
+}
+.page-hd h1 {
+  margin: 0; font-size: 20px; font-weight: 600; line-height: 1.4;
+  color: var(--text);
+}
+.page-hd-sub {
+  margin: 4px 0 0; font-size: 12px; line-height: 1.5; color: var(--text-3);
+}
+.page-hd-act {
+  display: flex; align-items: center; gap: 8px; flex: 0 0 auto; padding-top: 2px;
+}
+
+/* ---------- 筛选栏：一行多条件 + 右侧操作 ----------
+ * 内部**复用 .field**，不另造输入控件：.field 已经有
+ * "标签 12px + .inp 控件 + .req 必填标记 + .has-err/.ferr 错误态"，
+ * 重造一份必然和表单页不一致（这是本项目反复踩过的“第二套规范”）。 */
+.filter-bar {
+  display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px;
+  padding: 12px 16px; margin: 0 0 12px;
+  background: var(--panel); border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
+.filter-bar .field { margin-bottom: 0; min-width: 150px; }
+/* 搜索框这类需要吃剩余宽度的：加 .grow（已有类，flex:1） */
+.filter-bar .field.grow { flex: 1 1 200px; }
+.filter-bar-act { display: flex; gap: 8px; margin-left: auto; }
+
+/* ---------- 详情列表：标签-值网格（对应 antd Descriptions）----------
+ * 用 dl/dt/dd 而不是 table：这是「键值对」语义，不是行列数据。
+ * auto-fit 列宽 220px：容器宽就多列，窄就自动折，不写死断点。 */
+.desc-list {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px 24px; margin: 0; padding: 0;
+}
+.desc-list > div { min-width: 0; }
+.desc-list dt { margin: 0 0 2px; font-size: 12px; line-height: 1.5; color: var(--text-3); }
+.desc-list dd {
+  margin: 0; font-size: 14px; line-height: 1.55; color: var(--text);
+  word-break: break-word;
+}
+/* 长文本（备注 / 原因）整行占满 */
+.desc-list > div.is-wide { grid-column: 1 / -1; }
+/* 空值统一写法，避免有人写 "无" 有人写 "-" 有人写 "N/A" */
+.desc-list dd.is-none { color: var(--text-3); }

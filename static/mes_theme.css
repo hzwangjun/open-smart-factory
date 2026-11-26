@@ -1,0 +1,122 @@
+/* ============================================================
+   MES 统一皮肤 —— 与 django-unfold 共用同一套 design token
+   取值来源：unfold/settings.py CONFIG_DEFAULTS["COLORS"]
+   （base = slate，primary = violet），--border-radius 同 unfold 默认 6px
+   ============================================================ */
+:root {
+  --radius-default: var(--border-radius, 6px);
+
+  /* base —— 与 unfold 完全一致的 slate 色阶 */
+  --color-base-50:  oklch(98.5% .002 247.839);
+  --color-base-100: oklch(96.7% .003 264.542);
+  --color-base-200: oklch(92.8% .006 264.531);
+  --color-base-300: oklch(87.2% .01 258.338);
+  --color-base-400: oklch(70.7% .022 261.325);
+  --color-base-500: oklch(55.1% .027 264.364);
+  --color-base-600: oklch(44.6% .03 256.802);
+  --color-base-700: oklch(37.3% .034 259.733);
+  --color-base-800: oklch(27.8% .033 256.848);
+  --color-base-900: oklch(21% .034 264.665);
+  --color-base-950: oklch(13% .028 261.692);
+
+  /* primary —— violet，与 unfold 默认主色一致 */
+  --color-primary-50:  oklch(97.7% .014 308.299);
+  --color-primary-100: oklch(94.6% .033 307.174);
+  --color-primary-200: oklch(90.2% .063 306.703);
+  --color-primary-300: oklch(82.7% .119 306.383);
+  --color-primary-400: oklch(71.4% .203 305.504);
+  --color-primary-500: oklch(62.7% .265 303.9);
+  --color-primary-600: oklch(55.8% .288 302.321);
+  --color-primary-700: oklch(49.6% .265 301.924);
+  --color-primary-800: oklch(43.8% .218 303.724);
+  --color-primary-900: oklch(38.1% .176 304.987);
+  --color-primary-950: oklch(29.1% .149 302.717);
+}
+
+/* ---------- 浅色（unfold 默认 light） ---------- */
+:root, html:not(.dark) {
+  --bg:        var(--color-base-50);
+  --bg-grid:   transparent;
+  --rail:      #ffffff;
+  --rail-line: var(--color-base-200);
+  --panel:     #ffffff;
+  --panel-2:   var(--color-base-50);
+  --panel-hover: var(--color-base-100);
+  --tile:      var(--color-base-50);
+  --line:      var(--color-base-200);
+  --line-strong: var(--color-base-300);
+  --head-bg:   #ffffff;
+  --text:      var(--color-base-900);
+  --text-2:    var(--color-base-600);
+  --text-3:    var(--color-base-500);
+  --accent:    var(--color-primary-600);
+  --accent-ink: #ffffff;
+  --accent-glow: color-mix(in srgb, var(--color-primary-500) 12%, transparent);
+  --ok:        #059669;
+  --warn:      #d97706;
+  --danger:    #dc2626;
+  /* --info：语义"占用/信息"色。为什么补在这里（2026-10-31）：
+     独立页（库位网格 / 立库 3D）只引 mes_theme.css，不引 daisy_bridge.css
+     （那是作业台 SPA 的皮肤桥），于是 var(--info) 一直落空 → canvas/WebGL 里
+     读不到颜色、只能吃 JS 的写死兜底值，明暗两套主题拿到的是同一个蓝。
+     两处值刻意与 daisy_bridge.css 保持一致，避免"同一屏里两种蓝"。
+     SPA 不受影响：它在 base.html 里排在 daisy_bridge.css 之前，
+     且那边定义在 html[data-theme] 上（特异性更高），仍然以皮肤值为准。 */
+  --info:      #1e40af;
+  --shadow:    0 1px 3px 0 rgb(0 0 0 / .06), 0 1px 2px -1px rgb(0 0 0 / .06);
+}
+
+/* ---------- 深色（unfold dark） ---------- */
+html.dark {
+  --bg:        var(--color-base-950);
+  --bg-grid:   transparent;
+  --rail:      var(--color-base-900);
+  --rail-line: var(--color-base-800);
+  --panel:     var(--color-base-900);
+  --panel-2:   var(--color-base-950);
+  --panel-hover: var(--color-base-800);
+  --tile:      var(--color-base-900);
+  --line:      var(--color-base-800);
+  --line-strong: var(--color-base-700);
+  --head-bg:   var(--color-base-900);
+  --text:      var(--color-base-100);
+  --text-2:    var(--color-base-300);
+  --text-3:    var(--color-base-400);
+  --accent:    var(--color-primary-500);
+  --accent-ink: #ffffff;
+  --accent-glow: color-mix(in srgb, var(--color-primary-500) 18%, transparent);
+  --ok:        #4ade80;
+  --warn:      #fbbf24;
+  --danger:    #f87171;
+  /* 深色下占用色必须提亮：深蓝 #1e40af 在 #0b0f14 底色上几乎与背景同色，
+     格子会糊成一片（3D 那边实测过：不换 token 时两种主题拿到同一个值）。 */
+  --info:      #9db8ff;
+  --ok-bg:     #052e16;
+  --warn-bg:   #3b2506;
+  --err-bg:    #3f1212;
+  --info-bg:   #172554;
+  --shadow:    0 1px 3px 0 rgb(0 0 0 / .4), 0 1px 2px -1px rgb(0 0 0 / .4);
+}
+
+/* ---------- Element Plus 变量对齐 unfold ---------- */
+:root {
+  --el-color-primary: var(--color-primary-600);
+  --el-border-radius-base: var(--radius-default);
+  --el-font-family: Inter, 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --el-text-color-primary: var(--text);
+  --el-text-color-regular: var(--text-2);
+  --el-border-color: var(--line);
+  --el-border-color-light: var(--line);
+  --el-fill-color-blank: var(--panel);
+}
+html.dark {
+  --el-bg-color: var(--color-base-950);
+  --el-bg-color-overlay: var(--color-base-800);
+  --el-fill-color-blank: var(--color-base-900);
+  --el-fill-color-light: var(--color-base-800);
+  --el-border-color: var(--color-base-700);
+  --el-border-color-light: var(--color-base-800);
+  --el-text-color-primary: var(--color-base-100);
+  --el-text-color-regular: var(--color-base-300);
+  --el-mask-color: rgb(13 28 41 / .8);
+}

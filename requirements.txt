@@ -1,0 +1,77 @@
+# Open Smart-Factory 智慧工厂平台 —— Python 依赖
+#
+# 由 `pip freeze` 生成（2026-10-17，解释器 Python 3.14.4）。
+# 全部锁死版本：MES 这类系统里，Django 的大版本升级会连带改
+# queryset 行为与 admin 行为，不锁版本会出现"昨天还好好的"。
+#
+# 安装：
+#   python -m venv .venv
+#   .venv\Scripts\pip install -r requirements.txt
+#
+# 只列直接依赖与关键传递依赖，asgiref/sqlparse/tzdata 是 Django 6 的必需传递依赖。
+
+Django==6.1.3
+djangorestframework==3.18.3
+# 后台皮肤（2026-10-25 换回 django-unfold；此前 10-23 短暂用过 django-daisy）
+# 为什么换回（实测，不是审美）：django-daisy 包内只编译了 7 套主题，
+# 而作业台的 daisy_themes.css 有 35 套 —— "为了主题多而换"在数字上不成立；
+# 且它强制 FORM_RENDERER=TemplatesSetting、硬依赖 humanize，是纯负债。
+# unfold 需要排在 django.contrib.admin 之前，并带 filters/forms 两个 contrib。
+django-unfold==0.110.1
+
+# UI 组件层（2026-11-20）：把 .panel / .kpi / .tbl 这些「只有 CSS、没有模板」的组件
+# 做成可复用模板组件 —— 解决"每个新页面手抄一遍 <section class=panel>…"的重复。
+#
+# ⚠ 接入要三件一起，缺一半不生效且不报错：
+#   ① INSTALLED_APPS 加 'django_components'
+#   ② TEMPLATES['OPTIONS']['loaders'] 显式列 filesystem + app_directories + components
+#      （一旦给 loaders，APP_DIRS 就失效，漏 app_directories 会导致全站空白）
+#   ③ TEMPLATES['OPTIONS']['builtins'] 注册 component_tags（漏了报 Invalid block tag）
+#
+# ⚠ 该包已进入维护模式：官方新功能转移到 Citry，这里只收安全更新与兼容性修复。
+#   将来若要迁，官方说明可以逐个组件迁，不需要一次重写。
+django-components==1.0.0
+django-cors-headers==4.9.0
+asgiref==3.12.1
+sqlparse==0.6.0
+tzdata==2026.5
+
+# ---------- 自动排产求解器（2026-10-19 固化）----------
+# Google OR-Tools CP-SAT：排产是**约束满足**问题（工序顺序 + 每道选一台
+# 可用机台 + 同一机台不可重叠），不是简单排序，所以要真的求解器。
+# 为什么选 CP-SAT 而不是自己写贪心：一张 24 单 / 71 道工序的排产，
+# CP-SAT 实测 OPTIMAL 且 28ms；贪心排出来的结果没法证明"已经最好了"，
+# 也没法换优化目标（拖期 / makespan / 逾期单数）只改一行。
+#
+# ⚠ 装不上的后果不是"报错"，而是**排产静默降级**：mes/views.py 的
+#   _solver_available() 会探 import，探不到时接口返回 available=false，
+#   前端据此置灰按钮并给原因 —— 故意不写成"崩"，因为库存/报工等
+#   主流程不依赖它，不该被一个可选依赖拖死。
+# ⚠ 版本锁死：CP-SAT 的 API 在小版本间有增删（如 AddExactlyOne 的参数），
+#   不锁会出现"换个环境求解器建模报错"。9.15.6755 是实测 cp314 有 wheel 的版本。
+ortools==9.15.6755
+# 以下是 ortools 的必需传递依赖，一并锁死（不锁时 pip 会各装最新，
+# 而 absl-py / protobuf 的大版本跳跃曾经破坏过 ortools 的 python 绑定）
+absl-py==2.5.1
+protobuf==6.33.6
+immutabledict==4.3.1
+numpy==2.5.4
+pandas==3.0.6
+
+# 系统运维页（2026-10-26）：CPU / 内存 / 磁盘 / 网络 / 进程 / 句柄全靠它取。
+# 为什么不用标准库凑：`os.getloadavg` 在 Windows 上不存在、`/proc` 只有 Linux、
+#   Windows 的句柄数要么调 ctypes 要么引 psutil —— 一套 cross-platform 的
+#   只有 psutil，而且它就是 Node Exporter 那套指标口径的 Python 版。
+# ⚠ 又是"两套 Python"的坑：只装 .venv 会让用户那套 `C:\Python314` 下
+#   整个运维页 500（上午排产预览就是这么炸的）。所以它同时登记在
+#   common/checks.py::OPTIONAL_DEPS 里，缺了会在 runserver 启动时就报。
+psutil==7.2.2
+
+# 扫码入库（2026-10-26）：报工记录/工单/派工单的二维码。
+# 选它的理由：**纯 Python、无编译依赖**，而且能直接出 **SVG**
+# （`qrcode.image.svg`），不需要 Pillow —— 前端不用引库、不用连 CDN，
+# 离线部署也能用。⚠ 同样要两套 Python 都装，并登记进 common/checks.py。
+qrcode==8.2
+
+# 立库参数 Excel 模板与导入预览
+openpyxl==3.1.5

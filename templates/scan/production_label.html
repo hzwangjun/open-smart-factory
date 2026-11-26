@@ -1,0 +1,146 @@
+{% load static %}<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>周转标签</title>
+  <link rel="stylesheet" href="{% static 'mes_theme.css' %}">
+  <!-- 现场扫码面共用的浅色 token：把主色/语义色覆盖成作业台那一支。
+       必须排在 mes_theme.css **之后** —— mes_theme 的浅色块写法是
+       `:root, html:not(.dark)`（特异性 0,1,1），scan_light.css 用同特异性
+       选择器靠后加载胜出；若本文件顺序在前，主色会静默退回紫罗兰。
+       为什么不直接改 mes_theme.css：它还服务大屏 / 库位网格 / 立库 3D 等
+       7 个以上页面，那些不在本轮范围。边界见 scan_light.css 头部注释。 -->
+  <link rel="stylesheet" href="{% static 'css/scan_light.css' %}">
+  <style>
+    * { box-sizing: border-box; } [hidden] { display: none !important; }
+    body { margin: 0; padding: 28px 16px 48px; background: var(--bg, #f5f5f5); color: var(--text, #18181b); font: 14px/1.5 system-ui, sans-serif; }
+    main { max-width: 760px; margin: auto; } h1 { margin: 0; font-size: 22px; line-height: 1.35; }
+    h2 { margin: 0; font-size: 15px; } .hint { color: var(--text-2, #505052); margin: 4px 0 0; }
+    .heading { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; margin-bottom:18px; }
+    .card { margin-top: 12px; padding: 20px; border: 1px solid var(--line, #e5e7eb); border-radius: var(--radius-default, 6px); background: var(--panel, white); }
+    .overview { display:grid; grid-template-columns:minmax(0,1fr) 180px; gap:24px; align-items:start; }
+    .card-title { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px; }
+    dl { display:grid; grid-template-columns:76px minmax(0,1fr); gap:10px 14px; margin:0; }
+    dt { color:var(--text-2, #505052); } dd { margin:0; overflow-wrap:anywhere; } .label-number { font-weight:700; }
+    .qr-panel { text-align:center; padding:12px; background:var(--panel-2, #f5f5f5); border:1px solid var(--line, #e5e7eb); border-radius:6px; }
+    .qr { width:144px; height:144px; margin:auto; padding:8px; background:white; } .qr svg { display:block; width:100%; height:100%; }
+    .qr-caption { margin:8px 0 0; color:var(--text-2, #505052); font-size:12px; }
+    .notice { padding:12px; background:var(--panel-2, #f5f5f5); border:1px solid var(--line, #e5e7eb); border-radius:6px; color:var(--text-2, #505052); font-size:13px; }
+    .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; } label { display:block; margin:14px 0 6px; font-weight:600; }
+    input { width:100%; padding:10px 12px; border:1px solid var(--line-strong, #d1d5dc); border-radius:6px; background:var(--panel, white); color:inherit; font:inherit; }
+    input:focus-visible, button:focus-visible, a:focus-visible { outline:2px solid var(--accent, #422ad5); outline-offset:2px; }
+    button, .print-link { display:inline-flex; justify-content:center; align-items:center; min-height:40px; padding:8px 16px; border:1px solid var(--accent, #422ad5); border-radius:6px; color:white; background:var(--accent, #422ad5); font:inherit; font-weight:600; text-decoration:none; cursor:pointer; }
+    button.secondary { background:transparent; color:var(--text, #18181b); border-color:var(--line-strong, #d1d5dc); }
+    button:disabled { opacity:.55; cursor:not-allowed; } .message { margin:10px 0 0; overflow-wrap:anywhere; } .message:empty { display:none; }
+    @media (max-width:560px) { body { padding:20px 12px 36px; } .overview { grid-template-columns:1fr; } .qr-panel { max-width:200px; } .actions button { flex:1; } }
+  </style>
+</head>
+<body><!-- 回到现场作业台（2026-11-18 整合）：三个扫码页原本各自独立，
+     现在统一从一个入口进出。用 <a> 而不是按钮：它是导航，不是动作。
+     未登录时 /h5/ 会跳登录页，这是预期 —— 作业台需要权限，
+     而本页（令牌页）不需要，两者的登录要求本来就不同。 -->
+<a class="back-h5" href="/h5/">← 作业台</a>
+<style>
+  /* 内联：与这三个页的既有做法一致，不开新前缀（class-prefix 守卫） */
+  .back-h5{display:inline-block;margin:0 0 10px 2px;padding:4px 2px;
+    color:var(--accent, #422ad5);font:13px/1.4 -apple-system,"Microsoft YaHei",sans-serif;
+    text-decoration:none}
+</style>
+<main>
+  <div class="heading"><div><h1>周转标签</h1><p class="hint">核对货物信息，按实际作业进度操作</p></div>{% if qr_available %}<a class="print-link" href="{{ print_url }}">打印标签</a>{% endif %}</div>
+  <section class="card"><div class="card-title"><h2>标签信息</h2></div><div class="overview"><dl>
+    <dt>标签号</dt><dd id="label-no" class="label-number"></dd><dt>工单</dt><dd id="work-order"></dd>
+    <dt>派工单</dt><dd id="dispatch"></dd><dt>物料</dt><dd id="material"></dd>
+    <dt>批次</dt><dd id="batch"></dd><dt>数量</dt><dd id="quantity"></dd>
+    <dt>入库申请</dt><dd id="order"></dd><dt>搬运任务</dt><dd id="task"></dd>
+  </dl>{% if qr_available %}<div class="qr-panel"><div class="qr" role="img" aria-label="扫码查看周转标签">{{ qr_svg|safe }}</div><p class="qr-caption">手机或 PDA 扫码查看</p></div>{% else %}<div class="notice">扫码暂不可用，请联系管理员配置手机访问地址。电脑端仍可操作。</div>{% endif %}</div></section>
+  <section class="card"><form id="apply-form">{% csrf_token %}
+    <h2>入库申请</h2><div id="apply-fields"><label for="station">取货位置</label><input id="station" name="source_station" autocomplete="off" maxlength="128" required placeholder="例如：制袋车间交接口"></div>
+    <div class="actions"><button id="submit" type="submit">申请入库</button><button id="cancel-application" class="secondary" type="button" hidden>取消申请</button></div><p class="message" id="message" role="status"></p>
+  </form></section>
+  <section class="card" id="arrival-card" hidden><form id="arrival-form">
+    <h2>确认到库</h2><label for="arrival-location">核对目标库位</label><input id="arrival-location" autocomplete="off" required placeholder="输入或扫码库位编码">
+    <div class="actions"><button type="submit" id="arrival-button">确认到库</button></div><p class="message" id="arrival-message" role="status"></p>
+  </form></section>
+  {{ label_info|json_script:"label-info" }}
+</main>
+<script>
+(function () {
+  const info = JSON.parse(document.getElementById('label-info').textContent);
+  const set = (id, value) => { document.getElementById(id).textContent = value || '—'; };
+  set('label-no', info.label_no); set('work-order', info.work_order_no); set('dispatch', info.dispatch_no);
+  set('material', [info.material_code, info.material_name].filter(Boolean).join(' · '));
+  set('batch', info.batch_no); set('quantity', info.quantity + ' ' + info.unit);
+  set('order', [info.order_no, info.order_status].filter(Boolean).join(' · '));
+  set('task', [info.task_no, info.task_status].filter(Boolean).join(' · '));
+  const button = document.getElementById('submit');
+  const cancel = document.getElementById('cancel-application');
+  let currentOrder = info.order_no;
+  const keyName = 'production-label-application-' + info.id;
+  cancel.hidden = !info.can_cancel;
+  if (info.order_no) { button.disabled = true; button.textContent = '已申请入库'; document.getElementById('apply-fields').hidden = true; }
+  if (info.can_confirm_arrival) document.getElementById('arrival-card').hidden = false;
+  document.getElementById('arrival-form').addEventListener('submit', async function (event) {
+    event.preventDefault();
+    const button = document.getElementById('arrival-button'), message = document.getElementById('arrival-message');
+    button.disabled = true;
+    try {
+      const response = await fetch('/api/v1/wms/tasks/' + info.task_id + (info.task_type === 'move' ? '/manual-complete/' : '/production-arrival/'), {
+        method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json',
+          'X-CSRFToken': document.querySelector('[name=csrfmiddlewaretoken]').value},
+        body: JSON.stringify({label_no: info.label_no, location_code: document.getElementById('arrival-location').value.trim()})
+      });
+      const data = await response.json(); if (!response.ok) throw new Error(data.detail || '确认失败');
+      message.textContent = data.detail; button.textContent = '已确认到库';
+    } catch (error) { message.textContent = error.message || '网络异常，请核对后重试。'; button.disabled = false; }
+  });
+  document.getElementById('apply-form').addEventListener('submit', async function (event) {
+    event.preventDefault(); const message = document.getElementById('message');
+    const station = document.getElementById('station').value.trim(); if (!station) return;
+    button.disabled = true; message.textContent = '正在提交…';
+    try {
+      let key = sessionStorage.getItem(keyName);
+      if (!key) {
+        if (!window.crypto || typeof window.crypto.getRandomValues !== 'function') {
+          throw new Error('当前浏览器不支持安全提交，请更换浏览器后重试。');
+        }
+        const bytes = new Uint8Array(16);
+        window.crypto.getRandomValues(bytes);
+        key = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+        sessionStorage.setItem(keyName, key);
+      }
+      const res = await fetch('/api/v1/mes/turnover-labels/' + info.id + '/application/', {
+        method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json',
+          'X-CSRFToken': document.querySelector('[name=csrfmiddlewaretoken]').value},
+        body: JSON.stringify({request_key: key, source_station: station})
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        if (data.code === 'application_cancelled') sessionStorage.removeItem(keyName);
+        throw new Error(data.detail || '申请失败，请稍后重试。');
+      }
+      sessionStorage.removeItem(keyName);
+      message.textContent = data.detail + ' 单号：' + data.order_no;
+      currentOrder = data.order_no;
+      button.textContent = '已申请入库'; set('order', data.order_no);
+      document.getElementById('apply-fields').hidden = true;
+      set('task', [data.task_no, data.task_status].filter(Boolean).join(' · '));
+      cancel.hidden = !data.can_cancel;
+    } catch (error) { message.textContent = error.message || '网络异常，请核对后重试。'; button.disabled = false; }
+  });
+  cancel.addEventListener('click', async function () {
+    if (!window.confirm('确认取消入库申请？未开始的搬运任务将同时取消。')) return;
+    const message = document.getElementById('message'); cancel.disabled = true;
+    try {
+      const res = await fetch('/api/v1/mes/turnover-labels/' + info.id + '/cancel-application/', {
+        method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json',
+          'X-CSRFToken': document.querySelector('[name=csrfmiddlewaretoken]').value},
+        body: JSON.stringify({order_no: currentOrder})
+      });
+      const data = await res.json(); if (!res.ok) throw new Error(data.detail || '取消失败，请刷新后重试。');
+      sessionStorage.removeItem(keyName);
+      window.location.reload();
+    } catch (error) { message.textContent = error.message || '取消失败，请刷新后重试。'; cancel.disabled = false; }
+  });
+}());
+</script></body></html>

@@ -1,0 +1,53 @@
+{% comment %}
+  PM（轻量项目管理）—— 内容本体（SPA 内嵌页使用）
+  ==========================================================================
+  为什么内容单独一个模板文件：与 _open_body.html / _wms_screen_body.html 同一做法，
+  将来若要给"投屏 / 免登录查看"做独立页（/app/pm/），可以直接 include 这一份。
+  两份内容必然走偏（改一处忘另一处），这是本项目反复踩过的坑。
+
+  ## 为什么这里的 HTML 这么"薄"
+  动态内容（列表行 / 任务树 / 甘特）全部由 static/js/pm.js 生成，理由见
+  pm.js 文件头的三条：① 甘特拖拽每一帧只许改一根条，不能过 x-for 重新求值；
+  ② 列表与甘特必须共用同一份 state（两个写入方 = 两个真相）；
+  ③ 300 根条的 DOM 生命周期要能自己控制（建一次、之后只改 style）。
+
+  本文件只负责**稳定的骨架**：三个页签按钮 + 四个容器。
+  这四块容器常驻（切页签只切 display），所以甘特滚到哪、树展开到哪都不会丢。
+
+  ## 事件与状态
+  全部委托在 #pmPage 上（见 pm.js 的 bindOnce）：
+  行/条是渲染出来的，给每个元素单独挂监听会在每次重渲染时泄漏一批。
+
+  ## 无障碍
+  页签按钮是原生 <button> + role="tab"，所以 Tab / Enter / 方向键不用自己实现；
+  甘特的每根条也是 <button 语义>（div + role="button" + tabindex="0"），
+  选中后 ←/→ 平移 1 天、Shift+←/→ 平移 7 天（车间大屏可能没有鼠标）。
+{% endcomment %}
+<div id="pmPage" class="pm" data-tab="list">
+
+  <!-- 三个视角。文案与 §4.1 的页面清单一致（项目列表 / PM 甘特 / 我的任务） -->
+  <div class="pm-top">
+    <div class="seg pm-seg" role="tablist" aria-label="项目管理视图">
+      <button type="button" class="seg-btn is-on" role="tab" aria-selected="true"
+              data-pm-go="list" data-testid="pm-go-list">项目列表</button>
+      <button type="button" class="seg-btn" role="tab" aria-selected="false"
+              data-pm-go="gantt" data-testid="pm-go-gantt">项目甘特</button>
+      <button type="button" class="seg-btn" role="tab" aria-selected="false"
+              data-pm-go="my" data-testid="pm-go-my">我的任务</button>
+    </div>
+    <!-- 数据来源提示：接口前缀是探测出来的（契约写 /api/pm，本仓库现有接口都在
+         /api/v1 下），把它显形在界面上，排查"打的是哪个前缀"时不用翻 DevTools。
+         平时几乎没人看，所以做得极小、且只在 hover 时给完整值。 -->
+    <span id="pmSaveStatus" class="pm-save-status pm-muted" data-save-status="idle" style="font-size:12px"></span>
+    <span class="pm-muted" id="pmApiBase" style="font-size:11px"></span>
+  </div>
+
+  <div id="pmListBox"  class="pm-box" data-testid="pm-list-box"></div>
+  <div id="pmDetailBox" class="pm-box" data-testid="pm-detail-box"></div>
+  <div id="pmGanttBox" class="pm-box" data-testid="pm-gantt-box"></div>
+  <div id="pmMyBox"    class="pm-box" data-testid="pm-my-box"></div>
+
+  <!-- 性能自测的落点：benchDrag 把 JSON 写进这里，Playwright 直接读文本。
+       不放在 console 里，是因为"我记得是 60fps"不算实测。 -->
+  <span id="pmBenchOut" hidden></span>
+</div>

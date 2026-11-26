@@ -1,0 +1,184 @@
+{% comment %}
+  立库 3D 视图内容本体（独立页 /app/asrs-3d/ 使用）
+  ==========================================================================
+  ## 这一页回答什么问题
+  "这座库整体多满？哪几层是空的？第 3 层第 2 排第 7 列那个格口有没有货？"
+  —— 与 2D 库位网格**同一份数据、同一个编号口径**，换的是投影：
+  2D 是俯视正交（找格子靠它），本页默认透视 3D（看体量与密度靠它），
+  页头「视图」可切到 2.5D 等轴测（按层看体量，粒度是层不是格口）。
+
+  ## 2026-11 起这一页还是**参数配置入口**
+  用户原话：「库位网格的 2D 平面图、立库 3D 视图都是后台根据之前导入的立库参数
+  信息生成的，没有配置入口；而我的需求是要支持用户在画布上通过配置和选择生成、
+  编辑、发布。」
+  —— 所以页头多了「编辑参数」：点开右栏变参数表单，改几何数字**立刻**在画布上
+  重画（占位预览），保存后还要单独点「应用到库位」才会重建库位主数据。
+  两件事刻意分开：改参数是配置，重建库位会增删事实记录行（可能压着货），
+  不能让一次保存顺手删掉几千行。
+
+  ## 为什么库/层之外不再给"排/列/深"下拉
+  排/列/深在图上是**坐标**，让人在图上点比让人在四个下拉里选快得多。
+  下拉只留两个真正独立、且图上点不到的维度：哪座库、哪一层。
+
+  ## 层下拉第一项为什么是「全部层」而不是默认某一层
+  3D 的价值就在"一眼看整库的密度分布"（哪层空、哪层满）。默认只看一层，
+  这一页就退化成"2D 网格的立体版"，白花 GPU 开销。
+  要看单层时再切 —— 切完后其他层留成灰影，保留"它在哪一层"的空间参照。
+
+  ## 图例必须有文字，不能只有颜色
+  色觉障碍用户分不出蓝/橙（本项目 `docs/rack-slot-color-spec.md` 同一条）。
+  所以每个色块旁边都有中文，且四态名称与 2D 页**逐字相同**。
+{% endcomment %}
+<div id="asrs3dPage" class="a3">
+
+  <header class="a3-hd">
+    {% comment %}
+      返回作业台。为什么是 <a href> 而不是 history.back()：
+      这一页常被**单独开一个窗口**贴在会议室/工位屏上，那种情况下浏览器历史里
+      没有上一页，history.back() 会变成"点了没反应"。写死 /app/ 永远有效。
+      与 2D 库位网格页的 .wg-back 完全同款（两页要长得一样）。
+    {% endcomment %}
+    <a class="a3-back" href="/app/" data-testid="a3-back" title="返回作业台">
+      <i class="material-symbols-outlined">arrow_back</i>
+    </a>
+    <h1>立库 3D 视图</h1>
+
+    <div class="a3-ctl">
+      <label>库
+        <select id="a3Lib" data-testid="a3-lib" autocomplete="off"></select>
+      </label>
+      <label>层
+        <select id="a3Layer" data-testid="a3-layer" autocomplete="off">
+          <option value="all">全部层</option>
+        </select>
+      </label>
+      {% comment %}
+        视图切换（2026-11 补）：2.5D 之前只能靠 URL 参数 ?proj=iso 进，
+        等于"存在但没人找得到"。做成页头控件后：手机/触摸屏点得到，
+        分享链接里的 ?proj=iso 仍然生效（见 asrs_3d.js::readProjFromUrl）。
+        为什么是下拉而不是两个按钮：页头已有一排控件，两个按钮会把标题挤换行；
+        而下拉在 1366 宽工控机上也不会跳行。
+      {% endcomment %}
+      <label>视图
+        <select id="a3Proj" data-testid="a3-proj" autocomplete="off"
+                title="透视 3D：能转能钻、看单个格口；2.5D：等轴测固定角、看每层体量">
+          <option value="persp">透视 3D</option>
+          <option value="iso">2.5D</option>
+        </select>
+      </label>
+      <button class="a3-btn" id="a3Reset" data-testid="a3-reset"
+              type="button" title="把相机放回初始视角（整库铺满画面）">复位视角</button>
+      <button class="a3-btn" id="a3Reload" data-testid="a3-reload"
+              type="button" title="重新读取格口状态">刷新</button>
+      {% comment %}
+        参数配置入口。为什么放在这一页而不是孪生配置页：用户的话是
+        "2D 平面图、3D 视图都是后台按导入的参数生成的，没有配置入口" ——
+        他缺的是"看着图改参数"。图上能立刻看到 13 列变 14 列长什么样，
+        换到另一页去填数字，改完还得回来核对。所以入口贴着画布。
+        can_edit=false 时按钮 disabled + title 说明缺什么权限（判据：能看见≠能改，
+        真正的拦截在后端 403，按钮只是不让人白点）。
+      {% endcomment %}
+      {% comment %}
+        「模板属性」「新增仓库」（2026-11-12）：两项各自独立权限，初始 hidden ——
+        用户要求"不是所有用户都能看到"。有权限时由 asrs_3d.js::syncRackActions() 摘掉。
+        「编辑参数」保留不动：它是**几何 + 应用到库位**的重操作（会增删 Location 行），
+        与「模板属性」（颜色 / 格口形状比例 / 库区，纯配置）不是同一件事，
+        合成一个会让"只想改个区名"的人必须走过重建库位的确认流程。
+      {% endcomment %}
+      <button class="a3-btn" id="a3Tpl" data-testid="a3-tpl" type="button" hidden
+              title="改模板属性：格口形状比例 / 颜色 / 库区划分；保存即生效，不动库位">模板属性</button>
+      <button class="a3-btn" id="a3Add" data-testid="a3-add" type="button" hidden
+              title="以当前库为模板新增一座仓库">新增仓库</button>
+      <button class="a3-btn a3-btn-edit" id="a3Edit" data-testid="a3-edit"
+              type="button"
+              title="在这块画布上配置这座库的参数：改完先保存，再「应用到库位」重建库位">编辑参数</button>
+    </div>
+
+    <form id="a3LocateForm" class="a3-locate" role="search">
+      <label for="a3LocateCode">库位定位</label>
+      <input id="a3LocateCode" type="search" autocomplete="off" placeholder="输入完整库位编码">
+      <button class="a3-btn" type="submit">定位</button>
+      <span id="a3LocateResult" role="status" aria-live="polite"></span>
+    </form>
+    <div class="a3-stat" id="a3Stat" data-testid="a3-stat"></div>
+    <div class="a3-refresh-warning" id="a3RefreshWarning" role="status" hidden>库位状态更新失败，当前数据可能已过期，正在重试。</div>
+    {% comment %}
+      预览横幅（2026-11-12）：场景画布用 ?preview=1 把这一页当作"新库参数的预览出口"。
+      它必须带数字（已建 / 应建 / 差异）—— 新库刚建时库位一行都没有，整屏灰格，
+      只写"预览中"三个字会引出"那到底建了多少格"这个没人答得上来的问题。
+      预览态同时关掉「编辑参数」：参数只在场景画布一处改，否则又长出一个入口。
+    {% endcomment %}
+    <div class="a3-preview-bar" id="a3PreviewBar" role="status" data-testid="a3-preview-bar" hidden></div>
+
+    {% comment %}
+      图例：**形状 + 颜色 + 文字**三重编码。形状不是装饰 ——
+      有货是占满格口的实心块、空格是小片、未建档是中片，所以在 3D 里
+      一眼就能分清"有多少货"，不必凑近看颜色（色觉障碍也分得清）。
+      ⚠ 这里用 {% templatetag openblock %} comment {% templatetag closeblock %} 而不是 {#…#}：
+         Django 的 {#…#} **不支持跨行**，跨行会原样渲到页面上
+         （common/tests.py::test_no_multiline_inline_comment 专门盯这条）。
+    {% endcomment %}
+    <ul class="a3-legend" data-testid="a3-legend" id="a3LegendCell">
+      <li><i class="k used"></i>占用 · 实心大块</li>
+      <li><i class="k locked"></i>锁定 · 实心大块</li>
+      <li><i class="k damaged"></i>损坏</li>
+      <li><i class="k unregistered"></i>未建档 · 中片</li>
+      <li><i class="k absent"></i>不存在</li>
+      <li><i class="k free"></i>空闲 · 小片</li>
+    </ul>
+    {% comment %}
+      2.5D（iso）的图例**必须换一套**：那个模式画的不是格口，是"每层一块板"，
+      颜色表示该层占用率三档。沿用上面那套"占用/锁定/未建档/空闲"会指向不存在的
+      四种颜色 —— 图例说一套、画面是另一套，比没有图例更糟。
+      切换由 asrs_3d.js::applyProjChrome() 控制，两套同时在 DOM 里只是 [] 显隐。
+    {% endcomment %}
+    <ul class="a3-legend" data-testid="a3-legend-layer" id="a3LegendLayer" hidden>
+      <li><i class="k bk-empty"></i>空层 · 占用 0</li>
+      <li><i class="k bk-half"></i>半层 · 占用率 &lt; 50%</li>
+      <li><i class="k bk-full"></i>满层 · 占用率 ≥ 50%</li>
+    </ul>
+  </header>
+
+  <p class="a3-hint" id="a3Hint" data-testid="a3-hint">
+    一个格口 = 一个位置（编号 A-排-列-层-深）：实心大块 = 有货，小片 = 空位，中片 = 未建档。
+    左键拖拽旋转、滚轮缩放、右键拖拽平移；点格口看详情。
+    要判断「距离 / 是否相邻」请看 2D 库位网格 —— 那里是正交俯视、位置更精确。
+    （读到数据后这段提示会按当前视图重写：透视 3D 与 2.5D 画的东西不一样。）
+  </p>
+
+  <main class="a3-main">
+    <div class="a3-stage" id="a3Stage">
+      {% comment %}
+        楼层导航"电梯"：与 2D 库位网格页同一个东西、同一套尺寸（50×44 触摸热区）。
+        为什么挂在舞台上而不是页头：页头已经有一排下拉+按钮了，再加十几层按钮
+        会把标题挤到换行；而且"切层"是看图时的连续动作，按钮贴着画面才顺手。
+        按钮由 asrs_3d.js::buildLift() 生成（层数来自接口，不写死 5/12）。
+      {% endcomment %}
+      <nav class="a3-lift" id="a3Lift" data-testid="a3-lift" aria-label="楼层导航"></nav>
+      <canvas id="a3Canvas" data-testid="a3-canvas" tabindex="0"
+              aria-label="立库三维视图，可拖拽旋转、滚轮缩放，点选格口查看详情"></canvas>
+      {% comment %} 状态遮罩：加载中 / 加载失败 / 库为空 / WebGL 不可用。
+         三种异常都必须**看得见**，不许静默白屏（2D 页同样的要求）。
+         ⚠ 这里的 [hidden] 规则写在 css 里，且必须显式写：
+            display:flex 会盖掉 hidden 属性的 display:none，
+            于是"空态遮罩"在有数据时仍铺在上面、把点击全吃掉 —— 不报错，
+            表现是"画出来了但点不中"。本项目在抽屉遮罩上踩过同一个坑。 {% endcomment %}
+      <div class="a3-state" id="a3State" hidden data-testid="a3-state"></div>
+      <div class="a3-tip" id="a3Tip" hidden data-testid="a3-tip"></div>
+      {% comment %}
+        预览水印：编辑参数时，画布上的格口是**全空位的占位**（参数还没保存、
+        库位还没重建）。如果没有这块牌子，用户改完 cols 13→14 看到满屏空格，
+        第一反应是「A 库的货全丢了」—— 这正是本轮最怕的一种误解。
+        所以除了统计条与提示条的文字，**画布本身**也挂一条：三处同时说，才不会被漏看。
+        它是 pointer-events:none，不吃点击（不然会把格口的点选挡住）。
+      {% endcomment %}
+      <div class="a3-pvbadge" id="a3PvBadge" data-testid="a3-pvbadge" hidden>
+        预览 · 参数未保存，图上格口是占位
+      </div>
+    </div>
+    <aside class="a3-side" id="a3Side" data-testid="a3-side">
+      <h2>格口详情</h2>
+      <p class="a3-side-hint">点图中格口查看（读到数据后这句会按当前视图改写：2.5D 下点的是层块）</p>
+    </aside>
+  </main>
+</div>

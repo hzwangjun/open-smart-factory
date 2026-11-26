@@ -1,0 +1,51 @@
+{% load static %}
+{% comment %}
+  孪生配置（M1 新版，只读）—— 独立页外壳 /app/twin-config/
+  ==========================================================================
+  结构就是方案里的「1 页 3 区」：
+    左：空间树（楼 → 层 → 区）—— 直接读 mdm，不新建树
+    中：画布（2D 俯视，只读）
+    右：属性面板
+
+  ## 为什么现在只读
+  M1 的目标是**先证明新版结构成立**（左树读主数据、画布与展示同源、右侧能看属性），
+  编辑能力（拖拽/手柄/绑定）在 M2/M3 搬过来。旧编辑器 /app/twin/ 暂时保留，
+  等新版补齐再切换 —— 直接改旧页等于把在用的功能拆掉重装。
+
+  ## 不引 app.css
+  与 report / wms_grid 同一取舍：独立页自带样式，作用域 #twinCfgPage，
+  避免与作业台并行开发时互相打断。
+{% endcomment %}
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+{% include "app/_theme_boot.html" with key="mesMode" %}
+<meta name="csrf-token" content="{{ csrf_token }}">
+<title>孪生配置 · MES</title>
+<link rel="icon" href="{% static 'img/icon-mes.svg' %}?v={{ STATIC_VERSION }}">
+<link rel="stylesheet" href="{% static 'mes_theme.css' %}?v={{ STATIC_VERSION }}">
+<link rel="stylesheet" href="{% static 'css/fonts.css' %}?v={{ STATIC_VERSION }}-noto1">
+<link rel="stylesheet" href="{% static 'vendor/material-symbols/styles.css' %}?v={{ STATIC_VERSION }}">
+<link rel="stylesheet" href="{% static 'css/twin_config.css' %}?v={{ STATIC_VERSION }}">
+</head>
+<body>
+{% include "app/_twin_config_body.html" %}
+<script defer src="{% static 'js/twin_config.js' %}?v={{ STATIC_VERSION }}"></script>
+{% comment %}
+  素材抽屉（浮层）：独立 ES 模块，因为要复用 runtime_client.js 的 call()/esc() ——
+  CSRF 头、错误信封解析、「后端 message 原样上屏」这三件事只该有一份实现，
+  抄一遍必然分叉（旧工作台那份是 app.js 时代的另一套）。
+
+  ## 为什么这个页面**仍然没有** importmap
+  importmap 只在要加载 `three` 时才需要（asrs_3d.html:36 / base.html:13 都是为它加的）。
+  抽屉里**不做三维预览**：它要多 656KB 的 three.module.min.js（无打包链、无法 tree-shake），
+  而整页现在才 ~560KB，等于翻倍；而抽屉的首要任务是"让人知道缺什么"，不是"看模型好不好看"。
+  真三维预览仍在「模型资产」页（抽屉底部有指路文案）。
+  哪天要在这里预览，除了加 importmap，还得同时映射 /static/js/scene_editor.js 等
+  11 条绝对路径 —— 否则同一个模块会被加载成两份实例（两套 WebGL 上下文）。
+{% endcomment %}
+<script type="module" src="{% static 'js/twin_asset_drawer.js' %}?v={{ STATIC_VERSION }}"></script>
+</body>
+</html>

@@ -1,0 +1,45 @@
+{% comment %}
+  一个表单字段（服务端渲染侧的唯一实现，2026-11-12）
+  ==========================================================================
+  由 common/templatetags/form_field.py 的 `{% field %}` 渲染，不直接 include。
+
+  ## 为什么要有这一个文件
+
+  全站 198 个手写字段，每个页面各自写一遍「标题 + 必填星号 + 控件 + 说明 +
+  错误位」。改一次排布要改 198 处，新增的字段还常漏 autocomplete。这个文件把
+  这些收成一处；页面只声明"字段是什么"（调用 `{% field %}`），不再描述"长什么样"。
+
+  ## 类名契约（不许单方面改）
+
+  与 base.html 里 Alpine 弹窗渲染器（`x-for dlg.fields`）共用同一套类名：
+  `.field` / `.inp` / `.req` / `.ferr` / `.fhint` / `is-bool` / `is-row` /
+  `is-compact`。两边物理上必须各渲染一份（一个服务端、一个浏览器端），
+  所以由 `common/tests_form_field.py` 守住契约 —— 只改一边会红。
+
+  `is-row` 是"标签在左、控件在右"的变体，定义在 static/css/ui_components.css。
+  为什么默认带上：配置面板宽 640px，竖排字段单条约 62px、11 条必滚；
+  横排约 38px，一屏放得下。
+{% endcomment %}<label class="field is-row{% if f.compact %} is-compact{% endif %}{% if f.block %} is-block{% endif %}{% if f.kind == 'check' %} is-bool{% endif %}{% if f.cls %} {{ f.cls }}{% endif %}"{% if f.id %} for="{{ f.id }}"{% endif %}>
+  <span>{{ f.label }}{% if f.required %}<i class="req">*</i>{% endif %}</span>
+{% if f.kind == 'textarea' %}
+  <textarea class="inp" id="{{ f.id }}" name="{{ f.name }}" rows="{{ f.rows }}" autocomplete="off" placeholder="{{ f.ph }}"{% if f.maxlength %} maxlength="{{ f.maxlength }}"{% endif %}{% if f.readonly %} readonly{% endif %}{% if f.disabled %} disabled{% endif %}>{{ f.value }}</textarea>
+{% elif f.kind == 'select' %}
+  <select class="inp" id="{{ f.id }}" name="{{ f.name }}"{% if f.disabled %} disabled{% endif %}>{% for o in f.choices %}<option value="{{ o.0 }}"{% if f.value and o.0 == f.value %} selected{% endif %}>{{ o.1 }}</option>{% endfor %}</select>
+{% elif f.kind == 'check' %}
+  <span class="fbool"><input type="checkbox" class="sel-box" id="{{ f.id }}" name="{{ f.name }}" autocomplete="off"{% if f.checked %} checked{% endif %}{% if f.disabled %} disabled{% endif %}><span class="fbool-t">{{ f.label }}</span></span>
+{% else %}
+  {% comment %}
+     autocomplete 必须是**静态值**：C-003 的扫描器读的是源码里的属性字面量，
+     写成模板表达式嵌在属性值里，它读到的会是一整段表达式，判成非法值。
+     所以密码框单独一支。两支的属性必须同步 —— common/tests_form_field.py
+     有一条断言会把两支的属性集拉出来对比（只排除 autocomplete）。
+  {% endcomment %}
+  {% if f.type == 'password' %}
+  <input class="inp" id="{{ f.id }}" name="{{ f.name }}" type="password" autocomplete="new-password" value="{{ f.value }}" placeholder="{{ f.ph }}"{% if f.maxlength %} maxlength="{{ f.maxlength }}"{% endif %}{% if f.min != '' %} min="{{ f.min }}"{% endif %}{% if f.max != '' %} max="{{ f.max }}"{% endif %}{% if f.step != '' %} step="{{ f.step }}"{% endif %}{% if f.readonly %} readonly{% endif %}{% if f.disabled %} disabled{% endif %}>
+  {% else %}
+  <input class="inp" id="{{ f.id }}" name="{{ f.name }}" type="{{ f.type|default:'text' }}" autocomplete="off" value="{{ f.value }}" placeholder="{{ f.ph }}"{% if f.maxlength %} maxlength="{{ f.maxlength }}"{% endif %}{% if f.min != '' %} min="{{ f.min }}"{% endif %}{% if f.max != '' %} max="{{ f.max }}"{% endif %}{% if f.step != '' %} step="{{ f.step }}"{% endif %}{% if f.readonly %} readonly{% endif %}{% if f.disabled %} disabled{% endif %}>
+  {% endif %}
+{% endif %}
+{% if f.hint %}<small class="fhint"{% if f.hint_id %} id="{{ f.hint_id }}"{% endif %}>{{ f.hint }}</small>{% endif %}
+  <small class="ferr" data-err-for="{{ f.id }}"></small>
+</label>

@@ -1,0 +1,234 @@
+from django.db.models import DecimalField, OuterRef, Subquery, Sum
+from rest_framework import serializers
+
+from common.models import effective_over_delivery_rate
+from common.serializers import WhitelistModelSerializer
+
+from .models import Customer, SalesOrder, Supplier
+
+
+def normalize_partner_code(v):
+    """客户/供应商编码归一化：去首尾空格 + 统一大写 + 禁止内部空格。
+
+    为什么必须在**写入时**做，而不是查询时容错：
+    编码一旦被订单引用就冻结（不可再改）。冻结一个带空格或小写的编码，
+    等于永久冻结了一个"看起来一样、实际匹配不上"的值 ——
+    按编码对账时会漏，而漏的时候不会报错。
+
+    顺序不能反：**先规范化，再冻结**。冻结得越早，脏值留得越久。
+    """
+    v = (v or "").strip().upper()
+    if not v:
+        raise serializers.ValidationError("编码不能为空")
+    if " " in v:
+        raise serializers.ValidationError("编码不能包含空格")
+    return v
+
+
+class CustomerSerializer(WhitelistModelSerializer):
+    """客户档案。
+
+    白名单口径：联系方式/账期/信用额度都可改，**编码只在建档时可填**
+    ——编码是订单的引用键，改一次历史订单就指向一个不存在的客户，
+    而且没有任何外键会报错（这是 A14 第三阻断的同一类问题）。
+    停用客户用 is_active=False，不删。
+    """
+
+    order_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Customer
+        fields = ["id", "code", "name", "short_name", "contact", "phone",
+                  "address", "tax_no", "payment_days", "credit_limit",
+                  "is_active", "remark", "order_count", "created_at"]
+        read_only_fields = ["created_at"]
+
+    WRITABLE_FIELDS = {"name", "short_name", "contact", "phone", "address",
+                       "tax_no", "payment_days", "credit_limit",
+                       "is_active", "remark"}
+    CREATE_ONLY_FIELDS = {"code"}
+
+    validate_code = staticmethod(normalize_partner_code)
+
+    def get_order_count(self, obj):
+        """该客户名下订单数。
+
+        优先用列表接口 annotate 出来的值（一条 SQL 算完所有行）；
+        详情/新建接口没有 annotate，退化成一次 count 查询。
+        直接写 source="orders.count" 会让**每一行**都发一条 SQL（N+1）——
+        客户列表 50 条就是 51 次查库。
+        """
+        val = getattr(obj, "order_count", None)
+        return val if val is not None else obj.orders.count()
+
+
+class SupplierSerializer(WhitelistModelSerializer):
+    """供应商档案。白名单口径与客户一致，多一个 supply_type。"""
+
+    order_count = serializers.SerializerMethodField()
+    supply_type_display = serializers.CharField(
+        source="get_supply_type_display", read_only=True)
+
+    class Meta:
+        model = Supplier
+        fields = ["id", "code", "name", "short_name", "contact", "phone",
+                  "address", "tax_no", "payment_days", "supply_type",
+                  "supply_type_display", "is_active", "remark",
+                  "order_count", "created_at"]
+        read_only_fields = ["created_at"]
+
+    WRITABLE_FIELDS = {"name", "short_name", "contact", "phone", "address",
+                       "tax_no", "payment_days", "supply_type",
+                       "is_active", "remark"}
+    CREATE_ONLY_FIELDS = {"code"}
+
+    validate_code = staticmethod(normalize_partner_code)
+
+    def get_order_count(self, obj):
+        val = getattr(obj, "order_count", None)
+        return val if val is not None else obj.orders.count()
+
+
+class SalesOrderSerializer(WhitelistModelSerializer):
+    def validate_sales_owner(self, value):
+        from .crm_api import manager
+        user=self.context.get('request').user if self.context.get('request') else None
+        if value and not value.is_active:raise serializers.ValidationError('负责人已停用')
+        if value and user and value!=user and not manager(user):raise serializers.ValidationError('只能分配给自己')
+        return value
+
+    customer_code = serializers.CharField(source="customer.code", read_only=True)
+    customer_name = serializers.CharField(source="customer.name", read_only=True)
+    supplier_name = serializers.SerializerMethodField()
+    product_code = serializers.CharField(source="product.code", read_only=True)
+    product_name = serializers.CharField(source="product.name", read_only=True)
+    product_unit = serializers.CharField(source="product.unit", read_only=True)
+    status_display = serializers.CharField(
+        source="get_status_display", read_only=True)
+    priority_display = serializers.CharField(
+        source="get_priority_display", read_only=True)
+    progress_pct = serializers.FloatField(read_only=True)
+    remaining_qty = serializers.DecimalField(
+        max_digits=12, decimal_places=2, read_only=True)
+    is_overdue = serializers.BooleanField(read_only=True)
+    amount = serializers.DecimalField(
+        max_digits=14, decimal_places=2, read_only=True)
+    work_order_count = serializers.IntegerField(
+        source="work_orders.count", read_only=True)
+    # ---- 生效中的超交率（订单为 0 时继承产品级），前端弹窗显示用 ----
+    effective_over_delivery_rate = serializers.DecimalField(
+        max_digits=5, decimal_places=2, read_only=True)
+
+    # ---- 已排产数量 ----
+    # 为什么用 Subquery 而不是 SerializerMethodField 里 for w in obj.work_orders.all()：
+    #   后者叫 **N+1 查询** —— 列表 20 条订单就发 21 条 SQL（1 条列表 + 20 条逐个求和），
+    #   订单量一大列表页直接卡死。Subquery 会被 Django 编译进列表那条 SQL 本身，
+    #   无论多少行都只查一次数据库。
+    # 为什么 total_qty 要转 DecimalField：
+    #   直接对 DecimalField 做 Sum，SQLite 会用 float 累加，0.1 会出现精度漂移。
+    #   显式指定 output_field=DecimalField(...) 让数据库保持 Decimal 精度。
+    released_qty = serializers.DecimalField(
+        max_digits=12, decimal_places=2, read_only=True)
+
+    # 还可再转多少工单 = 允许排产上限 − 已排产数量。
+    # 用 MethodField 而不是纯 annotate：允许上限里含"生效超交率"这个**跨表继承**
+    # （订单为 0 要回产品表找），这个值没法用一条 SQL 的 annotate 表达，
+    # 只能在 Python 里算。好在它只做减法，不查库 —— released_qty 已经被
+    # Subquery 带出来了，max_deliverable_qty 也只是读属性，不产生 N+1。
+    releasable_qty = serializers.SerializerMethodField()
+
+    class Meta:
+        model = SalesOrder
+        fields = ["id", "order_no", "customer", "customer_code", "customer_name",
+                  "supplier", "supplier_name", "product", "product_code",
+                  "product_name", "product_unit", "total_qty", "delivered_qty",
+                  "remaining_qty", "progress_pct", "unit", "price", "amount",
+                  "delivery_date", "ship_to_address", "ship_to_contact",
+                  "ship_to_phone", "priority", "priority_display", "status",
+                  "status_display", "is_overdue", "salesperson", "remark",
+                  "over_delivery_rate", "effective_over_delivery_rate",
+                  "max_deliverable_qty",
+                  "released_qty", "releasable_qty",
+                  "work_order_count", "created_at", "sales_owner", "business_date"]
+        read_only_fields = ["order_no", "delivered_qty"]
+
+    # ---- 写权限白名单（A14 覆盖到订单层）----
+    # over_delivery_rate 必须只读：它是**发货上限的源头**（产品→订单→工单
+    #   三级继承）。PATCH 改它 = 把防超发的上限自己调高，防超发 CAS 会
+    #   忠实放行 —— 在工单层堵住这个洞没用，源头还开着。
+    # status 必须只读：订单状态只能由状态机（转工单/发货/完成）改。
+    # customer / product / supplier 创建时可填，改单时只读：
+    #   换客户等于换一张订单（对谁开票、往哪送货全变了）；
+    #   换产品同理；供应商一旦指定，BOM 与领料已经按它展开，中途换会让
+    #   已下达的工单指向另一套物料。
+    # ship_to_* 可改：客户中途改收货地址是常态（"这批送到上海仓"），
+    #   而且它是快照字段，改它不影响客户主档。
+    # price 可改：议价在制造业是常态，且它不参与任何上限计算。
+    WRITABLE_FIELDS = {"total_qty", "delivery_date", "priority",
+                       "salesperson", "remark", "price", "sales_owner", "business_date",
+                       "ship_to_address", "ship_to_contact", "ship_to_phone"}
+    CREATE_ONLY_FIELDS = {"customer", "product", "supplier"}
+
+    def get_supplier_name(self, obj):
+        return obj.supplier.name if obj.supplier_id else ""
+
+    def create(self, validated_data):
+        """建单时把"能自动取的"都自动取掉，不让填表的人重复劳动。
+
+        三件事：
+        1. 收货信息：客户没指定就取客户主档的默认值。判断用 `not value`
+           而不是 `value is None` —— 前端表单没填会送空字符串 ""，
+           用 None 判断会把 "" 当成"用户填了空"，收货地址就丢了。
+        2. 单位：一律取产品的基本单位。单位不是订单字段（它是产品的属性），
+           让人手填只会填出"个/只/包"三种写法，最后没法汇总。
+           注意 A4（单位换算：上机/下机单位 + 分子分母）还没做，
+           所以这里只能取基本单位，采购/发货单位等 A4 落地后再补。
+        3. supplier 是可选：空 = 不指定，走通用 BOM。
+        """
+        from .models import SalesOrder as _SO
+
+        customer = validated_data.get("customer")
+        for key, val in _SO.ship_to_defaults_from(customer).items():
+            if not validated_data.get(key):
+                validated_data[key] = val
+
+        product = validated_data.get("product")
+        if product is not None:
+            validated_data["unit"] = product.unit
+
+        return super().create(validated_data)
+
+    def get_releasable_qty(self, obj):
+        """还可转工单的数量（不会小于 0）。"""
+        from decimal import Decimal
+
+        released = getattr(obj, "released_qty", None)
+        if released is None:
+            # 详情接口（如 create/更新后重取）可能没带 annotate，退化成一次聚合查询
+            released = (obj.work_orders.aggregate(
+                total=Sum("plan_qty"))["total"] or Decimal("0"))
+        left = obj.max_deliverable_qty - released
+        return left if left > 0 else Decimal("0")
+
+    def validate_total_qty(self, v):
+        if v is None or float(v) <= 0:
+            raise serializers.ValidationError("订单数量必须大于 0")
+        return v
+
+    def validate_over_delivery_rate(self, v):
+        """超交率只有具备改单权限的人能改。
+
+        业务背景：超交率一般由 PMC 维护（允收时多交多少比例算合格）。
+        前端会把输入框置灰，但**前端置灰不是权限** —— 直接 curl 也能传值，
+        所以后端必须再校验一次，这就是所谓的"纵深防御"。
+        """
+        req = self.context.get("request")
+        if req is None:
+            return v                       # 脚本/后台任务里没有 request，跳过
+        if not req.user.has_perm("om.change_salesorder"):
+            raise serializers.ValidationError("没有修改销售订单的权限，无法调整超交率")
+        if v is not None and float(v) < 0:
+            raise serializers.ValidationError("超交率不能为负")
+        if v is not None and float(v) > 100:
+            raise serializers.ValidationError("超交率不能超过 100%")
+        return v

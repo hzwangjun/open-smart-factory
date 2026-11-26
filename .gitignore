@@ -1,0 +1,144 @@
+# ---- Python ----
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# ---- 静态资源构建产物 ----
+staticfiles/
+
+# ---- 数据库 ----
+# SQLite 单文件数据库，不进版本库（每个人跑 seed_demo 得到的数据不一样）
+db.sqlite3
+db.sqlite3-journal
+
+# ---- 本地配置 ----
+# .env 里可能有真实密钥，绝不能提交
+.env
+
+# ---- 日志 ----
+*.log
+
+# ---- 调试残留（保留在磁盘上，但不要进版本库）----
+# 这一批是前端调试期用来比对 DOM / 抓接口响应的临时文件：
+#   _final.html / _pz.html        —— 页面片段比对稿
+#   static/_dbg.html / _go.html   —— 单页调试入口
+#   static/_probe.html            —— fetch 探针
+#   shot_*.png                    —— 界面截图
+# 它们对功能没有任何作用，只是把 git 历史塞满无意义的大文件，
+# 但**不删**：调试时可能还要回头看。
+_dom*.html
+_*.py
+!__init__.py
+_final.html
+_pz.html
+_probe.html
+_go.html
+static/_dbg.html
+shot_*.png
+
+# ---- 编辑器 ----
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# ---- 本轮新增的调试残留（2026-10-18）----
+# _*.js / _*.sh  —— 前端/大屏验收脚本（_twin_check.js 等），是本地工具，不属于工程代码
+# v_*.png        —— 逐按钮/逐页验证截图
+# *.prev_partner —— 数据库备份副本（db.sqlite3 本身已忽略，备份更不该进库）
+_*.js
+!static/js/_color_fingerprint.js
+_*.sh
+v_*.png
+*.prev_partner
+
+# ---- 数据库备份（2026-10-19）----
+# 每次做数据修正前都会 cp 一份 db.sqlite3.bak_<原因>，这些是本地回滚用的，
+# 绝不进库：一来体积大，二来里面有真实业务数据，进 git 就等于永久留存。
+db.sqlite3.bak_*
+_old.sqlite3
+
+# Local business-data exports and migration backups
+/duplicate_movements_backup.csv
+/inventory_cleanup_backup.csv
+/wo_workshop_machine_backup.csv
+/_deleted_dispatches.json
+/tools/_archive/**/_deleted_dispatches.json
+
+# ---- WorkBuddy 本地项目数据（2026-10-19）----
+# 这里存的是本地会话/记忆数据，不是工程代码；文件保留在磁盘上，只是不进 git。
+.workbuddy/
+
+# ---- 运行时 PID 文件（2026-10-19）----
+# tools/serve.sh 把父进程 PID 写在这里，tools/stop.sh 靠它把父子进程一起停掉。
+# 是运行时状态，不是代码。
+.run/
+
+# ---- 用户/设备模型文件（2026-10-22，孪生 P0-a）----
+# media/ 是 MEDIA_ROOT：孪生模型 .glb 落在这里（twin/storage.py）。
+# 为什么不进 git：
+#   · 是**二进制大文件**，单个 .glb 几十 MB，几百台设备就是几个 G，
+#     git 仓库会永久保留每一版（删了也还在历史里），克隆会慢到不可用；
+#   · 这些文件属于**实例数据**，不属于代码。实例之间（开发机/演示机/客户现场）
+#     的模型库本来就不一样，进 git 只会互相覆盖。
+# 备份靠"拷整个实例目录"，所以 MEDIA_ROOT 才必须留在 BASE_DIR 之内。
+media/
+
+# ---- 验收样本里的二进制模型（2026-10-22）----
+# twin_samples/clean/*.glb 合计 52.7MB，且**可由脚本重跑得到**
+#   → python tools/fetch_sample_models.py
+# 所以只忽略二进制，**不忽略**这些：
+#   · twin_samples/clean/*.README.md —— 许可原文（证据，必须进 git）
+#   · twin_samples/ATTRIBUTION.md     —— 署名表（脚本生成）
+#   · twin_samples/REPORT.json        —— 抓取与体检结论（含 via 路径）
+#   · twin_samples/dirty/*.glb        —— 本地生成的两个脏样本，合计 1.4MB，是测例不是数据
+# 判据：能重跑出来的不进 git，重跑不出来的（结论/许可/报告）必须进 git。
+twin_samples/clean/*.glb
+
+# 双保险：这两个模型不允许分发（Duck = SCEA Shared Source，未授予商用分发权；
+# DamagedHelmet = 原版 CC BY-NC）。即使有人放开上面的通配，也必须仍然拦住它们。
+# 证据见 twin_samples/ATTRIBUTION.md「不可商用」一节。
+twin_samples/clean/Duck.glb
+twin_samples/clean/DamagedHelmet.glb
+
+# ---- 截图证据目录（2026-10-22）----
+# _scene_shots/ 5.7MB、_twin_shots/ 404KB，都是**截图证据**：
+# 它们由验收脚本重新跑一遍就能再生成，属于"能重跑出来的"，不进 git。
+# 与下面 tools/_archive/ 同理（那里还躺着两个探测用 sqlite）。
+_scene_shots/
+_twin_shots/
+
+# ---- 运行时 PID（2026-10-22）----
+# 起服务时写下的进程号，机器一换就没意义了。
+*.pid
+tmp/
+
+# ---- 归档目录里的数据文件（2026-10-22）----
+# tools/_archive/ 保存的是历史脚本，脚本本身有价值；
+# 但同目录下顺手放进去的探测数据库（_cp_probe.sqlite3 等）和截图没有价值，
+# 且体积不小 —— 只挡数据，不挡脚本。
+tools/_archive/**/*.sqlite3
+tools/_archive/**/*.png
+.screenshots/
+
+# ---- 个人材料与内部计划（2026-11-12，开源前清理）----
+# 这几份文件留在磁盘上照常可用，但**不进版本库**。判据：
+#   能被客户、雇主、搜索引擎读到，就可能构成对第三方的披露；
+#   而 git 是 append-only —— 一旦进过历史，删掉当前版本也清不掉历史。
+# 具体原因逐个写清，避免以后有人"觉得文档挺有用"把它加回来：
+#
+#   project-case-*      个人项目案例，含真实客户名、供应商品牌、合同金额
+#   career-to-product-* 职业生涯规划，含 16 年履历与求职策略
+#   appendix-verify     上面那份的附录（本地绝对路径 + 核对命令）
+#   opensource_roadmap  内部执行计划，含求职叙事与排期，不是产品文档
+#
+# 注：docs/open_source_readiness.md **不排除了**（2026-11-12 调整）——
+# 它是合规自检记录，已在 Gitee 基线（dbfeddf）中存在，且不含客户名，
+# 只写审计过程与未完成项。公开它比藏起来更诚实：它明确写着
+# 「尚不能据此认定可公开」。既然文件在库里，就不能还挂在 ignore 里 ——
+# 一边跟踪一边忽略，下一个人会以为它没进库。
+docs/project-case-smartfactory.md
+docs/career-to-product-map.md
+docs/appendix-verify.md
+docs/opensource_roadmap.md

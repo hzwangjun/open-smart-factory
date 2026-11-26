@@ -1,0 +1,64 @@
+{% load static %}
+{% comment %}
+  报表壳 —— **独立页外壳**（/app/report/，可直接拿地址打开 / 打印 / 投屏）
+  ==========================================================================
+  内容本体在 templates/app/_report_body.html，样式在 static/css/report.css，
+  脚本在 static/js/report.js。改内容请改那三个文件，不要在这里复制一份。
+
+  ## 为什么不 extends base.html、也不引 app.css
+  1) 报表要能单独打开/单独部署（和 open.html、wms_screen.html 同一取舍；
+     契约 §5 要求"独立页与将来 SPA 内嵌用同一份 body"）；
+  2) 并行开发期间 app.css / base.html 由别的同学改，报表壳不引它们就不会互相打断。
+  代价是本页**不继承作业台的任何组件样式**：所有样式都必须写在 report.css 里，
+  且用 rpt- 前缀 + #reportPage 作用域（见 report.css 顶部说明）。
+
+  ## 加载顺序（契约要求，不要重排）
+  _theme_boot（首帧定 html.dark / data-theme）→ mes_theme.css（唯一色板）
+  → fonts.css → material-symbols（图标字体）→ report.css（本页样式）
+  body 末尾：ECharts vendor（本地 vendor，onerror 打标记）→ report.js（defer）。
+  ⚠ ECharts 只用于 trend / bars；vendor 挂了也**不许白屏**：
+    report.js 会降级成纯文本表格（契约 §4）。
+
+  ## 所有静态资源都带 ?v=STATIC_VERSION
+  这一整套是长缓存；漏版本戳的表现是"改了、页面上没变"，会被当成样式没生效查半天。
+{% endcomment %}
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+{% include "app/_theme_boot.html" with key="mesMode" %}
+<meta name="csrf-token" content="{{ csrf_token }}">
+<title>报表 · MES</title>
+<link rel="icon" href="{% static 'img/icon-mes.svg' %}?v={{ STATIC_VERSION }}">
+<link rel="stylesheet" href="{% static 'mes_theme.css' %}?v={{ STATIC_VERSION }}">
+<link rel="stylesheet" href="{% static 'css/fonts.css' %}?v={{ STATIC_VERSION }}-noto1">
+<link rel="stylesheet" href="{% static 'vendor/material-symbols/styles.css' %}?v={{ STATIC_VERSION }}">
+<link rel="stylesheet" href="{% static 'css/report.css' %}?v={{ STATIC_VERSION }}">
+<style>
+  /* 独立页外壳专用（SPA 内嵌时不加载本文件，所以这里写的东西不会进作业台）：
+     ① 撑满视口；② 底色/文字跟随主题 token。
+     ⚠ 不写死高度到 #reportPage 上：SPA 里高度由内容区决定，
+        写死就会在作业台里多出一块滚动区（open.html / wms_screen.html 都踩过）。
+     ⚠ 打印强制浅色：report.css 里已经重映射了 #reportPage 的 token，
+        但 body 不在 #reportPage 里，所以这里补一条 —— 否则夜间模式打印时
+        页面四周会留一圈深色底。 */
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--text); }
+  #reportPage { min-height: 100%; }
+  @media print {
+    body { background: var(--color-base-50); color: var(--color-base-900); }
+  }
+</style>
+</head>
+<body>
+{% include "app/_report_body.html" %}
+<!-- ECharts 本地 vendor（厂区内网不可达 CDN）。onerror 只做标记，不抛错：
+     加载失败是"能预见的降级路径"，report.js 会渲染纯文本表格（契约 §4）。 -->
+<script defer src="{% static 'vendor/echarts/echarts.min.js' %}?v={{ STATIC_VERSION }}"
+        onerror="window.__echartsFailed=true"></script>
+<!-- defer + 顺序：本脚本执行时 DOM 已解析完（autoMount 里还会再判一次 readyState），
+     且 ECharts 已先执行。不轮询、不框架、无构建。 -->
+<script defer src="{% static 'js/report.js' %}?v={{ STATIC_VERSION }}"></script>
+</body>
+</html>

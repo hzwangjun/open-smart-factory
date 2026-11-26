@@ -1,0 +1,44 @@
+/* Material Symbols Outlined —— 项目自持的一份（2026-10-23）
+ *
+ * 为什么会有这个文件：
+ *   换后台皮肤前，图标字体一直是**蹭 unfold 的静态目录**
+ *   （/static/unfold/fonts/material-symbols/）。unfold 移出 INSTALLED_APPS 之后，
+ *   staticfiles 不再扫描它的目录，那个地址直接 404 ——
+ *   而 /app 作业台、四块大屏、登录页全都用 material-symbols 图标，
+ *   表现是**图标位置冒出英文单词**（例如登录按钮变成「login 登录」），页面不报错。
+ *   所以这里把字体和样式复制成项目自己的一份，不再依赖任何后台皮肤。
+ *
+ * 来源与许可：Google Material Symbols，Apache License 2.0，
+ *   许可原文见同目录 LICENSE（随字体一起落盘，这类字体许可都要求保留声明）。
+ *
+ * ⚠ 这份文件必须**同时**包含 @font-face 和 .material-symbols-outlined 的规则。
+ *   只给 @font-face 是不够的：没有那几条 font-family / font-feature-settings，
+ *   连字（ligature）不生效，图标名仍会以文字显示。
+ *   （实测：只拷 @font-face 时 /app 看着正常 —— 因为 app.css 里另有一份 class 定义；
+ *     但登录页不加载 app.css，于是按钮上的图标就退化成了 "login" 四个字母。）
+ */
+
+@font-face {
+  font-family: "Material Symbols Outlined";
+  font-style: normal;
+  font-weight: 400;
+  src: url("Material-Symbols-Outlined.woff2") format("woff2");
+}
+
+.material-symbols-outlined {
+  font-family: "Material Symbols Outlined";
+  font-weight: normal;
+  font-style: normal;
+  font-size: 20px;
+  line-height: 1;
+  letter-spacing: normal;
+  text-transform: none;
+  display: inline-block;
+  white-space: nowrap;
+  word-wrap: normal;
+  direction: ltr;
+  -webkit-font-feature-settings: "liga";
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "liga";
+  font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 24;
+}

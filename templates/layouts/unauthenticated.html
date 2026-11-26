@@ -1,0 +1,98 @@
+{% load static %}
+{% comment %}
+  未登录页的公共外壳（2026-10-23 换皮肤时新增）
+
+  ## 为什么需要这个文件
+
+  `login.html` / `already_in.html` 原来都写 `{% extends "unfold/layouts/unauthenticated.html" %}`
+  —— 直接继承了 unfold 的布局模板。unfold 一移除，这两个页面就
+  `TemplateDoesNotExist: unfold/layouts/unauthenticated.html` 直接 500。
+
+  所以这里写一个**项目自己的**外壳顶上。设计上有意做两件事：
+
+  1. **不依赖任何后台皮肤**。只用 `login.css` + 本文件内的 style。
+     后台皮肤（unfold / daisy / 以后换别的）换来换去，登录页都不该跟着动 ——
+     它是入口，最不该成为换皮时的连带伤亡。
+  2. **保留深色模式**。unfold 的骨架会按配置加 `.dark` 类，`login.css` 里
+     那些 `.dark .lf-field input {...}` 就靠它生效。这里用一段内联脚本
+     跟随系统 `prefers-color-scheme` 补上，行为与原来一致。
+
+  ## 为什么样式内联，而不是塞进 login.css
+
+  只有这两个页面用它，且都是"骨架级"的东西（居中、卡片宽度、右侧大图）。
+  内联能让人打开模板就看到全貌；塞进 login.css 反而要跳文件两头对。
+  颜色仍然走 login.css 里的 `--color-*` 变量，保证与表单部分同一套色。
+{% endcomment %}
+<!DOCTYPE html>
+<html lang="zh-hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ site_title }}{% endblock %}</title>
+  <link rel="icon" type="image/svg+xml" href="{% static 'img/icon-mes.svg' %}">
+  <link rel="stylesheet" href="{% static 'css/fonts.css' %}?v=noto1">
+  {% comment %}
+    图标字体必须在这里引：登录按钮里是
+    `<span class="material-symbols-outlined">login</span>`。
+    少了这份 CSS，图标会退化成**文字** —— 按钮上会直接印出 "login" 四个字母。
+    （2026-10-23 实测踩过：新布局漏了这行，按钮就变成 "login 登录"。）
+  {% endcomment %}
+  <link rel="stylesheet" href="{% static 'vendor/material-symbols/styles.css' %}">
+  <link rel="stylesheet" href="{% static 'css/login.css' %}">
+  <script>
+    /* 跟随系统深浅色：加上 .dark 后 login.css 里的深色规则才生效。
+       用 beforeInteractive 的方式尽早执行，避免先亮一下再变暗的闪烁。 */
+    try {
+      if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+        document.documentElement.classList.add('dark');
+        document.addEventListener('DOMContentLoaded', function () {
+          document.body.classList.add('dark');
+        });
+      }
+    } catch (e) { /* 拿不到系统偏好就按浅色，不影响功能 */ }
+  </script>
+  <style>
+    html, body { height: 100%; margin: 0; }
+    body {
+      background: var(--color-base-50);
+      color: var(--color-base-700);
+      font-family: var(--font-ui, system-ui, -apple-system, "Segoe UI", "Noto Sans SC", sans-serif);
+    }
+    body.dark { background: var(--color-base-900); color: var(--color-base-200); }
+
+    #lf-page {
+      display: flex; min-height: 100vh;
+    }
+    /* 表单列：定宽居中。宽度取 400px 而不是百分比 ——
+       登录框拉太宽时输入框会显得空，且大屏上会散掉。 */
+    #lf-card {
+      flex: 0 0 auto;
+      width: 100%;
+      max-width: 400px;
+      margin: auto;
+      padding: 32px 28px;
+    }
+    /* 右侧插画位（有 login_image 才出现） */
+    #lf-side {
+      flex: 1 1 auto;
+      background-size: cover;
+      background-position: center;
+      display: none;
+    }
+    @media (min-width: 1024px) {
+      #lf-card { margin: auto; }
+      #lf-side.has-image { display: block; }
+    }
+  </style>
+  {% block extrahead %}{% endblock %}
+</head>
+<body class="{% block bodyclass %}{% endblock %}">
+  <div id="lf-page">
+    <div id="lf-card">
+      {% block content %}{% endblock %}
+    </div>
+    <div id="lf-side{% if login_image %} has-image{% endif %}"
+         {% if login_image %}style="background-image:url('{{ login_image }}')"{% endif %}></div>
+  </div>
+</body>
+</html>

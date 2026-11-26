@@ -1,0 +1,97 @@
+{% comment %}
+  库位网格内容本体（独立页 /app/wms-grid/ 使用）
+  ==========================================================================
+  ## 这一页回答什么问题
+  "A 库第 5 层，第 2 排第 7 列那个格口，现在有没有货？" —— 仓管按编号找格子。
+  所以：一个格口一个方块、编号可读、状态一眼分清。
+
+  ## 为什么是"一页多层块"而不是"一层一页"（2026-10-31 用户改的口径）
+  用户原话：「不是一个页面一层，是一页分区块、每块标一层」。
+  找货位的真实动作是**跨层比对**（"3 层满了没有，要不要放到 4 层"），
+  每切一次下拉就丢一次上下文。所以：库用下拉选（3 座库是三个独立仓库），
+  层不再用下拉，改成**页面上竖直排的层块**，每块左上角标「第 N 层」。
+
+  ## 图例必须有文字，不能只有颜色
+  色觉障碍用户分不出蓝/橙/红，所以每个色块旁边都有中文（本项目触碰规范同一条）。
+{% endcomment %}
+<div id="wmsGridPage" class="wg">
+
+  <header class="wg-hd">
+    {% comment %}
+      返回入口：独立页没有侧栏/顶栏，一旦从这里"走丢"只能改地址栏。
+      指向 /app/ 而不是 history.back() —— 这页常被单独开一个窗口贴到工位屏上，
+      那种情况下浏览器历史里没有上一页，history.back() 会失效（点不动）。
+    {% endcomment %}
+    <a class="wg-back" href="/app/" data-testid="wg-back" title="返回作业台">
+      <i class="material-symbols-outlined">arrow_back</i>
+    </a>
+    <h1>库位网格</h1>
+
+    <div class="wg-ctl">
+      <label>库
+        <select id="wgLib" data-testid="wg-lib" autocomplete="off"></select>
+      </label>
+      <button class="wg-btn" id="wgReload" data-testid="wg-reload"
+              type="button" title="重新读取状态并换一条演示路线">刷新</button>
+      {% comment %}
+        「新增仓库」「编辑模板」（2026-11-12）：两项**各自独立权限**
+        （wms.add_asrsrackconfig / wms.change_asrsrackconfig）。
+        初始 hidden 而不是 disabled：用户要求"不是所有用户都能看到"——
+        没权限的人不该看见一个点不动的按钮，那只会招来"系统坏了"的抱怨。
+        有权限时由 wms_grid.js::syncRackActions() 摘掉 hidden。
+        参数表单与 3D 页共用 static/js/asrs_rack_form.js，字段与校验只有一份。
+      {% endcomment %}
+      <button class="wg-btn" id="wgAddRack" data-testid="wg-add-rack" type="button"
+              hidden title="以当前库为模板新增一座仓库">新增仓库</button>
+      <button class="wg-btn" id="wgEditRack" data-testid="wg-edit-rack" type="button"
+              hidden title="改当前库的模板属性：参数 / 颜色 / 格口形状 / 库区">编辑模板</button>
+    </div>
+
+    <div class="wg-stat" id="wgStat" data-testid="wg-stat"></div>
+    <div class="wg-refresh-warning" id="wgRefreshWarning" role="status" hidden>库位状态更新失败，当前数据可能已过期，正在重试。</div>
+    {% comment %}
+      预览横幅（2026-11-12）：场景画布用 ?preview=1 把这一页当"新库参数的预览出口"。
+      必须带数字：新库刚建时库里一行库位都没有，整屏都是"未建档"灰格 ——
+      只写"预览中"会让人去问"那这座库到底建了多少格"。
+      数字取自 /asrs/racks/ 的 location_count / slot_count / diff，
+      与 3D 页横幅同源，两页读数必须一致。
+    {% endcomment %}
+    <div class="wg-preview" id="wgPreviewBar" role="status" data-testid="wg-preview-bar" hidden></div>
+
+    <ul class="wg-legend" data-testid="wg-legend">
+      <li><i class="k free"></i>空闲</li>
+      <li><i class="k used"></i>占用</li>
+      <li><i class="k locked"></i>锁定</li>
+      <li><i class="k damaged"></i>损坏</li>
+      <li><i class="k unregistered"></i>未建档</li>
+      <li><i class="k absent"></i>不存在</li>
+      <li><i class="k route-in"></i>入库路线</li>
+      <li><i class="k route-out"></i>出库路线</li>
+    </ul>
+  </header>
+
+  <p class="wg-hint" id="wgHint" data-testid="wg-hint">
+    一页按层分区，每块标一层。方块 = 一个格口，编号 A-排-列-层-深。
+    巷道带左端的**入**=入库口、右端**出**=出库口。点格口看详情，悬停看完整编号。
+  </p>
+
+  <main class="wg-main">
+    {% comment %}
+      滚动容器与空态遮罩**必须分开**：层块是整批重建的（innerHTML=""），
+      空态如果放在容器里面会被一起清掉，之后加载失败就再也显示不出来了。
+
+      楼层导航（"电梯"）放在 wrap 里面、绝对定位成浮层：
+      它不占页面布局宽度（立库最多 12 层，竖排一列要吃掉 56px 整条宽度），
+      又跟着面板走、不随内容滚走 —— 这正是导航该有的行为。
+    {% endcomment %}
+    <div class="wg-canvas-wrap">
+      <nav class="wg-lift" id="wgLift" data-testid="wg-lift" aria-label="楼层导航"></nav>
+      <div class="wg-layers" id="wgLayers" data-testid="wg-layers"></div>
+      <div class="wg-empty" id="wgEmpty" hidden data-testid="wg-empty"></div>
+    </div>
+    <aside class="wg-side" id="wgSide" data-testid="wg-side">
+      <h2>格口详情</h2>
+      <p class="wg-side-hint">点任意方块查看</p>
+    </aside>
+  </main>
+</div>

@@ -1,0 +1,502 @@
+{% load static %}<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<!-- 状态栏跟主色同一支：从作业台点进来时，浏览器 chrome 与页面按钮是同一个靛蓝 -->
+<meta name="theme-color" content="#422ad5">
+<title>现场作业 · 物料搬运</title>
+<!-- 现场扫码面共用的浅色 token（与标签页共用一份，见文件头注释）。
+     为什么可以引它、却不能引 daisy_bridge.css：这个小文件只有 20 个变量、
+     没有任何选择器副作用；而 SPA 皮肤是整套组件样式，引进来要处理覆盖顺序。 -->
+<link rel="stylesheet" href="{% static 'css/scan_light.css' %}">
+<!-- ==========================================================================
+  移动端 H5 作业台（2026-11-18）
+  ==========================================================================
+  ## 为什么是独立页而不是 SPA 里的一个视图
+  操作者是叉车工/搬运工，站在现场用手机/PDA。SPA 外壳（侧边栏 + 顶栏）
+  在 5 寸屏上会吃掉三分之一高度，剩下的地方放不下"待办 + 扫码"两件事。
+  独立页可以只放这两个。
+
+  ## 为什么样式内联
+  与 templates/scan/*.html 既有做法一致：这一页不进 SPA，开一套 .h5-* 前缀
+  会触发 class-prefix 守卫（nav 那次就被拦过）。内联 CSS 不产生新前缀。
+
+  ## 为什么先看 BarcodeDetector、不行才手输
+  原生 API 在 Android Chrome / 部分 PDA 浏览器可用，无依赖、不需 CDN
+  （C-407 离线可用）。iOS Safari 不支持，所以手输框必须一直在 ——
+  不是"降级方案"，是另一半用户的主路径。
+  ========================================================================== -->
+<style>
+  /* ================= 取值口径 =================
+     主色 / 文字三档 / 语义色 / 语义淡底 / 页面底与面板 —— 全部来自
+     static/css/scan_light.css（与标签页 production_label.html 共用一份，
+     取值出处与"为什么写 hex"都在那个文件的头部注释里）。
+
+     本页只保留**本页特有的**东西：
+       --card / --muted  两个别名（模板里历史用名，改一次要动 20 处 class，
+                         不值得；别名指回系统名，改值仍是一处）
+       --line            分割线，见下
+       --mute-bg         中性 chip 底
+       --radius          触控档圆角
+
+     ## --line 为什么不用共享文件的值
+     主题的 --line = #eeeeee。车间强光下 1px 的 #eeeeee 等于没有，卡片边界会
+     糊成一片。这里取 --line-strong 的等值 #bab9b9（纯灰，三通道极差 1）。
+     这不是"另一个颜色"，是**同一支灰的更深一档**：
+     #eeeeee → #bab9b9，色相没变，只压了明度。 */
+  :root {
+    --card: var(--panel, #ffffff);
+    --muted: var(--text-2, #505052);
+    --line: #bab9b9;
+    --mute-bg: #eeeeee; /* = --dz-base-300 */
+    /* 圆角：桌面规范的四档（4/6/8/999）是鼠标精度下的档位。
+       5 寸屏上拇指点按需要更大半径，这里单独一档触控档（卡片 14 / 控件 10）。 */
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; padding: 14px 14px calc(24px + env(safe-area-inset-bottom));
+    background: var(--bg); color: var(--text);
+    font: 15px/1.5 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  }
+  header { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+  header h1 { margin: 0; font-size: 17px; font-weight: 600; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .card { background: var(--card); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 14px; margin-bottom: 12px; }
+  .btn { display: block; width: 100%; border: 0; border-radius: 10px;
+    padding: 14px; font-size: 16px; font-weight: 600; cursor: pointer;
+    background: var(--accent); color: #fff; }
+  .btn:active { opacity: .85; }
+  .btn.ghost { background: var(--card); color: var(--accent);
+    border: 1px solid var(--accent); }
+  .btn.ok { background: var(--ok); }
+  .btn.warn { background: var(--warn); }
+  .btn[disabled] { background: var(--line); color: #fff; }
+  input[type=text] { width: 100%; padding: 13px 12px; font-size: 16px;
+    border: 1px solid var(--line); border-radius: 10px; margin-bottom: 10px;
+    font-family: inherit; }
+  /* 焦点框不能用 color-mix：Chrome <111 不认，整条声明被丢弃 → 完全看不到焦点。
+     而本页的扫码枪是 HID 键盘、靠 Tab 走位，焦点不可见等于用不了。
+     rgba 里的三个分量是 --accent(#422ad5) 的十进制，透明度手写。 */
+  input:focus, button:focus, nav.tabs button:focus {
+    outline: 2px solid rgba(66, 42, 213, .45); outline-offset: 2px; }
+  /* 视频黑场是播放器的标准底（不是主题色）：画面未铺满时周围必须是黑的，
+     才不会让取景框看起来比实际大。 */
+  video { width: 100%; border-radius: 10px; background: #000; display: none; }
+  .row { display: flex; align-items: center; gap: 8px; }
+  .row + .row { margin-top: 8px; }
+  .chip { display: inline-block; padding: 2px 8px; border-radius: 999px;
+    font-size: 12px; font-weight: 600; }
+  .chip.ok { background: var(--ok-bg); color: var(--ok); }
+  .chip.warn { background: var(--warn-bg); color: var(--warn); }
+  .chip.err { background: var(--err-bg); color: var(--err); }
+  .chip.mute { background: var(--mute-bg); color: var(--muted); }
+  .task { border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 12px; margin-bottom: 10px; background: var(--card); }
+  .task + .task { margin-top: 0; }
+  .task .no { font-weight: 600; font-size: 15px; }
+  .task ul { margin: 8px 0 0; padding-left: 18px; font-size: 13px;
+    color: var(--muted); }
+  .task .act { margin-top: 10px; display: flex; gap: 8px; }
+  .task .act .btn { padding: 11px; font-size: 15px; }
+  .empty { color: var(--muted); text-align: center; padding: 20px 0; font-size: 14px; }
+  .banner { padding: 10px 12px; border-radius: 10px; font-size: 13px;
+    margin-bottom: 10px; display: none; }
+  .banner.err { background: var(--err-bg); color: var(--err); display: block; }
+  .banner.ok { background: var(--ok-bg); color: var(--ok); display: block; }
+  nav.tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+  nav.tabs button { flex: 1; border: 1px solid var(--line); background: var(--card);
+    color: var(--muted); border-radius: 10px; padding: 10px;
+    font-size: 14px; font-weight: 600; }
+  nav.tabs button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+</style>
+<!-- 二维码解码兜底：Android WebView 多数没有 BarcodeDetector，
+     只靠原生 API 等于"到现场才发现扫不了"。本地 vendor，不走 CDN。 -->
+<script defer src="{% static 'vendor/jsqr/jsQR.js' %}"></script>
+</head>
+<body>
+
+<header>
+  <h1>现场作业</h1>
+  <span class="muted" id="who"></span>
+</header>
+
+<div class="banner" id="banner"></div>
+
+<!-- ============ 待办：搬运任务（主路径） ============ -->
+<section id="tabTasks">
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <strong>待我处理</strong>
+      <span class="muted" id="cnt">—</span>
+    </div>
+    <div class="muted" style="margin-top:4px">
+      派单后的任务在这里；扫标签确认收货最快
+    </div>
+  </div>
+
+  <div class="card">
+    <strong>扫码</strong>
+    <div class="muted" style="margin:4px 0 10px">
+      扫批次标签 / 任务号 / 标签号都能定位
+    </div>
+    <video id="cam" playsinline muted></video>
+    <div id="camMsg" class="muted" style="margin-bottom:8px"></div>
+    <button class="btn" id="btnScan">打开摄像头扫码</button>
+    <div style="height:10px"></div>
+    <input type="text" id="manual" placeholder="扫码枪扫这里，或手动输批次号 / 任务号"
+           autocomplete="off" spellcheck="false" inputmode="text">
+    <button class="btn ok" id="btnManual">查询这个码</button>
+  </div>
+
+  <div id="tasks"></div>
+</section>
+
+<!-- ============ 其它入口（链到既有页面，不重做） ============ -->
+<section id="tabMore" hidden>
+  <div class="card">
+    <strong>其它扫码入口</strong>
+    <div class="muted" style="margin:6px 0 12px">
+      这三件事各有专属页面（扫印刷标签上的二维码直达），本页只给入口
+    </div>
+    <button class="btn ghost" id="goReport">生产报工扫码</button>
+    <div style="height:8px"></div>
+    <button class="btn ghost" id="goObject">查看物料 / 设备</button>
+    <div style="height:8px"></div>
+    <button class="btn ghost" id="goDesk">回到办公端</button>
+  </div>
+</section>
+
+<nav class="tabs" style="margin-top:14px">
+  <button class="on" data-tab="tasks">待办与扫码</button>
+  <button data-tab="more">其它入口</button>
+</nav>
+
+<script>
+(function () {
+  "use strict";
+  var API = "/api/v1/mds/move-tasks";
+  var stream = null, detector = null, scanning = false;
+
+  function $(id) { return document.getElementById(id); }
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) {
+      return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c];
+    });
+  }
+  function banner(msg, kind) {
+    var b = $("banner");
+    b.className = "banner " + (kind || "ok");
+    b.textContent = msg;
+    if (kind !== "err") setTimeout(function () { b.style.display = "none"; }, 4000);
+  }
+  function num(v) { return (v == null || v === "") ? "—" : v; }
+
+  /* ---------- 待办列表 ---------- */
+  function loadTasks() {
+    fetch(API + "/?status=assigned", { credentials: "same-origin" })
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (d) {
+        var moving = [];
+        return fetch(API + "/?status=moving", { credentials: "same-origin" })
+          .then(function (r) { return r.json(); })
+          .then(function (m2) {
+            var arrived = null;
+            return fetch(API + "/?status=arrived", { credentials: "same-origin" })
+              .then(function (r) { return r.json(); })
+              .then(function (a) {
+                var rows = [].concat(d.results || d, m2.results || m2,
+                                     a.results || a);
+                render(rows);
+              });
+          });
+      })
+      .catch(function (e) {
+        $("tasks").innerHTML = '<div class="empty">加载失败：' + esc(e.message) +
+          "<br>下拉刷新重试</div>";
+      });
+  }
+
+  var STATUS_LABEL = {assigned: "已派单", moving: "搬运中", arrived: "已送达"};
+
+  function render(rows) {
+    $("cnt").textContent = rows.length ? rows.length + " 条" : "没有待办";
+    if (!rows.length) {
+      $("tasks").innerHTML = '<div class="card"><div class="empty">' +
+        "现在没有待处理的搬运任务</div></div>";
+      return;
+    }
+    $("tasks").innerHTML = rows.map(function (t) {
+      var mats = (t.lines || []).map(function (l) {
+        return "<li>" + esc(l.material_code) + " · 批次 " +
+          (l.batch_no ? esc(l.batch_no) : '<span class="chip warn">未记</span>') +
+          " · " + num(l.qty) + " " + esc(l.unit) + "</li>";
+      }).join("");
+      /* 按钮只按后端状态给：已送达的才给"确认收货"，
+         其余给"开始搬运"。前端不猜后端会不会拒。 */
+      var btns = t.status === "arrived"
+        ? '<button class="btn ok" data-confirm="' + t.id + '">确认收货</button>'
+        : '<button class="btn" data-start="' + t.id + '">开始搬运</button>' +
+          '<button class="btn warn" data-arrive="' + t.id + '">登记送达</button>';
+      return '<div class="task">' +
+        '<div class="row" style="justify-content:space-between">' +
+        '<span class="no">' + esc(t.task_no) + "</span>" +
+        '<span class="chip ' + (t.status === "arrived" ? "ok" : "warn") + '">' +
+        (STATUS_LABEL[t.status] || t.status) + "</span></div>" +
+        '<div class="muted" style="margin-top:4px">' +
+        esc(t.direction_display) + " · " + esc(t.executor_display) +
+        (t.to_warehouse_code ? " · 目的地 " + esc(t.to_warehouse_code) : "") +
+        (t.carrier_code ? " · 载具 " + esc(t.carrier_code) : "") + "</div>" +
+        "<ul>" + (mats || "<li>无物料行</li>") + "</ul>" +
+        '<div class="act">' + btns + "</div></div>";
+    }).join("");
+  }
+
+  /* ---------- 动作（走状态机的同一套接口） ---------- */
+  function post(id, action, body) {
+    return fetch(API + "/" + id + "/" + action + "/", {
+      method: "POST", credentials: "same-origin",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(body || {}),
+    }).then(function (r) {
+      return r.json().then(function (d) {
+        if (!r.ok) throw new Error(d.detail || ("HTTP " + r.status));
+        return d;
+      });
+    });
+  }
+
+  document.addEventListener("click", function (ev) {
+    var el = ev.target.closest("[data-start],[data-arrive],[data-confirm]");
+    if (!el) return;
+    var id = el.getAttribute("data-start") || el.getAttribute("data-arrive") ||
+             el.getAttribute("data-confirm");
+    var action = el.hasAttribute("data-start") ? "start"
+      : el.hasAttribute("data-arrive") ? "arrive" : "confirm";
+    el.disabled = true;
+    post(id, action, action === "confirm" ? {mode: "pda_scan"} : {})
+      .then(function (d) {
+        banner("已" + ({start: "开始", arrive: "登记送达", confirm: "确认收货"}[action]) +
+               "：" + d.task_no, "ok");
+        loadTasks();
+      })
+      .catch(function (e) {
+        banner(e.message || "操作失败（状态可能已变化，请刷新）", "err");
+        el.disabled = false;
+      });
+  });
+
+  /* ---------- 扫码：双通道 ----------
+     ① 原生 BarcodeDetector（Android Chrome 支持，最快，无需解码库）
+     ② jsQR 兜底（static/vendor/jsqr/jsQR.js，257KB，纯 JS 无依赖）
+        为什么必须有 ②：PDA 常用 Android WebView，`BarcodeDetector`
+        在多数 WebView 里**不存在**，只靠 ① 等于"到了现场才发现扫不了"。
+        边界：jsQR 只解**二维码（QR）**；一维码（Code128 / Code39）它解不了，
+        仍需 ① 或 ③ —— 现场标签若印成一维码，PDA 上就只能走扫码枪。
+     ③ 手输 / 硬件扫码枪：扫码枪是 HID 键盘，逐个字符"打字"进输入框，
+        末尾发 Enter —— 所以输入框必须常驻且监听 Enter（不是降级方案，
+        是 PDA 上最快的一条路）。 */
+  var canvas = document.createElement("canvas");
+  var ctx = canvas.getContext("2d", {willReadFrequently: true});
+
+  function canScan() {
+    return ("BarcodeDetector" in window) ||
+           (typeof window.jsQR === "function");
+  }
+
+  function stopCam() {
+    scanning = false;
+    if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; }
+    var v = $("cam"); v.style.display = "none"; v.srcObject = null;
+    $("btnScan").textContent = "打开摄像头扫码";
+  }
+
+  function startCam() {
+    if (!canScan()) {
+      $("camMsg").innerHTML = "当前浏览器既没有摄像头识码能力、也没加载到解码库，" +
+        "请用下面的输入框（PDA 扫码枪扫完会自动提交）。";
+      $("manual").focus();
+      return;
+    }
+    if (scanning) { stopCam(); return; }
+    navigator.mediaDevices.getUserMedia({video: {facingMode: "environment"}})
+      .then(function (s) {
+        stream = s; scanning = true;
+        var v = $("cam"); v.srcObject = s; v.style.display = "block";
+        v.play();
+        $("btnScan").textContent = "停止扫码";
+        $("camMsg").textContent = "把标签对准框内，识别到会自动查询";
+        if ("BarcodeDetector" in window && !detector) {
+          try {
+            detector = new window.BarcodeDetector(
+              {formats: ["qr_code", "code_128", "code_39", "ean_13"]});
+          } catch (e) { detector = null; }
+        }
+        loop();
+      })
+      .catch(function (e) {
+        var why = e && e.name === "NotAllowedError" ? "没有相机权限"
+          : e && e.name === "NotFoundError" ? "设备上没有摄像头"
+          : (e && e.name) || "未知原因";
+        $("camMsg").textContent = "打不开摄像头（" + why +
+          "）—— 请用下面的输入框，PDA 扫码枪扫完会自动提交。";
+        $("manual").focus();
+      });
+  }
+
+  /* 解一帧：返回 Promise<string|null>。原生优先，失败或不存在就走 jsQR。 */
+  function decodeFrame(video) {
+    if (detector) {
+      return detector.detect(video).then(function (codes) {
+        return (codes && codes.length) ? (codes[0].rawValue || "") : null;
+      }).catch(function () { return decodeWithJsQr(video); });
+    }
+    return Promise.resolve(decodeWithJsQr(video));
+  }
+
+  function decodeWithJsQr(video) {
+    if (typeof window.jsQR !== "function") return null;
+    var w = video.videoWidth, h = video.videoHeight;
+    if (!w || !h) return null;
+    /* 降采样到最长边 640：手机原帧 1920 宽时逐像素解码会明显卡顿，
+       而 640 对二维码识别率几乎无差别（标签上的码格子本来就大）。 */
+    var scale = Math.min(1, 640 / Math.max(w, h));
+    canvas.width = Math.round(w * scale);
+    canvas.height = Math.round(h * scale);
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    var img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    var res = window.jsQR(img.data, canvas.width, canvas.height,
+                          {inversionAttempts: "dontInvert"});
+    return res && res.data ? res.data : null;
+  }
+
+  function loop() {
+    if (!scanning) return;
+    var v = $("cam");
+    if (v.readyState === v.HAVE_ENOUGH_DATA) {
+      decodeFrame(v).then(function (raw) {
+        if (!scanning) return;
+        if (raw) {
+          stopCam();
+          handleCode(raw);
+        } else {
+          setTimeout(loop, 300);
+        }
+      });
+    } else {
+      setTimeout(loop, 300);
+    }
+  }
+
+  /* ---------- 码 → 任务 ---------- */
+  function handleCode(code) {
+    code = (code || "").trim();
+    if (!code) return;
+    /* 印刷标签的二维码里可能是一个 URL（/scan/xxx/token/）。
+       这种不是搬运任务，直接跳过去 —— 现场印的标签就是给"扫了打开"用的。 */
+    if (/^https?:\/\//.test(code) || code.indexOf("/scan/") === 0) {
+      var url = code.replace(/^https?:\/\/[^/]+/, "");
+      window.location.href = url;
+      return;
+    }
+    fetch(API + "/lookup/?code=" + encodeURIComponent(code), {credentials: "same-origin"})
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (d) {
+        if (!d.matches || !d.matches.length) {
+          banner(d.message || "没有匹配的待处理任务", "err");
+          return;
+        }
+        if (d.matches.length === 1) {
+          renderMatched(d.matches[0], d.via);
+        } else {
+          /* 多条不自动选：同一批次可能同时在两条任务上，
+             自动挑第一条会把货搬到错的地方 */
+          banner("这个码匹配到 " + d.matches.length + " 条任务，请从列表里选", "err");
+          render(d.matches);
+        }
+      })
+      .catch(function (e) { banner("查询失败：" + e.message, "err"); });
+  }
+
+  function renderMatched(t, via) {
+    var mats = (t.lines || []).map(function (l) {
+      return "<li>" + esc(l.material_code) + " · 批次 " + esc(l.batch_no) +
+        " · " + num(l.qty) + " " + esc(l.unit) + "</li>";
+    }).join("");
+    var actionBtn = t.status === "arrived"
+      ? '<button class="btn ok" data-confirm="' + t.id + '">确认收货</button>'
+      : '<button class="btn warn" data-arrive="' + t.id + '">登记送达</button>';
+    $("tasks").innerHTML =
+      '<div class="card"><div class="muted">按 ' +
+      ({task_no: "任务号", label_no: "标签号", batch_no: "批次号"}[via] || "码") +
+      " 匹配到：</div></div>" +
+      '<div class="task"><div class="row" style="justify-content:space-between">' +
+      '<span class="no">' + esc(t.task_no) + "</span>" +
+      '<span class="chip warn">' + esc(t.status_display) + "</span></div>" +
+      '<div class="muted" style="margin-top:4px">' + esc(t.direction_display) +
+      (t.to_warehouse_code ? " · 目的地 " + esc(t.to_warehouse_code) : "") + "</div>" +
+      "<ul>" + (mats || "<li>无物料行</li>") + "</ul>" +
+      '<div class="act">' + actionBtn +
+      '<button class="btn ghost" id="backList">返回列表</button></div></div>';
+    var back = $("backList");
+    if (back) back.addEventListener("click", loadTasks);
+  }
+
+  /* ---------- 其它入口 ---------- */
+  $("goReport").addEventListener("click", function () {
+    banner("生产报工请扫工位上的周转标签 —— 那个二维码会直接打开报工页", "ok");
+  });
+  $("goObject").addEventListener("click", function () {
+    banner("物料/设备信息请扫设备铭牌或物料标签上的二维码", "ok");
+  });
+  $("goDesk").addEventListener("click", function () {
+    window.location.href = "/app/";
+  });
+
+  /* ---------- tabs ---------- */
+  Array.prototype.forEach.call(document.querySelectorAll("nav.tabs button"), function (b) {
+    b.addEventListener("click", function () {
+      var tab = b.getAttribute("data-tab");
+      Array.prototype.forEach.call(document.querySelectorAll("nav.tabs button"), function (x) {
+        x.classList.toggle("on", x === b);
+      });
+      $("tabTasks").hidden = tab !== "tasks";
+      $("tabMore").hidden = tab !== "more";
+      if (tab === "tasks") loadTasks();
+    });
+  });
+
+  /* ---------- 启动 ---------- */
+  $("btnScan").addEventListener("click", startCam);
+  $("btnManual").addEventListener("click", function () {
+    var v = $("manual").value.trim();
+    if (!v) { banner("先输入批次号或任务号", "err"); return; }
+    handleCode(v);
+  });
+  /* 硬件扫码枪（HID 键盘）末尾有的发 Enter、有的发 Tab —— 两种都当"扫完了"。
+     这是 PDA 上最快的一条路：不用对焦、不用等识别，扫完直接出结果。 */
+  $("manual").addEventListener("keydown", function (e) {
+    if (e.key === "Enter" || e.key === "Tab") {
+      e.preventDefault();
+      $("btnManual").click();
+    }
+  });
+  /* 离开页面一定要关摄像头 —— 不关的话手机上会一直亮着红灯耗电 */
+  window.addEventListener("pagehide", stopCam);
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) stopCam();
+  });
+
+  fetch("/api/v1/auth/me", {credentials: "same-origin"})
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (me) {
+      if (me) $("who").textContent = me.username || "";
+    })
+    .catch(function () {});
+  loadTasks();
+})();
+</script>
+</body>
+</html>

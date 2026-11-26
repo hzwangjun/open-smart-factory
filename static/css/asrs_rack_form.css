@@ -1,0 +1,101 @@
+/* 立库参数配置表单的样式（两页共用）
+   ============================================================================
+   ## 为什么单独一份 CSS
+
+   库位网格与 3D 视图的页面 CSS 是各自作用域的（`#wmsGridPage` / `#asrs3dPage`），
+   而这份表单是 `<dialog>`，挂在 body 上、不在那两个作用域里。
+   写进任一页的 CSS 都会在另一页失效 —— 那是"一页好看、另一页裸奔"的经典成因。
+
+   ## 两个必须显式写的规则
+
+   ① `margin: auto` —— 本项目全局有 `* { margin: 0 }`，它把浏览器给 dialog 的
+      居中压掉了，弹窗会贴到左上角（runtime_workbench.css 里有同一条教训）。
+   ② `[open]` 才 display:flex —— 否则 hidden/close 状态下也会占位。
+   ============================================================================ */
+.arf {
+  width: min(880px, 94vw);
+  max-height: 90vh;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--line, #e5e7eb);
+  border-radius: 10px;
+  background: var(--panel, #ffffff);
+  color: var(--text, #111827);
+  font-size: 13px;
+}
+.arf::backdrop { background: rgba(0, 0, 0, .45); }
+.arf[open] { display: flex; }
+.arf-form { display: flex; flex-direction: column; min-height: 0; width: 100%; }
+
+.arf-hd {
+  display: flex; align-items: baseline; gap: 10px;
+  padding: 14px 16px 10px;
+  border-bottom: 1px solid var(--line, #e5e7eb);
+}
+.arf-hd strong { font-size: 15px; }
+.arf-sub { flex: 1; color: var(--text-2, #6b7280); font-size: 12px; }
+.arf-x {
+  border: 1px solid var(--line, #e5e7eb); border-radius: 6px;
+  background: transparent; color: var(--text-2, #6b7280);
+  padding: 4px 10px; font-size: 12px; cursor: pointer;
+}
+.arf-x:hover { color: var(--text, #111827); }
+
+.arf-body { flex: 1; min-height: 0; overflow: auto; padding: 4px 16px 8px; }
+.arf-sec { padding: 12px 0; border-bottom: 1px solid var(--line, #e5e7eb); }
+.arf-sec:last-child { border-bottom: 0; }
+.arf-sec h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
+.arf-hint { margin-left: 8px; font-size: 11px; font-weight: 400; color: var(--text-3, #9ca3af); }
+
+.arf-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 12px; }
+.arf-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-2, #6b7280); }
+.arf-grid input, .arf-grid select {
+  height: 30px; padding: 0 8px;
+  border: 1px solid var(--line, #e5e7eb); border-radius: 6px;
+  background: var(--panel-2, #f3f4f6); color: var(--text, #111827);
+  font: inherit; font-size: 13px;
+}
+.arf-grid input[type=color] { padding: 2px 4px; height: 30px; }
+.arf-grid input:focus-visible, .arf-grid select:focus-visible,
+.arf-zone input:focus-visible { outline: 2px solid var(--info, #3b82f6); outline-offset: 1px; }
+
+.arf-note { margin: 6px 0 0; font-size: 11px; line-height: 1.55; color: var(--text-3, #9ca3af); }
+.arf-derived {
+  margin-top: 8px; padding: 7px 9px; border-radius: 6px;
+  background: var(--panel-2, #f3f4f6); color: var(--text-2, #6b7280);
+  font-size: 12px; font-variant-numeric: tabular-nums;
+}
+
+.arf-zones { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.arf-zone { display: grid; grid-template-columns: 1fr 44px 78px 12px 78px 40px; gap: 6px; align-items: center; }
+.arf-zone input {
+  height: 30px; padding: 0 8px; min-width: 0;
+  border: 1px solid var(--line, #e5e7eb); border-radius: 6px;
+  background: var(--panel-2, #f3f4f6); color: var(--text, #111827);
+  font: inherit; font-size: 13px;
+}
+.arf-zone input[type=color] { padding: 2px 3px; }
+.arf-dash { color: var(--text-3, #9ca3af); text-align: center; }
+.arf-del {
+  height: 30px; border: 1px solid var(--line, #e5e7eb); border-radius: 6px;
+  background: transparent; color: var(--text-2, #6b7280); font-size: 12px; cursor: pointer;
+}
+.arf-del:hover { color: var(--danger, #dc2626); border-color: var(--danger, #dc2626); }
+
+.arf-ft {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 16px 14px;
+  border-top: 1px solid var(--line, #e5e7eb);
+}
+.arf-err { flex: 1; margin: 0; font-size: 12px; color: var(--danger, #dc2626); }
+.arf-btn {
+  height: 32px; padding: 0 14px; border-radius: 6px; cursor: pointer;
+  border: 1px solid var(--line, #e5e7eb); background: transparent;
+  color: var(--text-2, #6b7280); font: inherit; font-size: 13px;
+}
+.arf-btn:hover { color: var(--text, #111827); }
+.arf-primary {
+  border-color: var(--info, #3b82f6); background: var(--info, #3b82f6); color: #fff;
+}
+.arf-primary:hover { color: #fff; filter: brightness(1.06); }
+.arf-primary[disabled] { opacity: .6; cursor: progress; }

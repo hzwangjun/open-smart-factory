@@ -1,0 +1,74 @@
+# NOTICE
+
+Open Smart-Factory 开源智慧工厂平台
+Copyright 2026 hzwangjun (https://gitee.com/hzwangjun)
+
+本产品依照 **Apache License 2.0** 授权，全文见仓库根目录 `LICENSE`。
+本文件按该许可证第 4(d) 条的要求声明归属与第三方组件。
+
+---
+
+## 一、商标声明（Trademark Notice）
+
+Apache License 2.0 第 6 条**明确不授予商标权**。具体到本项目：
+
+- 你可以自由使用、修改、再分发本仓库的代码，**包括用于商业目的**；
+- 但**不得**以 "Smart-Factory" 或其近似名称命名你发布的产品、服务或分支，
+  也不得暗示本项目作者为你提供背书；
+- 再分发时若修改包名 / 项目名，请一并替换，避免使用者误认来源。
+
+这一条是选择 Apache 2.0 而非 MIT 的主要原因之一：MIT 对商标完全沉默。
+
+---
+
+## 二、前端随分发资源（vendored）
+
+以下资源**随本仓库一同分发**，各自保留原有许可证，全文见对应路径。
+修改任何一份时，许可证与版权声明必须一同保留。
+
+| 组件 | 许可证 | 许可证全文位置 |
+|---|---|---|
+| Apache ECharts | Apache-2.0 | `static/vendor/echarts/LICENSE` |
+| three.js | MIT | `static/vendor/three/LICENSE` |
+| Draco 解码器（Three.js r160 附带版本） | Apache-2.0 | `static/vendor/three/addons/libs/draco/LICENSE` |
+| OpenLayers | BSD-2-Clause | `static/vendor/openlayers/LICENSE` |
+| AntV X6 | MIT | `static/vendor/x6/LICENSE` |
+| Alpine.js | MIT | `static/vendor/alpine.js.LICENSE` |
+| Inter | OFL-1.1 | `static/vendor/inter/LICENSE` |
+| Material Symbols | Apache-2.0 | `static/vendor/material-symbols/LICENSE` |
+| Noto Sans SC | OFL-1.1 | `static/vendor/fonts/noto-sans-sc/LICENSE` |
+
+字体的来源、修改与商标说明见 `static/vendor/fonts/NOTICE.md`。
+
+**3D 模型样本**：`twin_samples/` 下的模型来自第三方（CC 授权），
+逐件署名与来源见 `twin_samples/ATTRIBUTION.md`。
+
+---
+
+## 三、Python 依赖（由使用者自行安装，不随仓库分发）
+
+`requirements.txt` 中的依赖由使用者通过 pip 安装，本项目不分发其代码。
+主要直接依赖的许可证：
+
+| 依赖 | 许可证 |
+|---|---|
+| Django | BSD-3-Clause |
+| Django REST framework | BSD-3-Clause |
+| django-unfold | MIT |
+| django-cors-headers | MIT |
+| Google OR-Tools | Apache-2.0 |
+
+可选采集与模拟依赖见 `requirements-iot.txt` 和 `requirements-simulator.txt`。
+其中 `asyncua==2.1.0` 的 PyPI 元数据标记 LGPL-3.0-or-later，
+`paho-mqtt==2.1.0` 标记 EPL-2.0 OR BSD-3-Clause。打包分发时应按所选
+组件、实际许可证及分发方式核对相应义务；不能把上述表格当作完整清单。
+
+传递依赖（numpy / pandas / protobuf / absl-py / psutil / qrcode 等）的完整清单可运行：
+
+```bash
+pip install pip-licenses
+pip-licenses --format=markdown --order=license
+```
+
+若将来引入 **GPL / AGPL / SSPL / BUSL** 依赖，必须先评审：
+需按具体版本、使用和分发方式评估许可证义务及兼容性。

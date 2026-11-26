@@ -1,0 +1,174 @@
+/* =====================================================================
+   后台：Ant Design v6 观感对齐层（2026-10-25）
+   =====================================================================
+
+   ## 这个文件能做到什么、做不到什么（先看这段，别高估它）
+
+   unfold 是 **Tailwind 编译产物**（`unfold/css/styles.css`，361KB），它**不暴露任何
+   CSS 变量** —— 实测 `grep '^\s*--[a-z-]*:' styles.css` 返回空。它唯一的配置钩子是
+   `settings.UNFOLD`，而那里只有 `COLORS`（色板）、`STYLES/SCRIPTS`、`SIDEBAR` 等
+   十来个键，**没有圆角 / 字号 / 控件高 / 间距**。
+
+   ⇒ 所以本文件是"观感对齐"，不是"换成 antd 组件"：
+     ✅ 能对齐：主色与语义色（走 UNFOLD["COLORS"]，官方钩子）、控件高度、圆角、
+        字号阶、边框色、表格内距、聚焦环
+     ❌ 对不齐：组件形态与交互（antd 的 Button 四种状态渐变、Table 的固定表头与
+        排序器、Select 的下拉面板、Menu 的选中态指示条、Modal 的圆角与阴影层）
+        —— 那些要靠重写组件，等于跟第三方编译产物长期对抗。
+
+   ## 为什么用元素选择器而不是 Tailwind 类名
+
+   unfold 的类名是 `rounded-lg` / `text-sm` / `px-4` 这类**原子类**。覆盖它们意味着
+   跟编译产物逐类对抗：unfold 升一次级、类名一改，样式就**静默失效**（不报错）。
+   元素选择器（`input` / `select` / `table th`）不会因为第三方换类名而失效。
+
+   ## 取值的出处（antd v6 种子 token，官方文档默认值）
+
+   | token | 值 | 本文件落点 |
+   |---|---|---|
+   | colorPrimary | #1677ff | 走 UNFOLD["COLORS"].primary.600 |
+   | colorBorder | #d9d9d9 | --antd-border（后台专有） |
+   | borderRadius / SM / LG | 6 / 4 / 8 | --ui-radius / --ui-radius-sm / --ui-radius-card |
+   | controlHeight / SM / LG | 32 / 24 / 40 | --ui-ctrl-h / --ui-ctrl-h-sm / --ui-ctrl-h-lg |
+   | fontSize / SM / LG | 14 / 12 / 16 | --ui-fs-base / --ui-fs-xs / --ui-fs-lg |
+   | lineHeight | 1.5714 | --antd-lh（后台专有：前台用 1.55 走更紧的中文行距） |
+   | 表格 cell padding | 8px 16px | 下方 td/th |
+   | 聚焦环 | 0 0 0 2px rgba(5,145,255,.1) | 下方 :focus |
+
+   ## 命名约定（重要）
+
+   圆角 / 控件高 / 字号这三组是**前后台共用**的，所以名字与前台的
+   `open_shared.css` 完全一致（都是 `--ui-*`）。**值必须相同** —— 由
+   `tools/check_ui_tokens.py` 机器校验，漂了 CI 会红。
+   后台专有的（边框色、表头底色、聚焦环、行高）才用 `--antd-*` 前缀，
+   这样一眼能分出"这是两边共用的"还是"这是后台自己的"。
+
+   ⚠ 维护约定：unfold 升级后**必须**回来看一遍本文件。它的选择器命中与否不会报错，
+   只会"看起来没生效"——这正是本项目最讨厌的那类缺陷。
+   ===================================================================== */
+
+:root {
+  /* Palette sets full CSS colors on the document root; use the darker step
+     for legible white button labels, with the original blue as fallback. */
+  --antd-primary: var(--color-primary-700, #1677ff);
+  --antd-primary-hover: var(--color-primary-800, #4096ff);
+  --antd-primary-active: var(--color-primary-800, #0958d9);
+  --antd-border: #d9d9d9;
+  --antd-bg-head: #fafafa;
+  --ui-radius: 6px;
+  --ui-radius-sm: 4px;
+  --ui-radius-card: 8px;
+  --ui-ctrl-h: 32px;
+  --ui-ctrl-h-sm: 24px;
+  --ui-ctrl-h-lg: 40px;
+  --ui-fs-base: 14px;
+  --ui-fs-xs: 12px;
+  --ui-fs-lg: 16px;
+  --antd-lh: 1.5714;
+  --antd-ring: 0 0 0 2px color-mix(in srgb, var(--antd-primary) 25%, transparent);
+}
+
+/* ---------- 深色：这几个"浅色专用"值必须跟着翻 ----------
+   ⚠ 2026-10-25 补：第一版这层只写了浅色值，结果后台一开夜间模式，
+   表头变成 #fafafa 的白块、边框变成浅灰 —— 也就是用户报的"夜间模式失效"。
+   根因不是 unfold 坏了，是**我的覆盖无条件生效**。
+
+   unfold 的深色是 `html.dark`（styles.css 里 583 处 `.dark`），所以用同名变量翻转，
+   而不是给每个选择器都写一遍深色分支 —— 后者改一处漏一处，正是本项目反复踩的坑。
+
+   取值为 antd 的 dark 算法产物：colorBorder #424242、colorBgElevated #1f1f1f。 */
+
+/* ---------- 深色：这几个"浅色专用"值必须跟着翻 ----------
+   ⚠ 2026-10-25 补：第一版这层只写了浅色值，结果后台一开夜间模式，
+   表头变成 #fafafa 的白块、边框变成浅灰 —— 也就是用户报的"夜间模式失效"。
+   根因不是 unfold 坏了，是**我的覆盖无条件生效**。
+
+   unfold 的深色是 `html.dark`（styles.css 里 583 处 `.dark`），所以用同名变量翻转，
+   而不是给每个选择器都写一遍深色分支 —— 后者改一处漏一处，正是本项目反复踩的坑。
+
+   取值为 antd 的 dark 算法产物：colorBorder #424242、colorBgElevated #1f1f1f。 */
+.dark {
+  --antd-border: #424242;
+  --antd-bg-head: #1f1f1f;
+}
+
+/* ---------- 表单控件：高度 32 / 圆角 6 / 边框 #d9d9d9 ---------- */
+input[type="text"], input[type="password"], input[type="email"],
+input[type="number"], input[type="url"], input[type="tel"],
+input[type="search"], input[type="date"], input[type="datetime-local"],
+textarea, select {
+  height: var(--ui-ctrl-h);
+  min-height: var(--ui-ctrl-h);
+  padding: 4px 11px;
+  border: 1px solid var(--antd-border);
+  border-radius: var(--ui-radius);
+  font-size: var(--ui-fs-base);
+  line-height: var(--antd-lh);
+}
+/* textarea 不该被钉死 32px：它是多行控件，钉死会只剩一行 */
+textarea { height: auto; min-height: 72px; padding: 4px 11px; }
+select:not([multiple]) { padding-right: 26px; }
+
+/* 聚焦：antd 是"主色描边 + 2px 淡蓝外环"，不是浏览器默认 outline */
+input:focus, textarea:focus, select:focus {
+  outline: none;
+  border-color: var(--antd-primary);
+  box-shadow: var(--antd-ring);
+}
+
+/* ---------- 按钮 ---------- */
+button, input[type="submit"], input[type="button"],
+.button, .btn {
+  min-height: var(--ui-ctrl-h);
+  padding: 4px 15px;
+  border-radius: var(--ui-radius);
+  font-size: var(--ui-fs-base);
+  line-height: var(--antd-lh);
+}
+/* 主按钮：antd 的蓝底白字（unfold 默认走 primary 色板，这里只是钉死取值） */
+.button.default, input[type="submit"], button[type="submit"] {
+  background: var(--antd-primary);
+  border-color: var(--antd-primary);
+  color: #fff;
+}
+.button.default:hover, input[type="submit"]:hover, button[type="submit"]:hover {
+  background: var(--antd-primary-hover);
+  border-color: var(--antd-primary-hover);
+}
+
+/* ---------- 表格：antd 的 8/16 内距 + #fafafa 表头 ---------- */
+#result_list thead th,
+.results table thead th {
+  background: var(--antd-bg-head);
+  font-size: var(--ui-fs-base);
+  font-weight: 600;
+  padding: 8px 16px;
+}
+#result_list tbody td,
+#result_list tbody th,
+.results table tbody td,
+.results table tbody th {
+  padding: 8px 16px;
+  font-size: var(--ui-fs-base);
+  line-height: var(--antd-lh);
+  border-bottom: 1px solid var(--antd-border);
+}
+
+/* ---------- 卡片 / 模块：大圆角 8 ---------- */
+/* unfold 的模块容器是 .module 与 rounded-* 原子类；这里只兜住 .module，
+   原子类那份交给 UNFOLD["ROUNDED_CORNERS"]，不逐类对抗。 */
+.module, .card {
+  border-radius: var(--ui-radius-card);
+}
+
+/* ---------- 标签页 / 面包屑一类的小圆角 ---------- */
+/* antd 的小尺寸控件统一 4px */
+.tab, .badge, .tag {
+  border-radius: var(--ui-radius-sm);
+}
+
+/* ---------- 侧边栏宽度按 antd Layout 的 224 对齐 ---------- */
+/* antd Pro 的 Sider 展开宽度就是 224；unfold 默认更宽一点看不见差别风险低，
+   但用户若开了折叠态，220 更接近 antd 的手感。这一条留空说明：不改布局宽度，
+   只在此注明"若要完全对齐 antd，Sider 应为 224" —— 改宽度会影响 40 个页面的
+   表格可视宽度，属独立决策，不在本层范围。 */

@@ -1,0 +1,293 @@
+{% comment %}
+  孪生配置内容本体 —— 1 页 3 区
+  ==========================================================================
+  ## 三个区各自回答什么
+    左树：这个厂有哪些楼/层/区 —— 数据来自 mdm（**不是**另建一棵树）
+    中画布：选中的楼层长什么样、设备摆在哪 —— **可拖动**（写 Machine.pos_*，带校验）
+    右属性：选中的对象是什么；设备还能选数据点做绑定
+
+  ## 徽标为什么不再写"只读 · M1"（2026-10-31）
+  M2（拖动设备坐标）/ M3（图元 → DataPoint 绑定）早就上了，但徽标一直挂着
+  "只读 · M1"。用户打开这一页看到"只读"两个字，就以为配置功能没做 ——
+  功能做了但界面在骗人，比没做更糟。徽标现在写的是**真实能力**。
+
+  ## 为什么没有"页签"
+  旧版有 4 个页签（组件/模板/地图/场景）。按新方案：组件库降级为素材抽屉、
+  模板退役、GIS 降级为"底图图层"、3D 只是画布的一种投影 —— 于是页签没有存在理由，
+  一屏三栏就够了。
+
+  ## 右栏从"只读属性"补成"可操作面板"（2026-11）
+  用户原话：「右侧都是空白」。查清后的真实原因不是没骨架，是骨架里只填了 3 类内容
+  （属性 dl / 设备数据绑定 / notice），而**区的增删改、设备分配**这两块
+  —— 后端 `mdm/zone_views.py` 五条接口早就写好了、13 条测试全绿 —— 前端一次都没调。
+  所以这一版补的是：区表单 + 删除 + 设备分配 + 新建区，全部即时落库。
+
+  ## 权限判据为什么不放在模板里（2026-11 改）
+  上一版在根节点注入 `data-superuser`，让 JS 用它判"全厂共用区能不能改"。
+  **那个判据是错的**：决定"能不能建/改共用区"的不是 `is_superuser`，而是
+  `visible_workshops() is None`（不限车间）—— 而 `dashboard/roles.py` 里有 7 个
+  **非超管**角色声明了 `workshops: None`（系统管理员 / 生产主管 / 计划员 / 销售员 /
+  仓管员 / 设备维护 / 只读访客）。用超管标记会把 7 个角色砍成 1 个。
+  现在改走 `GET /api/v1/auth/me` 的 `workshops_all` —— 它与后端 `_can_edit()` /
+  `_check_workshop()` 是同一个判据的直接翻译，且不用在模板里另算一遍。
+{% endcomment %}
+<div id="twinCfgPage" class="tc">
+
+  <header class="tc-hd">
+    <h1>孪生配置</h1>
+    <span class="tc-badge">可编辑 · 拖设备改坐标 · 右栏改区/分配设备</span>
+    <div class="tc-tools">
+      {% comment %}
+        素材抽屉入口（浮层，右侧停靠）。
+        ------------------------------------------------------------------
+        为什么按钮叫「素材抽屉」而不是「模型资产」：用户的原话是"素材抽屉"，
+        而且它在这里**只做三件事**：看发布候选缺什么、补上传、看转换进度。
+        完整的模型资产（组件级绑定、设备布局、三维预览）仍在旧页 —— 按钮的
+        title 与抽屉底部的指路行都要说清这一点，否则用户会以为功能被砍了。
+
+        为什么放在顶栏而不是右栏里的一块：抽屉要 720px 才放得下完整版本表
+        （右栏内容宽只有 290px，实测见 twin_config.css 末尾的注释），
+        所以它是浮层；而"打开一个浮层"是全局动作，与"你选中了哪个区/设备"无关。
+      {% endcomment %}
+      <button class="tc-btn" id="tcAssetOpen" type="button" data-testid="tc-drawer-open"
+              aria-haspopup="dialog" aria-controls="tcDrawer" aria-expanded="false"
+              title="管理模型、查看转换进度和发布条件">模型与素材</button>
+      <button class="tc-btn" id="tcReload" type="button" data-testid="tc-reload">刷新</button>
+      <a class="tc-btn" href="/app/twin/" data-testid="tc-old" title="去看配置的效果">数字孪生大屏</a>
+    </div>
+
+    {% comment %}
+      视图切换（docs/twin_exec_plan.md §1.8 点名要有，之前整块缺失）
+      ==================================================================
+      ## 为什么「2.5D」是真的 disabled，而不是点了没反应
+      画布现在是 Canvas 2D **正交俯视**（twin_config.js draw()）。要做 2.5D 等轴测，
+      不是加个变换矩阵就完：区是矩形、设备是矩形，投影后变成平行四边形 →
+      ① 绘制要从 fillRect 换成 path；
+      ② **命中检测要跟着换成逆变换**（现在的 pick() 是纯矩形包含判定），
+         两边不同源就会"看着在格子里、点下去选中隔壁"；
+      ③ 图例/编号的排版要跟着斜切。
+      实测工作量超过 1 小时预算，所以本轮**不做**，并把按钮显式置灰 + title 写清
+      当前是平面俯视。一个点了没反应的按钮比没有更糟 —— 用户会以为是 bug。
+
+      ## 为什么没有「场景选择」下拉
+      现在系统里只有「厂区」一个场景（twin 的场景表里也只有大屏在用）。
+      做成下拉就是一个**永远只有一项的死控件** —— 每个新用户都会点开它、
+      发现没得选、然后怀疑是不是没加载出来。等真有第二个场景再加，
+      那时它才有"选择"的语义。
+
+      ## 为什么用 aria-pressed 而不是只加 class
+      「平面」是当前态，不是"一个可以再点的动作"。读屏用户听到
+      "平面 按下" 和听到 "平面 已选中" 是同一件事；只有 class 的话，
+      态只存在于颜色里 —— 色弱用户和读屏用户都拿不到。
+    {% endcomment %}
+    <div class="tc-view" id="tcView" data-testid="tc-view" role="group" aria-label="画布视图">
+      <button type="button" class="tc-view-btn is-on" data-view="plane"
+              data-testid="tc-view-plane" aria-pressed="true">平面</button>
+      <button type="button" class="tc-view-btn" data-view="iso" disabled
+              data-testid="tc-view-iso" aria-pressed="false"
+              title="2.5D 视图待做（当前为平面俯视）">2.5D</button>
+    </div>
+
+    {% comment %}
+      M5 发布区（docs/twin_m5_publish.md §2.4）
+      ------------------------------------------------------------------
+      ## 为什么在顶栏、不放进右栏属性面板
+      发布是**全局动作**：它回答"哪块屏现在显示哪一版"，与"你正选中哪个区/哪台机台"
+      毫无关系。塞进右栏会让人以为发的是"这个区域"，那是错误的心理模型。
+
+      ## 为什么先选版本再发布（两步），而不是只放一个按钮
+      `GET /api/v1/twin/screens/<target>/options/` 返回的 `items` 本身就是一份
+      **可发布候选清单**（status=published / import_confirmed / 非 staging / 有转换成功 job），
+      与 POST 的校验条件一致 —— 有现成的版本列表，就不该让用户去猜"发的是哪一版"。
+      （若那个接口只返回"当前选中"，这里会降级成"发布当前已选版本"；实测它返回 items，故做两步。）
+
+      ## 为什么状态行是独立元素、不并进 .tc-stat
+      .tc-stat 显示的是"读到了几栋楼几台设备"（页面数据量），发布状态是另一种事实，
+      两者混在一起，任何一边刷新都会把另一边清掉。
+    {% endcomment %}
+    <div class="tc-pub" id="tcPub" data-testid="tc-pub">
+      <label class="tc-pub-f"><span>大屏</span>
+        <select id="tcPubTarget" data-testid="tc-pub-target" aria-label="发布到哪块大屏">
+          <option value="warehouse">仓库大屏</option>
+          <option value="twin">数字孪生大屏</option>
+        </select>
+      </label>
+      <label class="tc-pub-f"><span>版本</span>
+        <select id="tcPubVersion" data-testid="tc-pub-version" aria-label="发布哪一版"></select>
+      </label>
+      <button class="tc-btn tc-pub-go" id="tcPubGo" type="button"
+              data-testid="tc-pub-go">发布到大屏</button>
+      <div class="tc-pub-out">
+        <span class="tc-pub-state" id="tcPubState" data-testid="tc-pub-state">尚未发布</span>
+        <span class="tc-pub-msg" id="tcPubMsg" data-testid="tc-pub-msg" hidden></span>
+      </div>
+    </div>
+
+    <div class="tc-stat" id="tcStat" data-testid="tc-stat"></div>
+  </header>
+
+  <main class="tc-main">
+    <!-- 左：空间树 -->
+    <aside class="tc-tree" data-testid="tc-tree">
+      <div class="tc-tree-hd">厂区结构</div>
+      <div class="tc-tree-body" id="tcTree"></div>
+    </aside>
+
+    <!-- 中：画布 -->
+    <section class="tc-canvas-wrap">
+      <canvas id="tcCanvas" data-testid="tc-canvas"></canvas>
+      <div class="tc-empty" id="tcEmpty" hidden>从左侧选一个楼层</div>
+      <div class="tc-legend">
+        <span><i class="k zone"></i>区域</span>
+        <span><i class="k m-running"></i>运行</span>
+        <span><i class="k m-standby"></i>待机</span>
+        <span><i class="k m-other"></i>故障/保养</span>
+      </div>
+    </section>
+
+    <!-- 右：属性 + 操作面板
+         ------------------------------------------------------------------
+         这块内容**全部由 twin_config.js 的 renderSide() 生成**（内层 HTML 不在这里写），
+         原因：面板长什么样取决于"选中了什么 + 你能不能改 + 后端刚回了什么"，
+         在模板里写一份静态骨架，必然会和 JS 那份不同步 —— 而不同步的表现是
+         "表单在这、按钮在那儿"，不报错、只有人肉对比才看得出来。
+         这里只留初始态（还没选中任何对象时的一句话）。 -->
+    <aside class="tc-side" id="tcSide" data-testid="tc-side">
+      <h2>属性</h2>
+      <p class="tc-hint">点左侧区域，或画布上的设备</p>
+    </aside>
+  </main>
+
+  {% comment %}
+    ==========================================================================
+    素材抽屉（浮层 · 非模态）
+    ==========================================================================
+    ## 为什么外壳写在模板里，而右栏那块全部由 JS 生成
+    右栏内容"长什么样"取决于选中了什么 + 你能不能改 + 后端刚回了什么，
+    模板里写一份静态骨架必然会和 JS 那份不同步（见 .tc-side 上方注释）。
+    抽屉不一样：它的骨架是**固定的四段**（摘要 / 候选表 / 上传 / 指路），
+    只有行数据在变。静态骨架的好处是可审计 —— 无障碍属性、表单字段、
+    按钮文案都在这里一眼能看全，不用去 JS 里拼字符串找。
+
+    ## 每一段回答什么问题（顺序就是用户的实际顺序）
+      ① 摘要：现在有几个能发、几个不能发（先给数，再给表）
+      ② 候选表：每个版本缺什么 + 下一步按哪个按钮（"缺什么"只有后端有权威说法）
+      ③ 上传：新模型从哪进来（含格式/大小前置校验）
+      ④ 指路：哪些能力还搬不了、去哪儿找（避免"功能被砍了"的误解）
+
+    ## 为什么表格是 table 而不是卡片列表
+    这一屏的动作是**扫**：一眼看出"哪个资产卡住了、卡在哪一步"。
+    对齐的列（资产 | 版本 | 状态 | 缺什么 | 操作）才扫得动，卡片列表一屏只能看 5 行。
+
+    ## 无障碍
+    · role="dialog" 但 **aria-modal="false"**：它是非模态的，画布仍可操作；
+      声明成 modal 会让读屏用户以为页面其余部分不可用（那是撒谎）。
+    · aria-expanded 挂在入口按钮上（tcAssetOpen），开合都要同步。
+    · 关闭后焦点回到入口按钮 —— 从哪开的回哪去（键盘用户不必按几十下 Tab）。
+  {% endcomment %}
+  <div class="tc-dw" id="tcDrawer" data-testid="tc-drawer" data-open="0" aria-hidden="true">
+    <div class="tc-dw-grip" id="tcDrawerGrip" role="separator" tabindex="0"
+         aria-orientation="vertical" aria-label="调整素材抽屉宽度"
+         aria-valuemin="400" aria-valuemax="1800" aria-valuenow="720"
+         title="拖动调宽 · 双击恢复默认（720px）· 方向键 ±40"
+         data-testid="tc-drawer-grip"></div>
+    <aside class="tc-dw-panel" id="tcDrawerPanel" role="dialog" aria-modal="false"
+           aria-labelledby="tcDrawerTitle" data-testid="tc-drawer-panel">
+      <header class="tc-dw-hd">
+        <h2 id="tcDrawerTitle">模型与素材</h2>
+        <span class="tc-dw-sub" id="tcDwSub" data-testid="tc-dw-sub">模型与发布候选</span>
+        <div class="tc-dw-tools">
+          <a class="tc-btn tc-btn-xs" href="/app/#twin_assets">编辑模型和画布</a>
+          <label class="tc-dw-chk"><input type="checkbox" id="tcDwOnlyBlocked" autocomplete="off" checked>
+            只看缺步骤</label>
+          <label class="tc-dw-chk"><input type="checkbox" id="tcDwShowDrafts" autocomplete="off">
+            显示草稿</label>
+          <button class="tc-btn tc-btn-xs" id="tcDwReload" type="button"
+                  data-testid="tc-dw-reload">刷新</button>
+          <button class="tc-btn tc-btn-xs" id="tcDwClose" type="button"
+                  data-testid="tc-dw-close" aria-label="关闭素材抽屉">关闭</button>
+        </div>
+      </header>
+
+      <div class="tc-dw-body" id="tcDwBody" data-testid="tc-dw-body">
+        <p class="tc-dw-note" id="tcDwNotice" role="status" aria-live="polite" hidden></p>
+        <div class="tc-dw-sum" id="tcDwSum" data-testid="tc-dw-sum">正在读取发布候选…</div>
+
+        <table class="tc-dw-tbl" id="tcDwTable" data-testid="tc-dw-table">
+          <colgroup>
+            <col class="c-asset"><col class="c-ver"><col class="c-state">
+            <col class="c-block"><col class="c-act">
+          </colgroup>
+          <thead>
+            <tr>
+              <th scope="col">资产</th>
+              <th scope="col">版本</th>
+              <th scope="col">状态</th>
+              <th scope="col" id="tcDwBlockHd">待补充信息</th>
+              <th scope="col">操作</th>
+            </tr>
+          </thead>
+          <tbody id="tcDwRows" data-testid="tc-dw-rows"></tbody>
+        </table>
+        <p class="tc-dw-empty" id="tcDwEmpty" data-testid="tc-dw-empty" hidden></p>
+
+        <div class="tc-dw-track" id="tcDwTrack" data-testid="tc-dw-track" hidden></div>
+
+        {% comment %}
+          上传区。字段与旧工作台的「导入与版本」一一对应（templates/app/_twin_asset_body.html:23-46），
+          少一个都会让某个格式转不出来，所以不是"简化版"，是"同一组参数的另一种排法"。
+          只有 setCustomValidity 那条前置校验没搬（旧页在 twin_workbench.js:144 checkFile），
+          这里改成提交前同步校验 + 文案来自 /capabilities/，判据同一份接口。
+        {% endcomment %}
+        <details class="tc-dw-up" id="tcDwUp" data-testid="tc-drawer-upload">
+          <summary>上传新模型（.glb / .stl / .obj / .ply / .skp / .step）</summary>
+          <form id="tcDwForm" class="tc-dw-form" enctype="multipart/form-data">
+            <label class="tc-dw-f full"><span>模型文件</span>
+              {% comment %}
+                ⚠ 这里**故意不写 required**：写了之后浏览器的原生校验会在 submit 之前
+                拦下，消息以原生气泡出现 —— 于是"格式不对 / 超上限 / 没选文件"三种
+                错误出现在三个不同的地方，其中两种用同一句衣柜式文案"请选择一个文件"。
+                去掉 required 后三种错误统一走 #tcDwNotice（role=status + aria-live），
+                读屏能播报、屏幕上也留在原位可回看。判据在 preCheck()，数据源是
+                /capabilities/（与后端同一份）。
+              {% endcomment %}
+              <input type="file" id="tcDwFile" name="file" autocomplete="off"
+                     aria-describedby="tcDwCap tcDwNotice"
+                     accept=".glb,.stl,.obj,.ply,.skp,.step,.stp,.iges,.igs"></label>
+            <p class="tc-dw-up-note" id="tcDwCap" data-testid="tc-dw-cap">正在读取当前支持的格式…</p>
+            <label class="tc-dw-f"><span>版本号</span>
+              <input type="text" id="tcDwVersionNo" name="version_no" value="v1"
+                     maxlength="16" autocomplete="off"></label>
+            <label class="tc-dw-f"><span>模型用途</span>
+              <select id="tcDwScope" name="model_scope">
+                <option value="scene" selected>整体场景（可发布到大屏）</option>
+                <option value="device">单个设备（用于设备布局）</option>
+              </select></label>
+            <label class="tc-dw-f"><span>源坐标单位</span>
+              <select id="tcDwUnits" name="units">
+                <option value="mm" selected>毫米</option>
+                <option value="cm">厘米</option>
+                <option value="m">米</option>
+              </select></label>
+            <label class="tc-dw-f"><span>目标三角形数</span>
+              <input type="number" id="tcDwTarget" name="target_triangles"
+                     value="30000" min="100" max="500000" step="100" autocomplete="off"></label>
+            <label class="tc-dw-f"><span>CAD 精度（毫米）</span>
+              <input type="number" id="tcDwTolerance" name="tolerance_mm"
+                     value="0.5" min="0.01" max="10" step="0.01" autocomplete="off"></label>
+            <label class="tc-dw-chk full">
+              <input type="checkbox" id="tcDwDraco" name="draco" autocomplete="off">
+              Draco 压缩（体积约 -50%，浏览器端解码）</label>
+            <div class="full" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+              <button class="tc-btn tc-act-primary" id="tcDwSubmit" type="submit"
+                      data-testid="tc-dw-submit">上传并转换</button>
+              <span class="tc-dw-note" id="tcDwUpHint" style="margin:0"></span>
+            </div>
+          </form>
+        </details>
+
+        <p class="tc-dw-ref" id="tcDwRef" data-testid="tc-dw-ref"></p>
+      </div>
+    </aside>
+  </div>
+</div>

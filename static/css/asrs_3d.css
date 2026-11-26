@@ -1,0 +1,566 @@
+/* 立库 3D 视图（/app/asrs-3d/）—— 作用域 #asrs3dPage
+   ==========================================================================
+   颜色一律走 mes_theme.css 的 token（--panel / --line / --text / --text-2 /
+   --info / --warn），不写裸色值：本页要在明暗两套主题下都能看。
+
+   ⚠ canvas（WebGL）里的颜色**不能**用 CSS 变量直接画 —— 着色器里没有 var()。
+   本页的做法：asrs_3d.js 在初始化 / 换主题时用 getComputedStyle 读一次 token，
+   经 canvas 2D 解析成 #rrggbb 再喂给 THREE.Color（因为本项目的主题底色是
+   oklch()，THREE.Color 不认这个语法，见 js 里 cssColor() 的注释）。
+   所以这里只定义"页面"的颜色，货格颜色在 JS 里读同一批 token。
+*/
+#asrs3dPage {
+  /* 撑满视口：header / hint 固定，main 吃掉剩余高度。
+     flex 列 + min-height:0 是让子项**真的能缩小**的唯一写法
+     （只写 height:100% 会被内容撑开）。与 wms_grid.css 同一套骨架。 */
+  display: flex; flex-direction: column;
+  height: 100vh; min-height: 100vh;
+  padding: 16px 20px 20px;
+  box-sizing: border-box;
+  background: var(--bg, #f6f7fb);
+  color: var(--text, #1f2937);
+  font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif);
+}
+
+#asrs3dPage .a3-hd {
+  flex: 0 0 auto;              /* 固定条不许被压扁 */
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px;
+  padding-bottom: 10px; margin-bottom: 8px;
+  border-bottom: 1px solid var(--line, #e5e7eb);
+}
+/* 返回作业台。数值与 2D 库位网格页的 .wg-back 逐条相同（两页要长得一样），
+   只是作用域换成 #asrs3dPage。30×30 是"图标按钮"的既有规格，触摸热区由
+   外面那圈 6px 的 gap 兜（页头一排都是 30px 高的控件，这里单独放到 44 会破坏对齐）。 */
+#asrs3dPage .a3-back {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px; flex: 0 0 auto;
+  border: 1px solid var(--line, #d1d5db); border-radius: 6px;
+  background: var(--panel, #fff); color: var(--text-2, #6b7280);
+  text-decoration: none;
+}
+#asrs3dPage .a3-back:hover {
+  background: var(--panel-2, #f3f4f6); color: var(--text, #111827);
+}
+#asrs3dPage .a3-back .material-symbols-outlined { font-size: 18px; }
+#asrs3dPage .a3-back:focus-visible {
+  outline: 2px solid var(--accent, #7c3aed); outline-offset: 2px;
+}
+
+#asrs3dPage .a3-hd h1 {
+  margin: 0; font-size: 18px; font-weight: 600; letter-spacing: .5px;
+}
+#asrs3dPage .a3-ctl {
+  display: flex; align-items: center; gap: 12px; font-size: 13px;
+}
+#asrs3dPage .a3-ctl label {
+  display: inline-flex; align-items: center; gap: 6px;
+  color: var(--text-2, #6b7280);
+}
+#asrs3dPage .a3-ctl select {
+  height: 30px; padding: 0 8px;
+  border: 1px solid var(--line, #d1d5db); border-radius: 6px;
+  background: var(--panel, #fff); color: var(--text, #111827);
+  font-size: 13px;
+}
+#asrs3dPage .a3-btn {
+  height: 30px; padding: 0 12px; cursor: pointer;
+  border: 1px solid var(--line, #d1d5db); border-radius: 6px;
+  background: var(--panel, #fff); color: var(--text, #111827);
+  font-size: 13px;
+}
+#asrs3dPage .a3-btn:hover { background: var(--panel-2, #f3f4f6); }
+#asrs3dPage .a3-btn:focus-visible {
+  outline: 2px solid var(--accent, #7c3aed); outline-offset: 1px;
+}
+
+#asrs3dPage .a3-locate { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
+#asrs3dPage .a3-locate input { width: 180px; max-width: 55vw; height: 30px; padding: 0 8px; border: 1px solid var(--line, #d1d5db); border-radius: 6px; background: var(--panel, #fff); color: var(--text, #111827); }
+#asrs3dPage .a3-locate input:focus-visible { outline: 2px solid var(--accent, #7c3aed); outline-offset: 1px; }
+#asrs3dPage .a3-locate [role="status"] { color: var(--text-2, #6b7280); }
+
+#asrs3dPage .a3-stat {
+  font-size: 13px; color: var(--text-2, #6b7280);
+  margin-left: auto; white-space: nowrap;
+}
+#asrs3dPage .a3-stat b { color: var(--text, #111827); font-weight: 600; }
+#asrs3dPage .a3-refresh-warning { color: var(--warning, #a16207); font-size: 12px; }
+#asrs3dPage .a3-refresh-warning[hidden] { display: none; }
+
+/* 预览横幅：与"刷新失败"那条区分开 —— 失败是警告色，预览是中性信息色。
+   两者同时出现时（预览态 + 轮询失败）必须能一眼分清哪条是要处理的。 */
+#asrs3dPage .a3-preview-bar {
+  margin: 0; padding: 6px 10px; border-radius: 6px;
+  background: var(--panel-2, #f3f4f6); color: var(--text-2, #6b7280);
+  border-left: 3px solid var(--info, #3b82f6); font-size: 12px;
+}
+#asrs3dPage .a3-preview-bar[hidden] { display: none; }
+
+#asrs3dPage .a3-legend {
+  display: flex; gap: 14px; margin: 0; padding: 0; list-style: none;
+  font-size: 12px; color: var(--text-2, #6b7280);
+}
+#asrs3dPage .a3-legend li { display: inline-flex; align-items: center; gap: 6px; }
+/* 图例色块与 WebGL 里的实体**同尺寸比例**：有货 = 大块、未建档 = 中片、空闲 = 小片。
+   形状必须跟显示一致 —— 图例只画颜色的话，用户会以为三种状态只是颜色不同，
+   而实际上一眼分辨靠的是"块大块小"（色觉障碍用户也靠它）。
+   颜色仍取同一批 token（这里只是"预览色块"）。 */
+#asrs3dPage .a3-legend .k {
+  display: inline-block; border-radius: 3px;
+  width: 14px; height: 14px;                /* 有货：占满自己那一格 */
+  border: 1px solid rgba(127, 127, 127, .35);
+}
+#asrs3dPage .a3-legend .k.unregistered {     /* 未建档：0.45 footprint */
+  width: 9px; height: 9px; border-radius: 2px;
+}
+#asrs3dPage .a3-legend .k.free {             /* 空闲：0.30 footprint */
+  width: 5px; height: 5px; border-radius: 1px;
+}
+/* ⚠ 每条 color-mix 前面都先给一个纯色兜底：厂区老浏览器的 Chromium 可能不支持
+   color-mix()，不支持时整条声明会被丢弃 —— 没有兜底就是"色块消失"，
+   而图例没有色块比没有图例更糟（人会以为这四个状态不用分）。 */
+#asrs3dPage .a3-legend .k.free {
+  background: #a4a7ad;
+  background: color-mix(in srgb, var(--text, #111827) 38%, var(--panel, #fff));
+}
+#asrs3dPage .a3-legend .k.used { background: var(--info, #3b82f6); }
+#asrs3dPage .a3-legend .k.locked { background: var(--error, #dc2626); }
+#asrs3dPage .a3-legend .k.unregistered {
+  background: #70747e;
+  background: color-mix(in srgb, var(--text, #111827) 60%, var(--panel, #fff));
+}
+
+#asrs3dPage .a3-hint {
+  flex: 0 0 auto;
+  margin: 8px 0 10px; font-size: 12px; color: var(--text-2, #6b7280);
+}
+/* 预览态：提示条整句转琥珀 + 加粗。判据①要求"三处同时说"，
+   只把"预览"两个字染色的话，扫一眼的人会读到"占用/锁定这些真实状态…"
+   而漏掉前面那个词 —— 整句变色才是"这条提示的性质变了"。 */
+#asrs3dPage .a3-hint.is-preview {
+  color: var(--warn, #92400e);
+  font-weight: 600;
+}
+
+#asrs3dPage .a3-main {
+  flex: 1 1 auto; min-height: 0;      /* 关键：让 3D 舞台能真正收缩 */
+  display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 16px;
+  align-items: stretch;
+}
+#asrs3dPage .a3-stage {
+  position: relative; overflow: hidden;
+  height: 100%; box-sizing: border-box; min-height: 240px;
+  background: var(--panel, #fff);
+  border: 1px solid var(--line, #e5e7eb); border-radius: 10px;
+}
+/* WebGL 画布撑满舞台：宽度/高度由 js 按容器像素设置，
+   这里只保证它不被父级顺排撑出滚动条。 */
+/* ---------------- 楼层导航"电梯" ----------------
+   数值与 2D 库位网格页的 .wg-lift 系列逐条相同，两页长得一样。
+
+   为什么默认 opacity:.82、hover/focus 才 1：
+   它压在 3D 画面上，全不透明会挡掉左上角一片货物；但**当前层的高亮色**必须能读清，
+   所以鼠标进来/键盘聚焦时恢复 1 —— 这也是"半透明但可读"的折中。
+
+   ⚠ **不要加 transition**：这排按钮跟着点选/切层频繁切换，
+   加了会拖出一串残影（项目动效规范也只允许 token 内的时长曲线）。 */
+#asrs3dPage .a3-lift {
+  position: absolute; left: 16px; top: 50%; transform: translateY(-50%);
+  z-index: 3;
+  max-height: calc(100% - 24px); overflow-y: auto;
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 6px; border-radius: 10px;
+  background: var(--panel, #fff);
+  border: 1px solid var(--line, #e5e7eb);
+  /* 浮层得能看出"浮在上面"：一层柔和投影；不用 backdrop-filter（集显上很贵）。 */
+  box-shadow: 0 4px 16px rgb(0 0 0 / .12);
+  scrollbar-width: thin;
+  opacity: .82;
+}
+#asrs3dPage .a3-lift:hover,
+#asrs3dPage .a3-lift:focus-within { opacity: 1; }
+
+#asrs3dPage .a3-lift-btn {
+  flex: 0 0 auto;
+  /* 横向排：「12 层」一行写完（2D 页踩过"12 在上、层在下"的坑，用户截图指出过） */
+  display: flex; flex-direction: row; align-items: center; justify-content: center;
+  gap: 3px;
+  min-width: 44px; min-height: 44px;   /* 44 = 触摸下限，别压小 */
+  width: 50px;
+  cursor: pointer;
+  border: 1px solid var(--line, #d1d5db); border-radius: 8px;
+  background: var(--panel, #fff); color: var(--text-2, #6b7280);
+  font-family: inherit; font-size: 13px; font-weight: 600; line-height: 1.1;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+#asrs3dPage .a3-lift-btn small { font-size: 10px; font-weight: 500; opacity: .85; }
+#asrs3dPage .a3-lift-btn:hover { background: var(--panel-2, #f3f4f6); }
+/* 当前层：强调色实心块。高低两档靠**颜色**分，不靠位移/缩放 —— 一排按钮里
+   跳动的东西会让人以为点了会滚动。 */
+#asrs3dPage .a3-lift-btn.is-on {
+  background: var(--accent, #7c3aed); border-color: var(--accent, #7c3aed);
+  color: var(--accent-ink, #fff);
+}
+#asrs3dPage .a3-lift-btn.is-on small { opacity: .9; }
+#asrs3dPage .a3-lift-btn:focus-visible {
+  outline: 2px solid var(--accent, #7c3aed); outline-offset: 2px;
+}
+
+#asrs3dPage .a3-stage canvas {
+  display: block; width: 100%; height: 100%;
+  cursor: grab;                  /* 可拖拽的暗示：没有这个光标，用户不会去拖 */
+  outline: none;                 /* 焦点框由 :focus-visible 单独给，别用默认 */
+}
+#asrs3dPage .a3-stage canvas:active { cursor: grabbing; }
+#asrs3dPage .a3-stage canvas:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent, #7c3aed);
+}
+
+/* 状态遮罩（加载中 / 失败 / 空库 / 无 WebGL） */
+#asrs3dPage .a3-state {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 10px; padding: 24px; text-align: center;
+  font-size: 13px; color: var(--text-2, #6b7280);
+  /* 遮罩底色用**实色**面板色（不用半透明）：它的作用是"盖住画布、把话讲清楚"，
+     半透明会让下面的空画布透上来，在暗色主题看成一片糊。 */
+  background: var(--panel, #fff);
+}
+#asrs3dPage .a3-state b { color: var(--text, #111827); font-size: 14px; }
+#asrs3dPage .a3-state a {
+  color: var(--accent, #7c3aed); text-decoration: underline;
+  font-size: 13px;
+}
+/* ⚠ 必须有这条：`display:flex` 会**盖掉 hidden 属性**的 display:none，
+   于是这块遮罩在"有数据"时仍铺在画布上、把所有点击吃掉 ——
+   表现是"货架画出来了但点不中"，不报错。2D 页的 wg-empty 踩过同一个坑。 */
+#asrs3dPage .a3-state[hidden] { display: none; }
+
+/* 悬停小提示：跟随指针，只在鼠标设备上出现（触摸屏没有 hover） */
+#asrs3dPage .a3-tip {
+  position: absolute; z-index: 3; pointer-events: none;
+  padding: 2px 8px; border-radius: 4px; white-space: nowrap;
+  font-size: 12px; line-height: 18px;
+  background: var(--panel, #fff); color: var(--text, #111827);
+  border: 1px solid var(--line, #e5e7eb);
+  box-shadow: var(--shadow, 0 1px 3px rgb(0 0 0 / .12));
+  transform: translate(12px, 12px);
+}
+#asrs3dPage .a3-tip[hidden] { display: none; }
+
+#asrs3dPage .a3-side {
+  height: 100%; box-sizing: border-box; overflow: auto;
+  background: var(--panel, #fff);
+  border: 1px solid var(--line, #e5e7eb); border-radius: 10px;
+  padding: 14px; font-size: 13px; min-height: 180px;
+}
+#asrs3dPage .a3-side h2 {
+  margin: 0 0 10px; font-size: 14px; font-weight: 600;
+}
+#asrs3dPage .a3-side-hint { color: var(--text-2, #6b7280); margin: 0; }
+#asrs3dPage .a3-side dl {
+  margin: 0; display: grid; grid-template-columns: 76px 1fr; gap: 6px 10px;
+}
+#asrs3dPage .a3-side dt { color: var(--text-2, #6b7280); }
+#asrs3dPage .a3-side dd { margin: 0; font-variant-numeric: tabular-nums; }
+/* 「该位批次 2 批（此处显示数量最大的一批）」这类补充说明：比正文弱一档，
+   否则会和真数据（批次号/数量）抢注意力。 */
+#asrs3dPage .a3-side dd.a3-sub {
+  color: var(--text-2, #6b7280); font-size: 12px; line-height: 1.5;
+}
+/* 物料名可能很长（如「PE 粒子（吹膜级）」），侧栏只有 240~280px：
+   允许在词内换行，并把编码与名称整体作为一个可断行的块。 */
+#asrs3dPage .a3-side dd { overflow-wrap: anywhere; }
+/* 状态标签：类名与 2D 页 wg-side 的 tag 完全对应（free/used/locked/unregistered） */
+#asrs3dPage .a3-side .tag {
+  display: inline-block; padding: 1px 8px; border-radius: 999px;
+  font-size: 12px; border: 1px solid rgba(127, 127, 127, .25);
+}
+#asrs3dPage .a3-side .tag.free { background: var(--ok-bg, #dcfce7); color: var(--ok, #166534); }
+#asrs3dPage .a3-side .tag.used { background: var(--info-bg, #dbeafe); color: var(--info, #1e40af); }
+#asrs3dPage .a3-side .tag.locked { background: var(--warn-bg, #fef3c7); color: var(--warn, #92400e); }
+#asrs3dPage .a3-side .tag.unregistered { background: var(--panel-2, #f3f4f6); color: var(--text-2, #4b5563); }
+/* 侧栏"演示/来源"这类小标记沿用 2D 页的 .a3-sim 写法（本页暂无，先留位） */
+
+/* ==========================================================================
+   参数编辑（画布配置入口，2026-11）
+   --------------------------------------------------------------------------
+   一屏信息密度：右栏只有 280px 宽（窄屏 240），所以表单是"两列：标签 + 输入"，
+   单位跟在标签后面，不单独占一列 —— 三列会让输入框只剩 80px，改 4 位数要横向滚。
+   ========================================================================== */
+
+/* 「编辑参数」。为什么用强调色描边而不是实心：它是个**入口**，不是当前动作；
+   实心按钮会被读成"主操作"，而这一页的主操作是看图。 */
+#asrs3dPage .a3-btn-edit {
+  border-color: color-mix(in srgb, var(--accent, #7c3aed) 45%, var(--line, #d1d5db));
+  color: var(--accent, #7c3aed);
+  font-weight: 600;
+}
+#asrs3dPage .a3-btn-edit:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent, #7c3aed) 10%, var(--panel, #fff));
+}
+/* 编辑中：按钮变成"退出编辑"，要能一眼看出当前在编辑态 */
+#asrs3dPage .a3-btn-edit.is-on {
+  background: var(--accent, #7c3aed);
+  border-color: var(--accent, #7c3aed);
+  color: var(--accent-ink, #fff);
+}
+/* 没有权限（can_edit=false）：disabled 必须**看得出来**是"不能点"，
+   而不是"点了没反应"。别用 opacity:.5 一刀切 —— 那连文字都读不清了。 */
+#asrs3dPage .a3-btn:disabled {
+  cursor: not-allowed;
+  background: var(--panel-2, #f3f4f6);
+  border-color: var(--line, #e5e7eb);
+  color: var(--text-3, #9ca3af);
+}
+
+/* ---------------- 预览水印 + 画面边框 ----------------
+   判据①：预览必须与真实数据可区分。
+   边框用琥珀色（--warn）而不是红色：红色是"错误"，这里不是错误，是"未生效"。
+   虚线同理 —— 实线会被读成"这是边界"。 */
+#asrs3dPage .a3-preview {
+  border: 2px dashed var(--warn, #f59e0b);
+}
+#asrs3dPage .a3-pvbadge {
+  position: absolute; right: 12px; top: 12px; z-index: 4;
+  pointer-events: none;               /* 关键：不吃点击，否则挡住格口点选 */
+  padding: 4px 10px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; line-height: 18px;
+  background: var(--warn-bg, #fef3c7); color: var(--warn, #92400e);
+  border: 1px solid color-mix(in srgb, var(--warn, #f59e0b) 45%, transparent);
+  box-shadow: var(--shadow, 0 1px 3px rgb(0 0 0 / .12));
+}
+#asrs3dPage .a3-pvbadge[hidden] { display: none; }
+
+/* 统计条里的「预览」标记：字号不动、加底色 —— 大屏上远看也能一眼分辨 */
+#asrs3dPage .a3-stat .a3-pv {
+  display: inline-block; padding: 0 6px; border-radius: 4px;
+  background: var(--warn-bg, #fef3c7); color: var(--warn, #92400e);
+  font-weight: 700;
+}
+
+/* ---------------- 2.5D 图例三档 ----------------
+   ⚠ display:flex 会盖掉 hidden 的 display:none（本页 .a3-state 踩过同一个坑），
+   所以 [hidden] 必须显式写一遍。 */
+#asrs3dPage .a3-legend[hidden] { display: none; }
+/* 三档与画布同序：越满越实。空层混向底色（背景信息），满层给纯 --info。 */
+#asrs3dPage .a3-legend .k.bk-empty {
+  background: #a4a7ad;
+  background: color-mix(in srgb, var(--text, #111827) 22%, var(--panel, #fff));
+}
+#asrs3dPage .a3-legend .k.bk-half {
+  background: #93b4f6;
+  background: color-mix(in srgb, var(--info, #3b82f6) 48%, var(--panel, #fff));
+}
+#asrs3dPage .a3-legend .k.bk-full { background: var(--info, #3b82f6); }
+
+/* ---------------- 编辑表单（右栏） ---------------- */
+#asrs3dPage .a3-side h3.a3-frm-hd,
+#asrs3dPage .a3-plan h3,
+#asrs3dPage .a3-plan h4 {
+  margin: 12px 0 6px; font-size: 13px; font-weight: 600;
+  padding-bottom: 4px; border-bottom: 1px solid var(--line, #e5e7eb);
+}
+#asrs3dPage .a3-plan h4 { font-size: 12px; border-bottom: 0; margin: 10px 0 4px; color: var(--text-2, #6b7280); }
+/* 只读区：库身份那一行要显得"不可改"，但**不能**用 opacity 让它读不清 ——
+   它的内容是判断依据（改完参数对不对，先看是不是对的那座库）。 */
+#asrs3dPage .a3-frm-ro {
+  margin: 0 0 8px; display: grid; grid-template-columns: 76px 1fr; gap: 5px 10px;
+  font-size: 13px;
+}
+#asrs3dPage .a3-frm-ro dt { color: var(--text-2, #6b7280); }
+#asrs3dPage .a3-frm-ro dd { margin: 0; overflow-wrap: anywhere; }
+#asrs3dPage .a3-frm-ro code {
+  padding: 0 4px; border-radius: 3px;
+  background: var(--panel-2, #f3f4f6); font-size: 12px;
+}
+#asrs3dPage .a3-side-note {
+  margin: 6px 0 0; font-size: 12px; line-height: 1.5; color: var(--text-3, #6b7280);
+}
+#asrs3dPage .a3-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px;
+}
+#asrs3dPage .a3-f { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+#asrs3dPage .a3-f > span {
+  flex: 0 0 auto; color: var(--text-2, #6b7280); min-width: 44px;
+}
+#asrs3dPage .a3-f > input {
+  flex: 1 1 auto; min-width: 0; height: 28px; padding: 0 6px;
+  border: 1px solid var(--line, #d1d5db); border-radius: 6px;
+  background: var(--panel, #fff); color: var(--text, #111827);
+  font-family: inherit; font-size: 13px; font-variant-numeric: tabular-nums;
+}
+#asrs3dPage .a3-f > input:focus-visible {
+  outline: 2px solid var(--accent, #7c3aed); outline-offset: 1px;
+}
+/* 备注框定高（不用 rows 控制）：它是可选字段，不该按内容撑高把
+   「保存参数」推到视口外。 */
+#asrs3dPage #a3F_note {
+  width: 100%; box-sizing: border-box; height: 52px; padding: 6px; resize: vertical;
+  border: 1px solid var(--line, #d1d5db); border-radius: 6px;
+  background: var(--panel, #fff); color: var(--text, #111827);
+  font-family: inherit; font-size: 12px; line-height: 1.5;
+}
+/* 派生数字（格口数 / 已建库位 / 差异）。它是判据②的落点：
+   diff≠0 时这一段必须比周围更显眼，不能混在灰字里。 */
+#asrs3dPage .a3-derived {
+  margin-top: 8px; padding: 6px 8px; border-radius: 8px;
+  background: var(--panel-2, #f3f4f6);
+  font-size: 13px; line-height: 1.6; font-variant-numeric: tabular-nums;
+}
+#asrs3dPage .a3-derived b { font-weight: 700; }
+#asrs3dPage .a3-warn-line {
+  margin: 6px 0 0; font-size: 12px; line-height: 1.55;
+  color: var(--warn, #92400e);
+}
+#asrs3dPage .a3-danger-line {
+  margin: 6px 0 0; font-size: 12px; line-height: 1.55; font-weight: 600;
+  color: var(--danger, #dc2626);
+}
+#asrs3dPage .a3-act { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+/* 三颗等宽（flex-basis 0）：不等宽会让「取消」显得像次要文字按钮、
+   而「应用到库位」被挤窄 —— 但它恰恰是最危险的那颗，不能最小。
+   高度 40：这三颗是**改动现实数据**的按钮（保存写参数、应用增删库位行），
+   触摸屏上按错一次代价很大；页头那排 30px 的浏览类控件不用这个尺度。 */
+#asrs3dPage .a3-act .a3-btn { flex: 1 1 0; min-width: 0; min-height: 40px; font-size: 13px; }
+/* 编辑态的按钮组**吸底**：右栏在 768 高的工控机上装不下"表单 + 三颗按钮"，
+   滚到底才看见「保存参数」等于主操作不存在。吸底后它永远在右栏底部；
+   一旦下面出现了变更清单（.has-plan），改回普通流 —— 否则它会盖住清单。 */
+#asrs3dPage .a3-act-sticky {
+  position: sticky; bottom: -14px; z-index: 2;
+  margin-top: 10px; padding: 8px 0 4px;
+  background: var(--panel, #fff);
+  border-top: 1px solid var(--line, #e5e7eb);
+  /* 向上的柔和投影：告诉用户"下面还有内容，是你滚上来的"——
+     没有它，被盖住的那行说明看起来像**被裁掉**的（截图评审时被指出过一次）。 */
+  box-shadow: 0 -6px 10px -8px rgb(0 0 0 / .28);
+}
+#asrs3dPage .a3-side.has-plan .a3-act-sticky { position: static; }
+#asrs3dPage .a3-btn-primary {
+  background: var(--accent, #7c3aed); border-color: var(--accent, #7c3aed);
+  color: var(--accent-ink, #fff); font-weight: 600;
+}
+#asrs3dPage .a3-btn-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent, #7c3aed) 85%, #000);
+}
+#asrs3dPage .a3-btn-warn {
+  border-color: color-mix(in srgb, var(--warn, #f59e0b) 55%, var(--line, #d1d5db));
+  color: var(--warn, #92400e); font-weight: 600;
+}
+#asrs3dPage .a3-btn-danger {
+  background: var(--danger, #dc2626); border-color: var(--danger, #dc2626);
+  color: #fff; font-weight: 600;
+}
+/* 夹在一句话里的按钮（乐观锁冲突时的"重新读取参数"）：
+   它必须贴着那句话读，所以不做成块级、不占满宽。 */
+#asrs3dPage .a3-btn-inline {
+  display: inline-block; height: 24px; line-height: 22px;
+  padding: 0 8px; font-size: 12px; vertical-align: baseline;
+}
+
+/* 备注（可选字段，默认折叠）。summary 自带 ▶ 标记，不需要自己画三角。 */
+#asrs3dPage .a3-details {
+  margin-top: 12px; border-top: 1px solid var(--line, #e5e7eb); padding-top: 8px;
+}
+#asrs3dPage .a3-details summary {
+  cursor: pointer; font-size: 13px; font-weight: 600; color: var(--text, #111827);
+  list-style-position: inside;
+}
+#asrs3dPage .a3-details summary:focus-visible {
+  outline: 2px solid var(--accent, #7c3aed); outline-offset: 2px;
+}
+/* "有内容"标记：折叠起来也要让人知道里面有东西 —— 否则"看不到"会变成"没有" */
+#asrs3dPage .a3-note-flag {
+  margin-left: 6px; padding: 0 5px; border-radius: 999px;
+  font-size: 11px; font-weight: 500;
+  background: var(--panel-2, #f3f4f6); color: var(--text-2, #4b5563);
+  border: 1px solid var(--line, #e5e7eb);
+}
+#asrs3dPage .a3-details textarea { margin-top: 6px; }
+
+/* ---------------- 变更清单（dry-run 确认区） ----------------
+   它在右栏里、且可能在页面下半部分：用户点了「应用到库位」之后，
+   如果有东西出现在视口外，等于"点了没反应"。所以 JS 里 scrollIntoView，
+   这里只管样式。 */
+#asrs3dPage .a3-plan {
+  margin-top: 12px; padding: 10px; border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--warn, #f59e0b) 40%, var(--line, #e5e7eb));
+  background: var(--panel, #fff);
+}
+#asrs3dPage .a3-plan[hidden] { display: none; }
+#asrs3dPage .a3-plan-sum {
+  margin: 6px 0; font-size: 13px; font-variant-numeric: tabular-nums;
+}
+#asrs3dPage .a3-plan-sum b { font-weight: 700; }
+/* 编号清单：最多 20 个样本，两列排、等宽字体 —— 编号是要被**读出来核对**的
+   （"删的这一批到底是不是我以为的那批"），等宽字体的列才能对齐着扫。 */
+#asrs3dPage .a3-codes {
+  display: flex; flex-wrap: wrap; gap: 4px;
+  max-height: 132px; overflow: auto;
+  padding: 6px; border-radius: 6px; background: var(--panel-2, #f3f4f6);
+}
+#asrs3dPage .a3-codes code {
+  font-size: 11px; line-height: 16px; padding: 0 4px; border-radius: 3px;
+  background: var(--panel, #fff); color: var(--text-2, #4b5563);
+  border: 1px solid var(--line, #e5e7eb);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+/* 409 的 blocked 清单：**必须可滚动**（多到几百条时页面不能被撑爆），
+   每行"编号 + 原因"两段对齐 —— 只说"操作失败"等于让人猜。 */
+#asrs3dPage .a3-blocked {
+  max-height: 200px; overflow: auto;
+  border: 1px solid color-mix(in srgb, var(--danger, #dc2626) 35%, var(--line, #e5e7eb));
+  border-radius: 6px; padding: 6px; background: var(--err-bg, #fdeaea);
+}
+#asrs3dPage .a3-blk {
+  display: grid; grid-template-columns: 92px 1fr; gap: 6px;
+  font-size: 12px; line-height: 1.6; padding: 2px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--danger, #dc2626) 18%, transparent);
+}
+#asrs3dPage .a3-blk:last-child { border-bottom: 0; }
+#asrs3dPage .a3-blk code {
+  font-size: 11px; color: var(--danger, #a51f1f); white-space: nowrap;
+}
+#asrs3dPage .a3-blk span { color: var(--text-2, #4b5563); overflow-wrap: anywhere; }
+
+/* 层块详情的三档标签（2.5D 侧栏）。颜色与画布板面同序：越满越实。 */
+#asrs3dPage .a3-side .tag.bk-empty { background: var(--panel-2, #f3f4f6); color: var(--text-2, #4b5563); }
+#asrs3dPage .a3-side .tag.bk-half { background: var(--info-bg, #dbeafe); color: var(--info, #1e40af); }
+#asrs3dPage .a3-side .tag.bk-full { background: var(--info, #3b82f6); color: #fff; }
+
+/* 编辑态：右栏从 280 加宽到 340。
+   为什么值得单独加宽：表单是"标签 + 输入 + 说明"三层信息，280px 会把
+   每一句说明折成三行，把「保存参数」挤出视口 —— 主操作看不见，等于没有。
+   窄屏（≤1100）不加宽：那时候加宽就是挤掉画布。 */
+@media (min-width: 1101px) {
+  #asrs3dPage.a3-editing .a3-main { grid-template-columns: minmax(0, 1fr) 340px; }
+}
+
+/* 矮屏（1366×768 工控机常见）：右栏要装下"表单 + 三颗按钮"。
+   压的是**说明文字**与行距，不是输入框 —— 输入框小了既难点也难读，
+   而说明文字本来就可以在需要时读一遍。 */
+@media (max-height: 820px) {
+  #asrs3dPage .a3-side-note { font-size: 11px; line-height: 1.45; }
+  #asrs3dPage .a3-frm-ro { font-size: 12px; gap: 4px 10px; }
+  #asrs3dPage .a3-side h2 { margin-bottom: 6px; }
+  #asrs3dPage .a3-derived { line-height: 1.5; }
+}
+
+/* 窄屏（工控机 1366 常见）侧栏缩到 240，再窄就上下排 */
+@media (max-width: 1100px) {
+  #asrs3dPage .a3-main { grid-template-columns: minmax(0, 1fr) 240px; }
+}
+@media (max-width: 900px) {
+  #asrs3dPage .a3-main { grid-template-columns: minmax(0, 1fr); }
+  #asrs3dPage .a3-side { min-height: 140px; max-height: 220px; }
+}
+
+/* 打印/截图：去掉外框，只留 3D 画面（大屏截图常被拿去贴报告） */
+@media print {
+  #asrs3dPage { background: #fff; color: #000; }
+  #asrs3dPage .a3-stage,
+  #asrs3dPage .a3-side { border-color: #ccc; }
+}
+
+#asrs3dPage .a3-legend .k.absent { background: var(--text-3, #9ca3af); }
+
+#asrs3dPage .a3-legend .k.damaged { background: var(--error, #dc2626); }

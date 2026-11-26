@@ -1,0 +1,80 @@
+<div data-runtime-role="devices" id="iotSourcesPanel">
+<p id="iotDriverStatus" class="muted" role="status">读取采集能力…</p>
+<div class="row"><label>已有接入<select id="iotSource"><option value="">新建接入</option></select></label><button id="iotDrawerOpen" class="primary" type="button">进入接入配置</button></div>
+
+<div class="modal" id="iotDrawer" hidden>
+<div class="modal-mask" data-close></div>
+<div class="modal-box is-drawer iot-drawer" role="dialog" aria-modal="true" aria-label="设备接入配置">
+<div class="modal-hd"><h3>设备接入配置</h3><button class="iconbtn" type="button" id="iotDrawerClose" aria-label="关闭"><span class="material-symbols-outlined">close</span></button></div>
+<div class="modal-bd">
+
+<details open>
+<summary>① 物模型</summary>
+<p class="muted">物模型只定义"这台设备有哪些属性"。没有现成的就先建一个；真实地址下一步再填。</p>
+<table class="kv-table"><tbody>
+<tr><th>设备</th><td colspan="3"><select id="iotSourceDevice"><option value="">API设备目录（批量同步）</option></select></td></tr>
+<tr><th>物模型</th><td><select id="iotThingModel"></select></td><th>归属车间</th><td><select id="iotWorkshop"></select></td></tr>
+<tr><td colspan="4"><div id="iotDirectoryFields"></div></td></tr>
+</tbody></table>
+<details><summary>新建设备 / 使用默认物模型</summary>
+<table class="kv-table"><tbody>
+<tr><th>设备编码</th><td><input autocomplete="off" id="iotNewDeviceCode" maxlength="64"></td><th>设备名称</th><td><input autocomplete="off" id="iotNewDeviceName" maxlength="128"></td></tr>
+<tr><th>默认设备类型</th><td><select id="iotDeviceTemplate"><option value="bag">制袋机</option><option value="cnc">CNC加工中心</option><option value="laminator">淋膜机</option><option value="sensor">传感器</option></select></td><td colspan="2"><div class="row"><button id="iotCreateTemplate" type="button">创建物模型</button><button id="iotCreateDevice" type="button">按模型创建设备</button></div></td></tr>
+</tbody></table>
+<p class="muted">默认物模型仅提供属性定义，真实寄存器/节点地址需按现场点表填写；可使用下方已有物模型。</p>
+</details>
+</details>
+
+<details open>
+<summary>② 接入配置</summary>
+<p class="muted">协议、地址与属性映射。同一台设备只能选一种接入方式。</p>
+<table class="kv-table"><tbody>
+<tr><th>源编码</th><td><input autocomplete="off" id="iotCode" maxlength="64" placeholder="BAG-PLC-01"></td><th>名称</th><td><input autocomplete="off" id="iotName" maxlength="128"></td></tr>
+<tr><th>接入方式</th><td><select id="iotKind"><option value="modbus_tcp">Modbus TCP / PLC</option><option value="opc_ua">OPC UA / PLC</option><option value="mqtt">MQTT / 网关</option><option value="api">WCS / SCADA API</option></select></td><th>采集周期（秒）</th><td><input autocomplete="off" id="iotInterval" type="number" min="5" max="86400" value="30"></td></tr>
+</tbody></table>
+
+<div id="iotNetworkFields">
+<table class="kv-table"><tbody>
+<tr><th>PLC / Broker IP</th><td><input autocomplete="off" id="iotHost" value="127.0.0.1"></td><th>端口</th><td><input autocomplete="off" id="iotPort" type="number" value="502"></td></tr>
+</tbody></table>
+<label id="iotUnitLabel">Modbus Unit ID<input autocomplete="off" id="iotUnit" type="number" min="0" max="255" value="1"></label>
+<label id="iotTopicLabel" hidden>MQTT主题<input autocomplete="off" id="iotTopic" placeholder="factory/bag01/telemetry"></label>
+</div>
+
+<div id="iotApiFields" hidden>
+<table class="kv-table"><tbody>
+<tr><th>外部系统</th><td><select id="iotSystem"></select></td><th>只读 GET 路径</th><td><input autocomplete="off" id="iotPath" placeholder="/api/devices"></td></tr>
+<tr><th>设备数组路径</th><td><input autocomplete="off" id="iotItemsPath" placeholder="data.items；根节点留空"></td><th>设备编码字段</th><td><input autocomplete="off" id="iotIdPath" value="code"></td></tr>
+<tr><th>设备名称字段</th><td><input autocomplete="off" id="iotNamePath" value="name"></td><td colspan="2"></td></tr>
+</tbody></table>
+</div>
+
+<label id="iotTimestampLabel">源采样时间字段<input autocomplete="off" id="iotTimestampPath" placeholder="例如 collected_at；MQTT必填"></label>
+
+<table class="kv-table"><tbody>
+<tr><th>属性映射</th><td colspan="3"><p id="iotMappingHint" class="muted"></p><div id="iotSourceMappings"></div></td></tr>
+</tbody></table>
+<details><summary>高级连接参数（证书、环境变量引用等）</summary><textarea autocomplete="off" id="iotExtra" rows="5">{}</textarea><p class="muted">凭据使用IOT_开头的环境变量引用，不在此填写明文。OPC UA安全连接配置见操作文档。</p></details>
+</details>
+
+<details>
+<summary>③ 调试</summary>
+<p class="muted">先保存再测。测试是后台真实读取，不下发控制指令；没有 PLC 时用下面的模拟器。</p>
+<div class="row"><button id="iotProbe" type="button">真实读取测试</button><button id="iotPreview" type="button">预览目录 / 字段</button></div>
+<details><summary>无PLC调试 · 可配置设备模拟器</summary><p class="muted">独立Python进程提供Modbus、OPC UA、MQTT和API。默认本机监听，与正式设备分开；首次运行见操作文档。</p><button id="iotSimRefresh" type="button">刷新模拟设备清单</button><label>模拟设备<select id="iotSimDevice"><option value="">默认模拟设备</option></select></label><label>模拟接入协议<select id="iotSimKind"><option value="modbus_tcp">Modbus TCP</option><option value="opc_ua">OPC UA</option><option value="mqtt">MQTT</option><option value="api">WCS / SCADA API目录</option></select></label><button id="iotSimPreset" type="button">创建 / 打开模拟设备接入配置</button><details class="simulator-editor"><summary>新增 / 编辑模拟设备与点位</summary><iframe loading="lazy" src="/api/v1/open/iot/simulator/console/" title="模拟设备配置" style="width:100%;height:680px;border:1px solid var(--line);border-radius:6px"></iframe><p class="muted">保存后刷新模拟设备清单，再创建接入配置。</p></details><p class="muted">模拟器由系统后台运行；创建配置不会自动启用采集。操作细节请联系管理员。</p></details>
+</details>
+
+<details>
+<summary>④ 发布 / 上线</summary>
+<p class="muted">启用后由 <code>iot_worker</code> 周期采集；不启用只是存了配置，不会产生数据。</p>
+<label class="check"><input autocomplete="off" id="iotEnabled" type="checkbox">启用周期采集（运行iot_worker后生效）</label>
+<div class="row"><button id="iotSave" type="button" class="primary">保存数据源</button><button id="iotSync" type="button">同步目录并采集</button></div>
+</details>
+
+<p id="iotSourceNotice" role="status" class="muted"></p>
+<pre id="iotJobResult" aria-live="polite"></pre>
+
+</div>
+</div>
+</div>
+</div>

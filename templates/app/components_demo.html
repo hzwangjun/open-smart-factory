@@ -1,0 +1,539 @@
+{% load static %}
+{% comment %}
+  组件库（Component Gallery）—— **唯一权威的组件用法示例**
+  ==========================================================================
+  路径：/app/components/
+
+  ## 为什么要有这一页
+  2026-11-19 做 TOC 大屏时，前端找不到 `.kpi` 长什么样、有哪些子类，
+  于是手写了 99 行模板 + 542 行 JS 自造一套 `.ps-cell-*`，被用户当场否掉。
+  根因不是能力问题，是**组件只有 CSS 没有说明书** —— 3186 行 app.css 里
+  15 个组件被引用 1800+ 次，但没人知道该怎么写。
+
+  ## 使用规则（三条，别绕）
+  1. 新页面前先在这一页找。找得到就照抄结构，不要自己起 class 名。
+  2. 找不到再看 `docs/ui_spec.md §3.1` 的清单，确认是不是真的没有。
+  3. 真的没有才新增，且必须走 `tools/check_class_prefix.py` 登记，
+     并在评审里回答：为什么现有的 panel/tbl/badge/stat 不够用？
+
+  ## 这一页本身怎么写
+  每块都是「真实渲染效果 + 可直接复制的代码」。代码里的 class 全部来自
+  `static/css/app.css`，没有一个是编出来的 —— 编出来的示例等于第二个规范。
+{% endcomment %}
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="csrf-token" content="{{ csrf_token }}">
+<title>组件库 · Smart Factory</title>
+<link rel="icon" href="{% static 'img/icon-mes.svg' %}?v={{ STATIC_VERSION }}">
+<link rel="stylesheet" href="{% static 'vendor/material-symbols/styles.css' %}?v={{ STATIC_VERSION }}">
+<link rel="stylesheet" href="{% static 'mes_theme.css' %}?v={{ STATIC_VERSION }}">
+<link rel="stylesheet" href="{% static 'css/fonts.css' %}?v={{ STATIC_VERSION }}-noto1">
+{% comment %} 顺序不能改：open_shared.css 提供 --ui-* token 的权威定义，
+   必须排在 app.css 之前，否则 var() 全吃 fallback，颜色会静默走错一套。 {% endcomment %}
+<link rel="stylesheet" href="{% static 'css/open_shared.css' %}?v={{ STATIC_VERSION }}">
+<link rel="stylesheet" href="{% static 'css/app.css' %}?v={{ STATIC_VERSION }}">
+<style>
+  /* 只属于本页的排版，不复用也不外泄；不新增任何组件类 */
+  body { margin: 0; padding: 0 24px 64px; background: var(--app-bg); color: var(--text); font-size: 14px; }
+  .cg-wrap { max-width: 1200px; margin: 0 auto; }
+  .cg-hd { padding: 24px 0 8px; border-bottom: 1px solid var(--line); margin-bottom: 24px; }
+  .cg-hd h1 { margin: 0 0 6px; font-size: 20px; }
+  .cg-hd p { margin: 0; color: var(--text-3); font-size: 13px; line-height: 1.6; }
+  .cg-sec { margin: 0 0 28px; }
+  .cg-sec > h2 { margin: 0 0 4px; font-size: 16px; }
+  .cg-sec > .cg-note { margin: 0 0 10px; color: var(--text-3); font-size: 12px; line-height: 1.6; }
+  .cg-demo { padding: 16px; border: 1px dashed var(--line); border-radius: 6px; background: var(--panel-2); margin-bottom: 8px; }
+  .cg-code { margin: 0; padding: 12px 14px; border-radius: 6px; background: var(--panel); border: 1px solid var(--line); overflow-x: auto; }
+  .cg-code code { font-family: ui-monospace, Consolas, monospace; font-size: 12px; line-height: 1.6; color: var(--text-2); white-space: pre; }
+  .cg-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .cg-tag { display: inline-block; padding: 1px 6px; border-radius: 4px; background: var(--panel); border: 1px solid var(--line); font-size: 11px; color: var(--text-3); }
+</style>
+</head>
+<body>
+<div class="cg-wrap">
+
+  <div class="cg-hd">
+    <h1>组件库</h1>
+    <p>
+      来源：<code>static/css/app.css</code>（3186 行，15 个组件被引用 1800+ 次）。
+      新页面前先在这里找；找不到再看 <code>docs/ui_spec.md §3.1</code>；真没有才新增，且要登记。
+    </p>
+  </div>
+
+  {# ---------- 1. panel ---------- #}
+  <section class="cg-sec">
+    <h2>1. <code>.panel</code> 面板</h2>
+    <p class="cg-note">一屏内的区块容器。有标题栏就加 <code>.panel-hd</code>。不要自己写 border+bg+radius 造第二个卡片。</p>
+    <div class="cg-demo">
+      <section class="panel">
+        <div class="panel-hd">
+          <h3>车间达成率</h3>
+          <small class="cg-tag">近 7 天</small>
+        </div>
+        <p style="margin:0;padding:12px 0;color:var(--text-3)">面板正文。标题栏右侧可放 <code>small</code> 作副标题或时间范围。</p>
+      </section>
+    </div>
+    <pre class="cg-code"><code>&lt;section class="panel"&gt;
+  &lt;div class="panel-hd"&gt;
+    &lt;h3&gt;车间达成率&lt;/h3&gt;
+    &lt;small&gt;近 7 天&lt;/small&gt;
+  &lt;/div&gt;
+  正文…
+&lt;/section&gt;</code></pre>
+  </section>
+
+  {# ---------- 2. stat ---------- #}
+  <section class="cg-sec">
+    <h2>2. <code>.stat</code> / <code>.stat-grid</code> 指标卡</h2>
+    <p class="cg-note">
+      三层：<code>.stat-k</code> 标签（12px）→ <code>.stat-v</code> 数值 → <code>.stat-s</code> 注释（12px）。
+      容器用 <code>.stat-grid</code>，它是 <b>auto-fit / minmax(190px)</b> 自适应列数。
+      数量不定的小卡用它；要固定 4 列用 <code>.kpi-grid</code>。
+    </p>
+    <div class="cg-demo">
+      <div class="stat-grid">
+        <div class="stat">
+          <p class="stat-k">OEE（全厂）</p>
+          <p class="stat-v">85.4%</p>
+          <p class="stat-s">样本 188 · 按设备数采</p>
+        </div>
+        <div class="stat">
+          <p class="stat-k">在制工单</p>
+          <p class="stat-v">35</p>
+          <p class="stat-s">含未分配车间 2 张</p>
+        </div>
+        <div class="stat">
+          <p class="stat-k">车间达成率</p>
+          <p class="stat-v">—</p>
+          <p class="stat-s">未上报（分母缺失）</p>
+        </div>
+      </div>
+    </div>
+    <pre class="cg-code"><code>&lt;div class="stat-grid"&gt;
+  &lt;div class="stat"&gt;
+    &lt;p class="stat-k"&gt;OEE（全厂）&lt;/p&gt;
+    &lt;p class="stat-v"&gt;85.4%&lt;/p&gt;
+    &lt;p class="stat-s"&gt;样本 188 · 按设备数采&lt;/p&gt;
+  &lt;/div&gt;
+&lt;/div&gt;
+
+&lt;!-- 无数据写「—」+ 原因，不要写 0：0 是"刚刚是 0"，— 是"没有数" --&gt;</code></pre>
+  </section>
+
+  {# ---------- 3. kpi ---------- #}
+  <section class="cg-sec">
+    <h2>3. <code>.kpi</code> / <code>.kpi-grid</code> 带图标的指标卡</h2>
+    <p class="cg-note">
+      四层：<code>.kpi-ico</code> 图标 → <code>.kpi-t</code> 标签 → <code>.kpi-v</code> 数值 → <code>.kpi-sub</code> 注释。
+      <b>可点击下钻的才用它</b>（它自带 <code>cursor:pointer</code> + hover 上浮）；不可点的用 <code>.stat</code>，否则给出"能点"的假信号。
+      <code>.kpi-grid</code> 是固定 1→2→4 列。
+    </p>
+    <div class="cg-demo">
+      <div class="kpi-grid">
+        <button type="button" class="kpi">
+          <div class="kpi-ico"><span class="material-symbols-outlined">assignment</span></div>
+          <div class="grow">
+            <p class="kpi-t">生产工单</p>
+            <p class="kpi-v num">107</p>
+            <p class="kpi-sub">全部状态</p>
+          </div>
+        </button>
+        <button type="button" class="kpi" disabled>
+          <div class="kpi-ico"><span class="material-symbols-outlined">device_thermostat</span></div>
+          <div class="grow">
+            <p class="kpi-t">当前瓶颈</p>
+            <p class="kpi-v num">无法判定</p>
+            <p class="kpi-sub">近 7 日无产出记录</p>
+          </div>
+        </button>
+      </div>
+    </div>
+    <pre class="cg-code"><code>&lt;div class="kpi-grid"&gt;
+  &lt;button type="button" class="kpi" @click="go('workorders')"&gt;
+    &lt;div class="kpi-ico"&gt;&lt;span class="material-symbols-outlined"&gt;assignment&lt;/span&gt;&lt;/div&gt;
+    &lt;div class="grow"&gt;
+      &lt;p class="kpi-t"&gt;生产工单&lt;/p&gt;
+      &lt;p class="kpi-v num"&gt;107&lt;/p&gt;
+      &lt;p class="kpi-sub"&gt;全部状态&lt;/p&gt;
+    &lt;/div&gt;
+  &lt;/button&gt;
+
+  &lt;!-- 不可点：加 disabled，保留 .kpi 的视觉 --&gt;
+  &lt;button type="button" class="kpi" disabled&gt;…&lt;/button&gt;
+&lt;/div&gt;</code></pre>
+  </section>
+
+  {# ---------- 4. tbl ---------- #}
+  <section class="cg-sec">
+    <h2>4. <code>.tbl</code> 表格</h2>
+    <p class="cg-note">
+      外套 <code>.tbl-wrap</code>（横向滚动 + 键盘可达）。数字列加 <code>.num</code> 右对齐。
+      紧凑行高用 <code>.tbl.dense</code>。
+    </p>
+    <div class="cg-demo">
+      <div class="tbl-wrap" tabindex="0" role="region" aria-label="示例表格">
+        <table class="tbl">
+          <thead>
+            <tr><th>车间</th><th class="num">在制</th><th class="num">占比</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>制袋</td><td class="num">30</td><td class="num">58%</td></tr>
+            <tr><td>制布</td><td class="num">11</td><td class="num">21%</td></tr>
+            <tr><td>未分配</td><td class="num">2</td><td class="num">4%</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <pre class="cg-code"><code>&lt;div class="tbl-wrap" tabindex="0" role="region" aria-label="车间在制"&gt;
+  &lt;table class="tbl"&gt;
+    &lt;thead&gt;&lt;tr&gt;&lt;th&gt;车间&lt;/th&gt;&lt;th class="num"&gt;在制&lt;/th&gt;&lt;/tr&gt;&lt;/thead&gt;
+    &lt;tbody&gt;
+      &lt;tr&gt;&lt;td&gt;制袋&lt;/td&gt;&lt;td class="num"&gt;30&lt;/td&gt;&lt;/tr&gt;
+    &lt;/tbody&gt;
+  &lt;/table&gt;
+&lt;/div&gt;</code></pre>
+  </section>
+
+  {# ---------- 5. badge ---------- #}
+  <section class="cg-sec">
+    <h2>5. <code>.badge</code> 状态徽标</h2>
+    <p class="cg-note">六个变体。<b>必须带文字</b>——只用色块的话，色盲和投屏偏色都读不出。</p>
+    <div class="cg-demo">
+      <div class="cg-row">
+        <span class="badge ok">已完成</span>
+        <span class="badge warn">警告</span>
+        <span class="badge err">故障</span>
+        <span class="badge info">信息</span>
+        <span class="badge mute">未校</span>
+        <span class="badge estop">急停</span>
+      </div>
+    </div>
+    <pre class="cg-code"><code>&lt;span class="badge ok"&gt;已完成&lt;/span&gt;
+&lt;span class="badge warn"&gt;警告&lt;/span&gt;
+&lt;span class="badge err"&gt;故障&lt;/span&gt;
+&lt;span class="badge info"&gt;信息&lt;/span&gt;
+&lt;span class="badge mute"&gt;未校&lt;/span&gt;
+&lt;span class="badge estop"&gt;急停&lt;/span&gt;</code></pre>
+  </section>
+
+  {# ---------- 6. banner ---------- #}
+  <section class="cg-sec">
+    <h2>6. <code>.banner</code> 页内提示条</h2>
+    <p class="cg-note">
+      三档在全局 <code>app.css</code>：<code>.ok .warn .err</code>。
+      <b>第四档 <code>.mute</code> 目前定义在页面级 CSS</b>（<code>production_screen.css</code> 一份；
+      原先 <code>ops_analytics.css</code> 还有一份，该页 2026-11-20 下线后已随文件删除）——
+      仍是"同一变体只在页面级定义"的待收敛项，新页面要用它请先提到全局。
+      用它做<b>持续提示</b>（不关就一直在）；瞬时成功提示用 <code>.toast</code>。
+    </p>
+    <div class="cg-demo">
+      <div class="banner ok" style="margin-bottom:8px">已连接 · 数据更新于 14:32</div>
+      <div class="banner warn" style="margin-bottom:8px">样本不足 · 当前值仅供参考</div>
+      <div class="banner err" style="margin-bottom:8px">接口请求失败：HTTP 500（每 30 秒重试）</div>
+    </div>
+    <pre class="cg-code"><code>&lt;div class="banner ok"&gt;已连接 · 数据更新于 14:32&lt;/div&gt;
+&lt;div class="banner warn"&gt;样本不足 · 当前值仅供参考&lt;/div&gt;
+&lt;div class="banner err"&gt;接口请求失败：HTTP 500（每 30 秒重试）&lt;/div&gt;</code></pre>
+  </section>
+
+  {# ---------- 7. empty ---------- #}
+  <section class="cg-sec">
+    <h2>7. <code>.empty</code> 空态</h2>
+    <p class="cg-note">
+      表格外用 <code>.empty</code>，表格内用 <code>.empty.sm</code> 或 <code>.empty-cell</code>。
+      <b>要分清"没有"和"筛掉了"</b>——只写"暂无数据"，用户不知道是自己筛错了还是真没有。
+    </p>
+    <div class="cg-demo">
+      <div class="empty">
+        <p>本班还没有报工记录</p>
+        <p style="color:var(--text-3);font-size:12px;margin-top:4px">首件完成后由班长在「报工」录入</p>
+      </div>
+    </div>
+    <pre class="cg-code"><code>&lt;div class="empty"&gt;
+  &lt;p&gt;本班还没有报工记录&lt;/p&gt;
+  &lt;p&gt;首件完成后由班长在「报工」录入&lt;/p&gt;
+&lt;/div&gt;
+
+&lt;!-- 表格内一行 --&gt;
+&lt;tr&gt;&lt;td colspan="5" class="empty-cell"&gt;筛选条件下没有工单&lt;/td&gt;&lt;/tr&gt;</code></pre>
+  </section>
+
+  {# ---------- 8. prog ---------- #}
+  <section class="cg-sec">
+    <h2>8. <code>.prog</code> 进度条</h2>
+    <p class="cg-note">完成度用它，不要只给百分比数字——远看读不出比例。逐行排列时配车间名与占比文字。</p>
+    <div class="cg-demo">
+      <div class="cg-row" style="gap:16px">
+        <div style="flex:1;min-width:220px">
+          <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px"><span>制袋</span><span>30 · 58%</span></div>
+          <div class="prog"><div style="width:58%"></div></div>
+        </div>
+        <div style="flex:1;min-width:220px">
+          <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px"><span>制布</span><span>11 · 21%</span></div>
+          <div class="prog"><div style="width:21%"></div></div>
+        </div>
+      </div>
+    </div>
+    <pre class="cg-code"><code>&lt;div class="prog"&gt;&lt;div style="width:58%"&gt;&lt;/div&gt;&lt;/div&gt;</code></pre>
+  </section>
+
+  {# ---------- 9. seg ---------- #}
+  <section class="cg-sec">
+    <h2>9. <code>.seg</code> / <code>.seg-btn</code> 分段按钮</h2>
+    <p class="cg-note">视图切换。当前项加 <code>.is-on</code>。<b>放文字</b>时不要用 <code>.seg-b</code>（那是 26px 纯图标钮，文字会挤成一团）。</p>
+    <div class="cg-demo">
+      <div class="seg" role="group" aria-label="视图切换">
+        <button type="button" class="seg-btn is-on">全部</button>
+        <button type="button" class="seg-btn">进行中</button>
+        <button type="button" class="seg-btn">已完工</button>
+      </div>
+    </div>
+    <pre class="cg-code"><code>&lt;div class="seg" role="group" aria-label="视图切换"&gt;
+  &lt;button type="button" class="seg-btn is-on"&gt;全部&lt;/button&gt;
+  &lt;button type="button" class="seg-btn"&gt;进行中&lt;/button&gt;
+&lt;/div&gt;</code></pre>
+  </section>
+
+  {# ---------- 10. split ---------- #}
+  <section class="cg-sec">
+    <h2>10. <code>.split</code> 两栏布局</h2>
+    <p class="cg-note">
+      左树右详情 / 主从两栏。变体：<code>.is-fill</code>（树栏撑高自滚）、<code>.is-even</code>（等宽）、
+      <code>.is-wide-left</code>（左 46%）。<b>不要自己写 flex + 定宽度</b>，已经收敛过四套。
+    </p>
+    <div class="cg-demo">
+      <div class="split is-even" style="height:120px">
+        <div class="split-left"><div class="split-hd">左侧</div><div class="split-body" style="padding:8px;color:var(--text-3);font-size:12px">列表 / 树</div></div>
+        <div class="split-bar"></div>
+        <div class="split-right"><div class="split-hd">右侧</div><div class="split-body" style="padding:8px;color:var(--text-3);font-size:12px">详情</div></div>
+      </div>
+    </div>
+    <pre class="cg-code"><code>&lt;div class="split is-even"&gt;
+  &lt;div class="split-left"&gt;
+    &lt;div class="split-hd"&gt;左侧&lt;/div&gt;
+    &lt;div class="split-body"&gt;…&lt;/div&gt;
+  &lt;/div&gt;
+  &lt;div class="split-bar"&gt;&lt;/div&gt;
+  &lt;div class="split-right"&gt;…&lt;/div&gt;
+&lt;/div&gt;</code></pre>
+  </section>
+
+  {# ---------- 11. pager / lnk / selbar ---------- #}
+  <section class="cg-sec">
+    <h2>11. <code>.pager</code> / <code>.lnk</code> / <code>.selbar</code></h2>
+    <p class="cg-note">分页、行内链接、批量操作条。链接在表格内用 <code>.lnk-cell</code>（不用 <code>&lt;a&gt;</code> 默认样式，蓝色下划线会破坏表格配色）。</p>
+    <div class="cg-demo">
+      <div class="cg-row" style="margin-bottom:12px">
+        <a href="#" class="lnk">查看详情</a>
+        <span class="lnk lnk-cell">WO-20261019-0012</span>
+      </div>
+      <div class="cg-row" style="margin-bottom:12px">
+        <nav class="pager" aria-label="分页">
+          <button type="button" class="pager-b">上一页</button>
+          <span class="pager-cur">1</span>
+          <button type="button" class="pager-b">2</button>
+          <button type="button" class="pager-b">下一页</button>
+        </nav>
+      </div>
+      <div class="selbar">
+        <span class="selbar-tip">已选 3 条</span>
+        <button type="button" class="btn selbar-act">批量派工</button>
+      </div>
+    </div>
+    <pre class="cg-code"><code>&lt;a class="lnk"&gt;查看详情&lt;/a&gt;
+&lt;span class="lnk lnk-cell"&gt;WO-20261019-0012&lt;/span&gt;
+
+&lt;nav class="pager"&gt;
+  &lt;button class="pager-b"&gt;上一页&lt;/button&gt;
+  &lt;span class="pager-cur"&gt;1&lt;/span&gt;
+  &lt;button class="pager-b"&gt;下一页&lt;/button&gt;
+&lt;/nav&gt;
+
+&lt;div class="selbar"&gt;
+  &lt;span class="selbar-tip"&gt;已选 3 条&lt;/span&gt;
+  &lt;button class="btn selbar-act"&gt;批量派工&lt;/button&gt;
+&lt;/div&gt;</code></pre>
+  </section>
+
+  {# ---------- 12. 页头 ---------- #}
+  <section class="cg-sec">
+    <h2>12. <code>.page-hd</code> 页头</h2>
+    <p class="cg-note">
+      标题 + 副标题（可选）+ 右侧操作。替代各页面各写一遍的「裸 &lt;h1&gt; + 按钮」——
+      之前报表页有 <code>.rpt-title</code>、工单页用裸 h1，字号间距都不一样，像不同人做的。
+    </p>
+    <div class="cg-demo">
+      <div class="page-hd">
+        <div>
+          <h1>生产工单</h1>
+          <p class="page-hd-sub">共 107 张 · 进行中 35 张 · 超期 38 张</p>
+        </div>
+        <div class="page-hd-act">
+          <button type="button" class="btn">导出</button>
+          <button type="button" class="btn primary">新建工单</button>
+        </div>
+      </div>
+    </div>
+    <pre class="cg-code"><code>&lt;div class="page-hd"&gt;
+  &lt;div&gt;
+    &lt;h1&gt;生产工单&lt;/h1&gt;
+    &lt;p class="page-hd-sub"&gt;共 107 张 · 进行中 35 张&lt;/p&gt;
+  &lt;/div&gt;
+  &lt;div class="page-hd-act"&gt;
+    &lt;button class="btn"&gt;导出&lt;/button&gt;
+    &lt;button class="btn primary"&gt;新建工单&lt;/button&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</code></pre>
+  </section>
+
+  {# ---------- 13. 筛选栏 ---------- #}
+  <section class="cg-sec">
+    <h2>13. <code>.filter-bar</code> 筛选栏</h2>
+    <p class="cg-note">
+      <b>内部复用 <code>.field</code></b>（标签 + <code>.inp</code> + 必填 + 错误态都是现成的），不另造输入控件。
+      搜索框加 <code>.grow</code> 吃剩余宽度；操作按钮放 <code>.filter-bar-act</code>（自动靠右）。
+    </p>
+    <div class="cg-demo">
+      <form class="filter-bar" onsubmit="return false">
+        <label class="field">
+          <span>车间</span>
+          <select class="inp"><option>全部</option><option>制袋</option><option>制布</option></select>
+        </label>
+        <label class="field">
+          <span>状态</span>
+          <select class="inp"><option>全部</option><option>进行中</option><option>已完工</option></select>
+        </label>
+        <label class="field grow">
+          <span>关键字</span>
+          <input class="inp" type="search" autocomplete="off" placeholder="单号 / 产品编码">
+        </label>
+        <div class="filter-bar-act">
+          <button type="button" class="btn">重置</button>
+          <button type="button" class="btn primary">查询</button>
+        </div>
+      </form>
+    </div>
+    <pre class="cg-code"><code>&lt;form class="filter-bar"&gt;
+  &lt;label class="field"&gt;
+    &lt;span&gt;车间&lt;/span&gt;
+    &lt;select class="inp"&gt;…&lt;/select&gt;
+  &lt;/label&gt;
+
+  &lt;!-- 搜索框吃剩余宽度：加 .grow --&gt;
+  &lt;label class="field grow"&gt;
+    &lt;span&gt;关键字&lt;/span&gt;
+    &lt;input class="inp" type="search" autocomplete="off"&gt;
+  &lt;/label&gt;
+
+  &lt;div class="filter-bar-act"&gt;
+    &lt;button class="btn"&gt;重置&lt;/button&gt;
+    &lt;button class="btn primary"&gt;查询&lt;/button&gt;
+  &lt;/div&gt;
+&lt;/form&gt;
+
+&lt;!-- ⚠ 搜索框必须声明 autocomplete="off"（全站硬规矩，见 AGENTS.md） --&gt;</code></pre>
+  </section>
+
+  {# ---------- 14. 详情列表 ---------- #}
+  <section class="cg-sec">
+    <h2>14. <code>.desc-list</code> 详情列表</h2>
+    <p class="cg-note">
+      标签-值网格（对应 antd <code>Descriptions</code>）。用语义化 <code>dl/dt/dd</code>，不是 table。
+      <code>auto-fit minmax(220px)</code> 自适应列数；长文本加 <code>.is-wide</code> 整行占满；空值加 <code>.is-none</code>。
+    </p>
+    <div class="cg-demo">
+      <dl class="desc-list">
+        <div><dt>工单号</dt><dd>WO-20261019-0012</dd></div>
+        <div><dt>产品</dt><dd>P-LJ-006 / 立体袋</dd></div>
+        <div><dt>计划开工</dt><dd>2026-10-25</dd></div>
+        <div><dt>计划完工</dt><dd class="is-none">—（未排期）</dd></div>
+        <div><dt>当前工序</dt><dd>凹印</dd></div>
+        <div><dt>在制数量</dt><dd>1,240 件</dd></div>
+        <div class="is-wide"><dt>备注</dt><dd>客户要求分批交付，首批 500 件须在 10-30 前完成。</dd></div>
+      </dl>
+    </div>
+    <pre class="cg-code"><code>&lt;dl class="desc-list"&gt;
+  &lt;div&gt;&lt;dt&gt;工单号&lt;/dt&gt;&lt;dd&gt;WO-20261019-0012&lt;/dd&gt;&lt;/div&gt;
+  &lt;div&gt;&lt;dt&gt;计划完工&lt;/dt&gt;&lt;dd class="is-none"&gt;—（未排期）&lt;/dd&gt;&lt;/div&gt;
+  &lt;div class="is-wide"&gt;&lt;dt&gt;备注&lt;/dt&gt;&lt;dd&gt;长文本整行占满&lt;/dd&gt;&lt;/div&gt;
+&lt;/dl&gt;
+
+&lt;!-- 空值统一写「—」+ 原因，用 .is-none 弱化；
+     不要有人写"无"、有人写"-"、有人写"N/A" --&gt;</code></pre>
+  </section>
+
+  {# ---------- 15. 表单布局（已有组件，补齐示例）---------- #}
+  <section class="cg-sec">
+    <h2>15. <code>.form-grid</code> + <code>.field</code> 表单布局</h2>
+    <p class="cg-note">
+      <b>这两个组件早就存在</b>（<code>.field</code> 已用 38 次），之前组件库里漏了示例。
+      <code>.field</code> 自带：标签（12px）→ <code>.inp</code> 控件 → <code>.req</code> 必填星号 → <code>.has-err</code> + <code>.ferr</code> 错误态。
+      <code>.form-grid</code> 是两列栅格，<code>.field.wide</code> / <code>.stretch</code> 可跨列。
+    </p>
+    <div class="cg-demo">
+      <div class="form-grid">
+        <label class="field">
+          <span>工单号<i class="req">*</i></span>
+          <input class="inp" type="text" autocomplete="off" value="WO-20261120-0001">
+        </label>
+        <label class="field has-err">
+          <span>计划数量<i class="req">*</i></span>
+          <input class="inp" type="number" autocomplete="off" value="0">
+          <span class="ferr">必须大于 0</span>
+        </label>
+        <label class="field wide">
+          <span>备注</span>
+          <input class="inp" type="text" autocomplete="off" placeholder="选填">
+        </label>
+      </div>
+    </div>
+    <pre class="cg-code"><code>&lt;div class="form-grid"&gt;
+  &lt;label class="field"&gt;
+    &lt;span&gt;工单号&lt;i class="req"&gt;*&lt;/i&gt;&lt;/span&gt;
+    &lt;input class="inp" type="text" autocomplete="off"&gt;
+  &lt;/label&gt;
+
+  &lt;!-- 报错态：.field 加 .has-err，下面挂 .ferr --&gt;
+  &lt;label class="field has-err"&gt;
+    &lt;span&gt;计划数量&lt;i class="req"&gt;*&lt;/i&gt;&lt;/span&gt;
+    &lt;input class="inp" type="number"&gt;
+    &lt;span class="ferr"&gt;必须大于 0&lt;/span&gt;
+  &lt;/label&gt;
+
+  &lt;!-- 跨两列 --&gt;
+  &lt;label class="field wide"&gt;…&lt;/label&gt;
+&lt;/div&gt;
+
+&lt;!-- ⚠ 所有业务输入框都要声明 autocomplete="off" --&gt;</code></pre>
+  </section>
+
+  {# ---------- 16. 缺失清单 ---------- #}
+  <section class="cg-sec">
+    <h2>16. 还缺什么（下一步要补的）</h2>
+    <p class="cg-note">
+      四个高优先级已补齐（页头 / 筛选栏 / 详情列表 / 表单布局 —— 其中表单布局本来就有，只补了示例）。
+      剩下的是中等优先级，等有页面真的需要时再补，不做提前抽象。
+    </p>
+    <div class="cg-demo">
+      <div class="tbl-wrap" tabindex="0" role="region" aria-label="剩余缺失组件">
+        <table class="tbl">
+          <thead>
+            <tr><th>缺的</th><th>对应 antd pro</th><th>什么时候才需要</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>表格增强（固定列 / 排序 / 全选）</td><td>ProTable</td><td>出现 &gt;10 列、需要横向对比的宽表</td></tr>
+            <tr><td>抽屉表单</td><td>DrawerForm</td><td>行内编辑且不想跳页（.modal.is-drawer 已有，缺表单组合示例）</td></tr>
+            <tr><td>步骤条</td><td>Steps</td><td>多步录入（如报工 + 质检联动）</td></tr>
+            <tr><td>标签页</td><td>Tabs</td><td>一个详情页里多个数据域（基础信息 / 工序 / 报工记录）</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+</div>
+</body>
+</html>

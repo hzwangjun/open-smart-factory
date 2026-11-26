@@ -1,0 +1,250 @@
+/* 角色权限抽屉（2026-11-12）
+ *
+ * 为什么单开一个文件而不是塞进 app.css：
+ * 这一块是**抽屉内部**的排版（菜单/权限两组几百个复选框），与全站布局无关；
+ * 塞进 app.css 会让那个文件再多 60 行"只有角色页会命中"的选择器，
+ * 而 app.css 已经是所有人的热区（并行改动容易撞）。
+ *
+ * 所有颜色/圆角/字号取主题变量，与系统其它面板一致；不新起一套视觉。
+ * 作用域全部限定在 .modal-box.is-drawer 下（类名前缀 rp-），
+ * 避免与既有 .panel / .btn / .inp 的默认表现打架。
+ */
+
+/* ---------- 基本信息 ---------- */
+.modal-box.is-drawer .rp-basic {
+  display: grid; gap: 10px;
+  padding-bottom: 12px; margin-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+}
+.modal-box.is-drawer .rp-basic .inp { width: 100%; }
+.modal-box.is-drawer .rp-meta {
+  margin: 0; font-size: 13px; color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.modal-box.is-drawer .rp-src {
+  margin-left: 6px; padding: 1px 6px; border-radius: var(--ui-radius-sm, 4px);
+  background: var(--panel-2); color: var(--text-3); font-size: 11px;
+}
+
+/* 复选框行：整行可点（label 包住 input），行高 28 是为了手指/鼠标都好点，
+   也让 54 项菜单不至于排成一条 6px 高的密网。 */
+.modal-box.is-drawer .rp-check {
+  display: flex; align-items: center; gap: 6px;
+  min-height: 28px; font-size: 13px; cursor: pointer;
+}
+.modal-box.is-drawer .rp-check input { margin: 0; }
+
+.modal-box.is-drawer .rp-scope {
+  margin: 0; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: var(--ui-radius-card, 8px);
+  background: var(--panel-2);
+}
+.modal-box.is-drawer .rp-scope legend {
+  padding: 0 4px; font-size: 12px; color: var(--text-2);
+}
+.modal-box.is-drawer .rp-picked {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 0 10px; margin-top: 6px; padding-top: 6px;
+  border-top: 1px dashed var(--line);
+}
+.modal-box.is-drawer .rp-picked[hidden] { display: none; }
+
+/* ---------- 两个折叠组 ---------- */
+.modal-box.is-drawer .rp-group {
+  margin-top: 12px; border: 1px solid var(--line);
+  border-radius: var(--ui-radius-card, 8px); background: var(--panel);
+}
+.modal-box.is-drawer .rp-group > summary {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 12px; cursor: pointer; font-size: 13px; font-weight: 600;
+  list-style: none;
+}
+.modal-box.is-drawer .rp-group > summary::-webkit-details-marker { display: none; }
+/* 折叠箭头用 material 图标太吵，用纯 CSS 三角 —— 与左栏 details 的手感一致。 */
+.modal-box.is-drawer .rp-group > summary::before {
+  content: ""; width: 0; height: 0; flex: 0 0 auto;
+  border-left: 5px solid currentColor;
+  border-top: 4px solid transparent; border-bottom: 4px solid transparent;
+}
+/* 三角旋转走 token 且必须在 reduced-motion 之外声明 —— 裸时长/裸曲线会被
+   tools/check.sh 判红（docs/components.md 的三档时长），而写在保护外则是
+   "用户关了动效也照旧动"。 */
+@media (prefers-reduced-motion: no-preference) {
+  .modal-box.is-drawer .rp-group > summary::before {
+    transition: transform var(--ui-dur-fast) var(--ui-ease-out);
+  }
+}
+.modal-box.is-drawer .rp-group[open] > summary::before { transform: rotate(90deg); }
+.modal-box.is-drawer .rp-group > summary .rp-count {
+  margin-left: auto; font-weight: 400; font-size: 12px;
+  color: var(--text-2); font-variant-numeric: tabular-nums;
+}
+.modal-box.is-drawer .rp-hint {
+  margin: 0; padding: 0 12px 8px;
+  font-size: 12px; color: var(--text-3); line-height: 1.5;
+}
+.modal-box.is-drawer .rp-search { padding: 0 12px 8px; }
+.modal-box.is-drawer .rp-search .inp { width: 100%; }
+
+/* 组内小按钮：只在这一层缩小，不改全站 .btn 的默认尺寸。 */
+.modal-box.is-drawer .rp-mini {
+  padding: 1px 8px; font-size: 12px; line-height: 20px;
+  background: transparent; border-color: var(--line);
+  color: var(--text-2);
+}
+.modal-box.is-drawer .rp-mini:hover { color: var(--text); border-color: var(--line-strong); }
+
+/* ---------- 菜单组 / 权限组 ---------- */
+.modal-box.is-drawer .rp-block { padding: 0 12px 10px; }
+.modal-box.is-drawer .rp-block[hidden] { display: none; }
+.modal-box.is-drawer details.rp-block {
+  border-top: 1px dashed var(--line); padding-top: 6px;
+}
+.modal-box.is-drawer details.rp-block[open] { padding-bottom: 10px; }
+.modal-box.is-drawer details.rp-block > summary {
+  display: flex; align-items: center; gap: 8px;
+  padding: 4px 0; cursor: pointer; font-size: 12px; color: var(--text-2);
+  list-style: none;
+}
+.modal-box.is-drawer details.rp-block > summary::-webkit-details-marker { display: none; }
+.modal-box.is-drawer details.rp-block > summary > b { color: var(--text); font-weight: 500; }
+.modal-box.is-drawer details.rp-block > summary .rp-count { margin-left: auto; }
+.modal-box.is-drawer .rp-blockhd {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 0; font-size: 12px;
+}
+.modal-box.is-drawer .rp-blockhd button { margin-left: auto; }
+
+/* 多列流式：菜单名长短不一，grid + auto-fill 比定宽列更省横向空间。
+   minmax(160px) 是"最长的中文菜单名（8 字）不换行"的实测下限。 */
+.modal-box.is-drawer .rp-items {
+  display: grid; gap: 0 12px;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+}
+.modal-box.is-drawer .rp-item {
+  display: flex; align-items: flex-start; gap: 6px;
+  min-height: 26px; font-size: 13px; line-height: 1.4; cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.modal-box.is-drawer .rp-item[hidden] { display: none; }
+.modal-box.is-drawer .rp-item input { margin: 3px 0 0; flex: 0 0 auto; }
+
+/* ---------- 页脚 ---------- */
+.modal-box.is-drawer .rp-error {
+  margin-right: auto; font-size: 12px; color: var(--danger);
+  max-width: 46%; line-height: 1.4;
+}
+
+/* ---------- 菜单 ↔ 权限的关联（2026-11-12） ----------
+   两组勾选是同一个意图的两面，界面要把这个关系**算出来给人看**：
+     ① 顶部一条汇总（缺多少 / 有没有孤儿）
+     ② 每个菜单项右侧一枚徽标（需 N 项 / 缺 N 项 / 权限就绪）
+   颜色用 --ok / --warn / --danger 的浅底版本，和 .badge.ok/.badge.warn 同一套语义，
+   不新造色。 */
+
+.modal-box.is-drawer .rp-link {
+  margin: 10px 0 2px; padding: 8px 12px;
+  border: 1px solid var(--line); border-radius: var(--ui-radius-card, 8px);
+  background: var(--panel-2);
+  font-size: 12px; color: var(--text-2); line-height: 1.5;
+}
+.modal-box.is-drawer .rp-link b { color: var(--text); font-weight: 600; }
+.modal-box.is-drawer .rp-link > span { margin-left: 6px; }
+.modal-box.is-drawer .rp-link.is-ok {
+  border-left: 3px solid var(--ok, #0f6b3a);
+  background: var(--ok-bg, #e8f6ee);
+}
+.modal-box.is-drawer .rp-link.is-warn {
+  border-left: 3px solid var(--warn, #8a4a08);
+  background: var(--warn-bg, #fdf2e2);
+}
+.modal-box.is-drawer .rp-link.is-bad {
+  border-left: 3px solid var(--danger, #dc2626);
+  background: var(--danger-bg, #fdecec);
+}
+.modal-box.is-drawer .rp-link-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+}
+.modal-box.is-drawer .rp-link-row + .rp-link-row { margin-top: 6px; }
+.modal-box.is-drawer .rp-link-row > span { flex: 1 1 auto; min-width: 200px; }
+.modal-box.is-drawer .rp-link-row.is-miss b { color: var(--danger, #dc2626); }
+.modal-box.is-drawer .rp-link-row.is-warn b { color: var(--warn, #8a4a08); }
+
+/* 徽标：与菜单名同一行右对齐。做成"低对比度的小字"而不是实心药丸 ——
+   54 个菜单各挂一个实心块会把勾选列表变成一片噪音，而它只是辅助信息。 */
+.modal-box.is-drawer .rp-item { position: relative; }
+.modal-box.is-drawer .rp-item-t { flex: 1 1 auto; }
+.modal-box.is-drawer .rp-need {
+  flex: 0 0 auto; align-self: center;
+  padding: 0 5px; border-radius: var(--ui-radius-sm, 4px);
+  font-size: 11px; line-height: 16px; white-space: nowrap;
+  color: var(--text-3); background: var(--panel-2);
+  border: 1px solid var(--line);
+}
+.modal-box.is-drawer .rp-need.is-ok {
+  color: var(--ok, #0f6b3a); border-color: transparent;
+  background: var(--ok-bg, #e8f6ee);
+}
+.modal-box.is-drawer .rp-need.is-miss {
+  color: var(--danger, #dc2626); border-color: transparent;
+  background: var(--danger-bg, #fdecec); font-weight: 600;
+}
+.modal-box.is-drawer .rp-need.is-na { color: var(--text-3); font-style: italic; }
+
+/* 自动补齐的一句回执：位置固定在两组之间，2.6 秒后淡出。
+   不用 toast —— toast 在页面右下角，而用户的视线在抽屉中间。 */
+.modal-box.is-drawer .rp-flash {
+  margin: 0 0 2px; padding: 0 12px;
+  font-size: 12px; color: var(--ok, #0f6b3a);
+  max-height: 0; overflow: hidden;
+}
+.modal-box.is-drawer .rp-flash.is-on { max-height: 40px; padding: 2px 12px 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .modal-box.is-drawer .rp-flash {
+    transition: max-height var(--ui-dur-fast) var(--ui-ease-out);
+  }
+}
+
+/* ---------- 两级树（2026-11-12 v2） ----------
+   一级菜单 → 二级模型 → 三级查改删。
+   为什么不做成"全部展开"：54 个菜单 × 平均 2 个模型 × 4 项 = 400+ 行，
+   滚到底要十几屏。只有**已勾选的**菜单默认展开（JS 里按 state.menus 决定），
+   未勾的收起 —— 既看得见全貌，又不用滚。 */
+
+.modal-box.is-drawer .rp-node { border-top: 1px dashed var(--line); }
+.modal-box.is-drawer .rp-node:first-of-type { border-top: 0; }
+.modal-box.is-drawer .rp-nodehd { display: flex; align-items: center; gap: 4px; }
+.modal-box.is-drawer .rp-node[hidden] { display: none; }
+
+/* 三角用纯 CSS，不用 material 图标：这一行里已经有个复选框，
+   再放一个 20px 图标会把菜单名挤掉。展开态旋转 90°。 */
+.modal-box.is-drawer .rp-tri {
+  flex: 0 0 auto; width: 18px; height: 18px; padding: 0;
+  border: 0; background: transparent; cursor: pointer; position: relative;
+}
+.modal-box.is-drawer .rp-tri::before {
+  content: ""; position: absolute; left: 5px; top: 6px;
+  border-left: 5px solid var(--text-3);
+  border-top: 4px solid transparent; border-bottom: 4px solid transparent;
+}
+.modal-box.is-drawer .rp-tri[aria-expanded="true"]::before { transform: rotate(90deg); }
+.modal-box.is-drawer .rp-tri:hover::before { border-left-color: var(--text); }
+
+/* 二级：模型名作为这一小段的小标题（弱化），下面一行排它的查/改/删。 */
+.modal-box.is-drawer .rp-nodebd { padding: 0 0 6px 22px; }
+.modal-box.is-drawer .rp-nodebd[hidden] { display: none; }
+.modal-box.is-drawer .rp-mod { margin-top: 4px; }
+.modal-box.is-drawer .rp-modhd {
+  font-size: 12px; color: var(--text-3);
+  padding: 2px 0 0; letter-spacing: .02em;
+}
+.modal-box.is-drawer .rp-perms {
+  display: flex; flex-wrap: wrap; gap: 0 14px;
+}
+.modal-box.is-drawer .rp-perms .rp-item { min-width: 92px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .modal-box.is-drawer .rp-tri::before {
+    transition: transform var(--ui-dur-fast) var(--ui-ease-out);
+  }
+}

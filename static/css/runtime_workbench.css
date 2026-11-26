@@ -1,0 +1,480 @@
+/* Shared system tokens; scoped to the embedded manager. */
+.runtime-workbench .three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.device-connection-dialog{width:min(900px,94vw);max-height:88vh;overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text)}
+.device-connection-dialog::backdrop{background:rgba(0,0,0,.4)}
+.runtime-workbench #iotSourcesPanel [hidden]{display:none!important}
+.runtime-workbench .batch-binding{margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:6px;background:var(--panel-2)}
+.runtime-workbench .batch-components{max-height:240px;overflow:auto;margin:8px 0;border:1px solid var(--line);border-radius:6px}
+.runtime-workbench .batch-components label{display:flex;gap:8px;padding:8px;border-bottom:1px solid var(--line);margin:0}
+.runtime-workbench .batch-components input[type=checkbox],.runtime-workbench .batch-check input[type=checkbox]{width:16px;height:16px;flex:none;margin:2px 0}
+.runtime-workbench .batch-components small{display:block;color:var(--text-3);font-size:11px;overflow-wrap:anywhere}
+.runtime-workbench .batch-result{max-height:240px;overflow:auto}
+.runtime-workbench .batch-result-row{display:grid;gap:4px;padding:8px;border-bottom:1px solid var(--line);font-size:12px;overflow-wrap:anywhere}
+.runtime-workbench #businessFields[hidden],.runtime-workbench #batchMatchFields[hidden]{display:none!important}
+.runtime-workbench{padding:16px;color:var(--text);font:inherit;min-width:0}
+#openAiPage .runtime-workbench.panel,#openPage .runtime-workbench.panel{background:var(--panel);color:var(--text);border:1px solid var(--line)}
+#openAiPage .runtime-workbench .panel-hd,#openPage .runtime-workbench .panel-hd{background:var(--panel);color:var(--text)}
+#openAiPage .runtime-workbench h3,#openPage .runtime-workbench h3{color:var(--text)}
+.runtime-workbench>summary{display:flex;cursor:pointer;margin-bottom:12px}
+.runtime-workbench *{box-sizing:border-box}
+.runtime-workbench .grid{display:grid;grid-template-columns:310px minmax(0,1fr);gap:16px}
+.runtime-workbench .grid>aside,.runtime-workbench .grid>article{min-width:0}
+#twinAssetManager>.twin-section-heading,.twin-asset-list>.twin-section-heading{background:var(--panel-2);border-left:3px solid var(--accent);padding-left:13px}
+.twin-section-icon{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:6px;background:var(--accent-glow);color:var(--accent);font-size:19px;flex:none}
+.runtime-workbench .asset-summary{margin:6px 0 0;overflow-wrap:anywhere;line-height:1.5;color:var(--text-3);font-size:12px}
+.runtime-workbench .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius-default,6px);padding:16px;margin-bottom:16px;box-shadow:var(--shadow)}
+.runtime-workbench h2{font-size:14px;font-weight:600;margin:0 0 12px;color:var(--text)}
+.runtime-workbench label{display:block;color:var(--text-2);font-size:12px;margin:9px 0 4px}
+.runtime-workbench input,.runtime-workbench select,.runtime-workbench textarea{width:100%;font:inherit;font-size:13px;border:1px solid var(--line-strong);border-radius:var(--radius-default,6px);padding:7px 10px;background:var(--panel);color:var(--text);min-height:34px}
+.runtime-workbench input:focus,.runtime-workbench select:focus,.runtime-workbench textarea:focus{outline:2px solid var(--accent-glow);border-color:var(--accent)}
+.runtime-workbench select{appearance:auto;-webkit-appearance:menulist;background-image:none;background-color:var(--panel);height:36px;line-height:20px;padding:6px 28px 6px 10px;min-width:0;max-width:100%;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.runtime-workbench select option{background:var(--panel);color:var(--text)}
+.runtime-workbench textarea{font-family:Consolas,'Microsoft YaHei',monospace;resize:vertical}
+.runtime-workbench input[type=file]{font-size:12px;padding:6px}
+.runtime-workbench button{cursor:pointer;font:inherit;font-size:12px;font-weight:500;background:var(--panel);border:1px solid var(--line-strong);border-radius:var(--radius-default,6px);padding:6px 10px;color:var(--text);margin:7px 5px 0 0;min-height:32px}
+.runtime-workbench button:hover{background:var(--panel-hover);border-color:var(--accent)}
+.runtime-workbench button:disabled{opacity:.45;cursor:wait}
+.runtime-workbench button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.runtime-workbench .muted{color:var(--text-3);font-size:12px;line-height:1.7}
+.runtime-workbench a{color:var(--accent);text-decoration:none}.runtime-workbench a:hover{text-decoration:underline}
+#twinAssetManager{scroll-margin-top:72px}
+.runtime-workbench .notice{padding:10px 12px;border:1px solid var(--line);border-left:3px solid var(--accent);background:var(--panel-2);border-radius:var(--radius-default,6px);margin-bottom:16px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.runtime-workbench .error{border-left-color:var(--danger);color:var(--danger)}
+.runtime-workbench .row{display:flex;gap:10px;align-items:center}.runtime-workbench .row>*{flex:1;min-width:0}
+.runtime-workbench .viewer{position:relative;height:360px;overflow:hidden;background:var(--panel-2);border:1px solid var(--line);border-radius:var(--radius-default,6px)}
+.runtime-workbench .viewer canvas{display:block;width:100%;height:100%;touch-action:none}
+.runtime-workbench .viewer-note{position:absolute;bottom:9px;left:12px;color:var(--text-3);font-size:12px;pointer-events:none}
+.runtime-workbench .table-wrap{overflow:auto}.runtime-workbench table{border-collapse:collapse;width:100%;text-align:left;font-size:12px}
+.runtime-workbench th,.runtime-workbench td{padding:9px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.runtime-workbench th{color:var(--text-3);font-weight:500;background:var(--panel-2)}
+.runtime-workbench .tag{padding:2px 7px;border-radius:4px;background:var(--accent-glow);color:var(--accent)}
+.runtime-workbench pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:280px;overflow:auto;font-size:12px;line-height:1.6}
+.runtime-workbench .two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.runtime-workbench .check{display:flex;align-items:center;gap:8px}.runtime-workbench .check input{width:auto;min-height:0}
+.runtime-workbench details summary{cursor:pointer;color:var(--accent);font-size:12px;padding:5px 0}
+.runtime-workbench details{margin-top:8px}
+.runtime-workbench .import-primary{background:var(--accent-glow);border:1px solid var(--line-strong);border-left:3px solid var(--accent);border-radius:var(--radius-default,6px);padding:14px}
+.runtime-workbench .import-primary .import-core-label{font-size:14px;font-weight:600;color:var(--text);margin:0 0 8px}.runtime-workbench .import-primary .import-file-label{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:18px}
+.runtime-workbench .import-limit{font-size:11px;font-weight:500;color:var(--accent);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:2px 6px}
+.runtime-workbench .import-primary #modelScope{height:42px;font-weight:500}.runtime-workbench .import-primary #modelFile{min-height:66px;padding:14px 10px;background:var(--panel);border-style:dashed;border-color:var(--accent);cursor:pointer}
+.runtime-workbench .import-primary #modelFile::file-selector-button{border:1px solid var(--line-strong);border-radius:var(--radius-default,6px);padding:7px 10px;margin-right:10px;background:var(--accent-glow);color:var(--accent);font:inherit;font-weight:600;cursor:pointer}
+.runtime-workbench .import-primary p{margin:8px 0 0;line-height:1.5}.runtime-workbench .import-submit{width:100%;min-height:40px;margin:12px 0 0;font-size:13px;font-weight:600}.runtime-workbench .import-next{margin:8px 0 16px}
+.runtime-workbench .import-source-switch{display:flex;gap:4px;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius-default,6px);padding:3px;margin-bottom:16px}.runtime-workbench .import-source-switch button{flex:1;margin:0;border-color:transparent}.runtime-workbench .import-source-switch button[aria-pressed=true]{background:var(--accent-glow);color:var(--accent);font-weight:600}
+.runtime-workbench .generation-jobs{margin-top:12px;font-size:12px}.runtime-workbench .generation-job{border:1px solid var(--line);border-radius:6px;padding:10px;margin-top:6px;overflow-wrap:anywhere}.runtime-workbench .generation-job p{margin:5px 0;color:var(--text-3);line-height:1.5}.runtime-workbench .generation-job button{margin-top:4px}
+.runtime-workbench .import-guide{background:var(--panel-2);border:1px solid var(--line);border-radius:var(--radius-default,6px);padding:10px 12px;margin-bottom:0}
+.runtime-workbench .import-guide p{margin:0 0 7px;line-height:1.6}.runtime-workbench .import-guide details{margin-top:0}.runtime-workbench .import-guide summary{padding:2px 0}
+.runtime-workbench .conversion-guide{font-size:12px;line-height:1.65;margin:8px 0 12px;color:var(--text-2);overflow-wrap:anywhere}.runtime-workbench .import-budget{padding-top:10px;border-top:1px solid var(--line)}.runtime-workbench #fileHelp:empty{display:none}.runtime-workbench #fileHelp.error{color:var(--danger,#dc2626)}
+@media(max-width:1100px){.runtime-workbench .grid{grid-template-columns:1fr}.runtime-workbench .two{grid-template-columns:1fr}.runtime-workbench .viewer{height:300px}}
+/* Twin workflow workspace inherits Unfold/system surface and primary tokens. */
+#twinAssetManager .runtime-workbench [hidden]{display:none!important}
+.asset-context{display:flex;align-items:flex-start;gap:16px;flex-wrap:wrap;padding:0 0 16px;border-bottom:1px solid var(--line)}
+.asset-context .asset-picker{flex:1;min-width:240px;max-width:560px}.asset-context .asset-search{flex:1;min-width:200px;display:grid;grid-template-columns:1fr auto;gap:0 8px}.asset-search label{grid-column:1/-1}.asset-search button{margin-top:0}.asset-context>details{flex:1;min-width:210px;margin:25px 0 0}
+.asset-context>#startImport{flex:none;margin-top:25px}.runtime-workbench .import-confirmation{background:var(--accent-glow);border:1px solid var(--line-strong);border-left:3px solid var(--accent);border-radius:6px;padding:12px;margin:12px 0}.runtime-workbench .import-confirmation label{margin-top:0}.runtime-workbench #confirmImport{flex:0 0 auto;margin:0;min-width:110px;min-height:36px}.runtime-workbench .import-confirmation p{margin:7px 0 0}
+/* 「生成结果 · 预览确认」阶段的结果摘要（2026-10-28 新增）
+   只显示后端真给了的字段（版本号 / 三角形数 / 状态；当前 version_row 没有文件大小，
+   缺的那行就不出现）。所以用 dt/dd 网格而不是固定行数的表格 —— 少一项也不会留空洞。
+   数字用 tabular-nums：版本号、面数左对齐时宽度不跳，扫一眼就能比大小。 */
+.runtime-workbench .result-summary{display:grid;grid-template-columns:auto minmax(0,1fr);gap:7px 14px;margin:10px 0 14px;font-size:13px;line-height:1.5}
+.runtime-workbench .result-summary dt{color:var(--text-3);font-size:12px;margin:0;white-space:nowrap}
+.runtime-workbench .result-summary dd{margin:0;color:var(--text);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.workflow-tabs{display:flex;gap:8px;padding:14px 0;flex-wrap:wrap}.runtime-workbench .workflow-tabs button{margin:0;padding:9px 16px}.runtime-workbench .workflow-tabs [aria-selected=true]{background:var(--accent-glow);color:var(--accent);border-color:var(--accent);font-weight:600}
+.twin-workspace{display:grid;grid-template-columns:minmax(340px,400px) minmax(0,1fr);gap:16px;align-items:start}.workflow-config,.workspace-preview{min-width:0}.workflow-config .card{margin-bottom:0}.runtime-workbench .workspace-preview .viewer{height:400px}
+.runtime-workbench .preview-empty{position:absolute;inset:0;display:grid;place-items:center;color:var(--text-3);font-size:13px;pointer-events:none;padding:30px;text-align:center}.runtime-workbench .preview-footer,.runtime-workbench .profile-footer{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.runtime-workbench .profile-item{padding:10px;border:1px solid var(--line);border-radius:6px;margin:10px 0;background:var(--panel-2);display:grid;grid-template-columns:1fr 100px;gap:4px 10px}.runtime-workbench .profile-item label{margin-top:0;min-width:0}.runtime-workbench .property-value{grid-column:1/-1}.runtime-workbench .profile-item button{justify-self:end;grid-column:1/-1}.runtime-workbench .profile-item input[type=color]{padding:3px;height:36px}.runtime-workbench hr{border:0;border-top:1px solid var(--line);margin:18px 0}
+@media(max-width:1100px){.twin-workspace{grid-template-columns:minmax(280px,340px) minmax(0,1fr)}}
+@media(max-width:800px){.twin-workspace{grid-template-columns:1fr}.workspace-preview{order:-1}.runtime-workbench .workspace-preview .viewer{height:280px}.asset-context .asset-picker{max-width:none}.asset-context>details{margin-top:0}}
+@media(min-width:801px){.workspace-preview{position:sticky;top:80px}}
+.runtime-workbench .behavior-item [hidden]{display:none!important}
+.runtime-workbench .hierarchy-tree{max-height:280px;overflow:auto;font-size:12px}.runtime-workbench .hierarchy-tools{display:flex;gap:6px;flex-wrap:wrap}.runtime-workbench .hierarchy-tools input{flex:1;min-width:160px}.runtime-workbench .hierarchy-node{margin:0 0 0 12px}.runtime-workbench .hierarchy-node summary{color:var(--text-2);white-space:nowrap;padding:0}.runtime-workbench .hierarchy-node input{display:inline-block;width:auto;min-height:0;margin:0 6px;vertical-align:middle}.runtime-workbench .hierarchy-node button{border:none;margin:0;padding:5px 2px;max-width:80%;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;text-align:left;background:transparent}.runtime-workbench .hierarchy-node .is-selected{background:var(--accent-glow)}
+#twinAssetManager #previewPanel:fullscreen,#previewPanel.preview-expanded{background:var(--panel);color:var(--text);display:flex;flex-direction:column;width:100vw;height:100vh;margin:0;padding:18px;border-radius:0;overflow:auto}
+#previewPanel.preview-expanded{position:fixed;inset:0;z-index:10000}
+#twinAssetManager #previewPanel:fullscreen .viewer,#previewPanel.preview-expanded .viewer{flex:1;min-height:260px;height:auto}
+#twinAssetManager #previewPanel:fullscreen .hierarchy-tree,#previewPanel.preview-expanded .hierarchy-tree{max-height:20vh}
+
+body.twin-preview-fullscreen{overflow:hidden}#previewPanel.preview-expanded{z-index:2147483647}
+#previewPanel>.row h2{flex:0 0 auto}.runtime-workbench #previewTitle{flex:1;text-align:right}.runtime-workbench #previewFullscreen{flex:none;margin:0;min-width:88px}.runtime-workbench .profile-context{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-bottom:10px;border-bottom:1px solid var(--line);font-size:13px}.runtime-workbench .mapping-item{grid-template-columns:1fr 1fr}
+
+/* Scene editor: isolated selectors, shared theme tokens. */
+.scene-editor{width:96vw;max-width:none;height:94vh;max-height:94vh;margin:3vh auto;padding:0;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text)}
+/* 必须显式写 [hidden] 规则（2026-11-12）：
+   ① 这个 section 在模板里初始就是 hidden 的，靠 JS 的 open() 才显示；
+   ② 项目里踩过同款坑 —— 只要某天有人给 .scene-editor 加一条 display:flex/grid，
+      浏览器给 [hidden] 的 display:none 就会被盖掉，元素"关不掉"且不报错。
+      显式写在这条，是让下一个人改 display 时立刻看见这条约定。 */
+.scene-editor[hidden]{display:none!important}
+.scene-editor::backdrop{background:rgba(0,0,0,.45)}
+/* 工具栏：**单行 · 可横向滚动 · 右侧动作组钉住**（2026-10-28 修用户报的"缩放后菜单消失"）
+   实测两个原因叠在一起，只修一个都不够：
+   ① `flex-wrap:wrap` —— 有效宽度一缩（浏览器缩放 125%、车间 1366 屏）工具栏就变两行，
+      高度 46 → 83px，动作组（组件配置…生成并预览）被挤到第二行 x≈259，看着就是"从右上角没了"；
+   ② 更隐蔽：`.scene-editor[open]` 是 **flex 列**容器，而 `.se-toolbar` 没写 flex，
+      默认 `flex:0 1 auto` 会被压缩 —— 两行内容硬塞进一行的槽里，多出来的部分直接被裁。
+      性质同已记录的 `.topbar` 52→33px 事故：外壳固定条必须 `flex:0 0 auto`。
+   所以这里三件事一起做：不换行 + 不许被压 + 动作组 sticky 钉右，任何宽度都点得到主操作。 */
+.scene-editor .se-toolbar{display:flex;gap:4px;align-items:center;flex:0 0 auto;flex-wrap:nowrap;
+  min-height:46px;padding:6px 10px;border-bottom:1px solid var(--line);background:var(--panel-2);
+  overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
+/* 除"弹性占位"外一律不许被压扁：按钮压到 30px 以下点不准，下拉/输入压扁了看不见内容 */
+.scene-editor .se-toolbar>*:not(.se-tspacer){flex:0 0 auto}
+.scene-editor .se-tgroup{display:flex;align-items:center;gap:4px}
+.scene-editor .se-tbrand{gap:6px;padding-right:2px}
+.scene-editor .se-tbrand .material-symbols-outlined{font-size:20px;color:var(--accent)}
+.scene-editor .se-tbrand strong{font-size:13px;color:var(--text);white-space:nowrap}
+.scene-editor .se-tsep{flex:none;width:1px;height:22px;margin:0 4px;background:var(--line)}
+.scene-editor .se-tspacer{flex:1 1 auto;min-width:8px}
+/* 动作组钉在右边缘：即使工具栏被迫横向滚动，这四个动作也不会滚出视野。
+   底色取 --panel-2（与工具栏同色），滚动的内容从底下穿过时不透字。 */
+.scene-editor .se-toolbar .se-tactions{position:sticky;right:0;padding-left:4px;background:var(--panel-2)}
+.scene-editor .se-tbtn{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:30px;min-width:30px;padding:0 7px;margin:0;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--text-2);font-size:12px;white-space:nowrap;cursor:pointer}
+.scene-editor .se-tbtn .material-symbols-outlined{font-size:18px}
+.scene-editor .se-tbtn:hover:not(:disabled){background:var(--panel-hover);color:var(--text)}
+.scene-editor .se-tbtn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.scene-editor .se-tbtn:disabled{opacity:.45;cursor:not-allowed}
+.scene-editor .se-tbtn-text{padding:0 10px}
+.scene-editor .se-tprimary,.scene-editor .se-tprimary:hover:not(:disabled){background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.scene-editor .se-tprimary{font-weight:600}
+.scene-editor .se-seg{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--panel)}
+.scene-editor .se-seg button{height:28px;min-width:40px;padding:0 8px;margin:0;border:0;border-radius:0;background:transparent;color:var(--text-2);font-size:12px;cursor:pointer}
+.scene-editor .se-seg button+button{border-left:1px solid var(--line)}
+.scene-editor .se-seg button:hover{background:var(--panel-hover);color:var(--text)}
+.scene-editor .se-seg button[aria-pressed=true]{background:var(--accent-glow);color:var(--accent);font-weight:600}
+.scene-editor .se-library{display:flex;flex-direction:column;gap:0;padding:0;overflow:hidden}
+.scene-editor .se-lib-scroll{flex:1 1 auto;min-height:0;overflow:auto;padding:12px 12px 4px}
+.scene-editor .se-lib-tree{flex:0 0 auto;max-height:36%;display:flex;flex-direction:column;gap:6px;padding:8px 12px 12px;border-top:1px solid var(--line);background:var(--panel-2)}
+.scene-editor .se-lib-tree h3{margin:0;font-size:12px;color:var(--text-2)}
+.scene-editor .se-lib-tree #seTree{flex:1 1 auto;min-height:110px;width:100%;margin:0}
+.scene-editor #sePalette button{min-height:54px;align-items:center;gap:6px}
+.scene-editor #sePalette button span:last-child{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+  overflow:hidden;word-break:break-all;line-height:1.25}
+.scene-editor #sePalette .material-symbols-outlined{font-size:20px}
+/* ============ 左栏按 draw.io 图形面板重排（2026-10-28）============
+   参考 draw.io 左栏的三件事：① 顶部一个搜索框；② 折叠分组 + 组内数量；
+   ③ 形状用**纯图标密排**（一屏看全），不是"图标+两行文字"的大磁贴。
+   我们的工业模型有 49 个且没有缩略图，纯图标认不出是哪个厂房，
+   所以那一组用"紧凑卡片"（小图标 + 单行名称），在密度与可辨识之间取平衡。 */
+.scene-editor .se-lib-search{display:flex;align-items:center;gap:6px;height:30px;
+  padding:0 8px;margin:0 0 6px;border:1px solid var(--line);border-radius:6px;
+  background:var(--panel-2)}
+.scene-editor .se-lib-search .material-symbols-outlined{font-size:16px;color:var(--text-3);flex:none}
+.scene-editor .se-lib-search input{flex:1;min-width:0;height:26px;margin:0;padding:0;
+  border:0;background:transparent;color:var(--text);font-size:12px;outline:none}
+.scene-editor .se-lib-search input::-webkit-search-cancel-button{filter:grayscale(1);opacity:.6}
+
+.scene-editor .se-group{border-bottom:1px solid var(--line);padding:0}
+.scene-editor .se-group:last-of-type{border-bottom:0}
+.scene-editor .se-group>summary{display:flex;align-items:center;gap:6px;padding:7px 4px;
+  font-size:12px;color:var(--text-2);cursor:pointer;list-style:none;user-select:none}
+.scene-editor .se-group>summary::-webkit-details-marker{display:none}
+/* 折叠指示用自绘三角：原生 marker 在各浏览器位置/大小不一致，draw.io 也是自绘 */
+.scene-editor .se-group>summary::before{content:"▸";flex:none;width:10px;font-size:10px;
+  color:var(--text-3);transition:transform var(--ui-dur-fast) var(--ui-ease-out)}
+.scene-editor .se-group[open]>summary::before{transform:rotate(90deg)}
+.scene-editor .se-group>summary:hover{color:var(--text)}
+.scene-editor .se-group-name{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 数量徽标不许被组名挤掉，也不许自己换行（"49"竖排成两行比没有更难读） */
+.scene-editor .se-group-count{flex:none;margin-left:auto;font-size:11px;color:var(--text-3);
+  font-variant-numeric:tabular-nums;white-space:nowrap}
+.scene-editor .se-group>*:not(summary){margin:0 4px}
+.scene-editor .se-group-tools{margin:0 4px 6px}
+.scene-editor .se-group-tools select{width:100%;height:26px;margin:0;font-size:12px}
+/* 两个按钮（插入模型 / 插入立库示例）在窄栏里**自动换行成两行**，而不是各挤成 50px
+   把字折成竖排（2026-10-28 实测：150px 栏宽下"插入立库示例"六个字被拆成六行）。
+   不用容器查询 —— 车间工控机的 Chrome 版本不一定支持；`flex-wrap + flex-basis` 同样有效：
+   每个按钮最低要 64px，一行放不下第二个，第二个就自己掉到下一行。 */
+.scene-editor .se-group-actions{display:flex;flex-wrap:wrap;gap:4px;margin:6px 4px}
+.scene-editor .se-group-actions button{flex:1 1 64px;min-width:0;margin:0;padding:5px 6px;font-size:12px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.scene-editor .se-field{display:block;margin:0 4px 6px;font-size:11px;color:var(--text-3)}
+.scene-editor .se-field select{width:100%;height:26px;margin:2px 0 0;font-size:12px}
+.scene-editor .se-lib-empty{margin:4px;font-size:11px;color:var(--text-3)}
+.scene-editor .se-lib-source{margin:4px;font-size:11px;color:var(--text-3)}
+
+/* 纯图标密排（基础组件）：**格子尺寸固定，列数随栏宽变** —— 这是 draw.io 图形面板的做法。
+   原来写死 `repeat(4,1fr)`（固定 4 列、格子等分），左栏从 210 拖到 150 时
+   每格被压成 ~26px，图标压边框、两个图标几乎贴在一起（2026-10-28 用户报
+   "左侧边栏移动后只是进行了缩放，图标布局没有跟着移动"）。
+   `auto-fill + minmax(34px,1fr)` 的含义：**每格最低 34px（图标 20px 的舒适下限），
+   一行能塞几格就塞几格** —— 210px 时 5 列、150px 时 3 列，格子本身不变形。
+   为什么用 minmax 而不是固定 34px：最后一格拉伸填满，右边缘才齐（draw.io 也是这样收边）。 */
+.scene-editor #sePalette.se-grid-icon{display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(34px,1fr));gap:4px;margin:0 4px 8px}
+.scene-editor #sePalette.se-grid-icon button{display:flex;align-items:center;justify-content:center;
+  height:38px;margin:0;padding:0;border:1px solid var(--line);border-radius:6px;
+  background:var(--panel);cursor:grab}
+.scene-editor #sePalette.se-grid-icon button:hover{border-color:var(--accent);background:var(--accent-glow)}
+.scene-editor #sePalette.se-grid-icon .material-symbols-outlined{font-size:20px;color:var(--accent)}
+
+/* 工业模型（49 个）：**单列紧凑行**，不是 2 列卡片。
+   实测 2 列时每格只有 ~90px，名称全被截成「工业…」——这一组没有缩略图，
+   图标又只有三种（厂房/仓储/设备），名字一旦看不见就完全认不出是哪个。
+   密度让位于可辨识：26px 一行，一屏约 11 行，其余滚动。 */
+.scene-editor #seIndustrialLibrary.se-grid-card{display:grid;grid-template-columns:1fr;
+  gap:2px;margin:0 4px;max-height:280px;overflow:auto}
+.scene-editor #seIndustrialLibrary.se-grid-card button{display:flex;align-items:center;gap:6px;
+  margin:0;padding:4px 6px;border:1px solid transparent;border-radius:5px;
+  background:transparent;cursor:grab;text-align:left;min-width:0;height:26px}
+.scene-editor #seIndustrialLibrary.se-grid-card button:hover{border-color:var(--accent);background:var(--accent-glow)}
+.scene-editor #seIndustrialLibrary.se-grid-card .material-symbols-outlined{font-size:15px;color:var(--accent);flex:none}
+.scene-editor #seIndustrialLibrary.se-grid-card button span:last-child{font-size:11px;
+  color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 输入框/下拉不许被 flex 压扁（实测：名称框被压到 ~70px，内容看不见）*/
+.scene-editor .se-toolbar .se-tselect{flex:0 0 auto;width:150px;height:30px;margin:0}
+.scene-editor .se-toolbar .se-tname{flex:0 1 auto;width:170px;min-width:120px;height:30px;margin:0}
+/* 窄屏（车间工控机 1366）：动作组只留图标，靠 title 提示 —— 保住单行不换行 */
+/* 主操作「生成并预览」的文字**任何时候都不隐藏** —— 它是这页的 CTA，
+   只剩一个图标会让人找不到入口；次要动作在窄屏才退成图标。 */
+@media(max-width:1400px){.scene-editor .se-tbtn-text:not(.se-tprimary) .se-tlabel{display:none}
+  .scene-editor .se-toolbar .se-tselect{width:130px}.scene-editor .se-toolbar .se-tname{width:140px}}
+@media(max-width:1100px){.scene-editor .se-tbrand strong{display:none}}
+.scene-editor .se-toolbar input{width:180px;margin:0}.scene-editor .se-toolbar button{margin:0}.scene-editor [aria-pressed=true]{background:var(--accent-glow);color:var(--accent);border-color:var(--accent)}
+@media (prefers-reduced-motion: no-preference){.scene-editor .se-tbtn,.scene-editor .se-seg button{transition:background-color var(--ui-dur-fast) var(--ui-ease-out),color var(--ui-dur-fast) var(--ui-ease-out)}}
+/* 三栏 + 两条 6px 分割条（2026-10-28 用户要求：左栏可拖动改宽，同 draw.io）。
+   宽度走 CSS 变量：默认值在这里，用户拖过的值由 JS 内联覆盖（内联优先级更高），
+   窄屏媒体查询改的是变量 —— 这样"拖过"和"屏幕变窄"不会互相打架。 */
+.scene-editor .se-body{display:grid;
+  grid-template-columns:var(--se-left,210px) var(--se-gap,6px) minmax(200px,1fr) var(--se-gap,6px) var(--se-right,280px);
+  height:calc(100% - 105px);min-height:350px}
+/* 分割条：平时是一条 1px 的 --line，hover/聚焦时变 accent ——
+   不给整条 6px 都上色，否则看起来像一堵墙，而不是"可以拖的缝"。 */
+.scene-editor .se-resizer{position:relative;cursor:col-resize;touch-action:none;
+  background:transparent;-webkit-user-select:none;user-select:none}
+.scene-editor .se-resizer::after{content:"";position:absolute;top:0;bottom:0;left:2px;width:1px;
+  background:var(--line)}
+.scene-editor .se-resizer:hover::after,
+.scene-editor .se-resizer:focus-visible::after{left:1px;width:3px;background:var(--accent)}
+.scene-editor .se-resizer:focus-visible{outline:none}
+/* 拖动中：整块编辑器换成拖拽光标并禁止选中文本（否则会选出一片蓝底） */
+.scene-editor.is-resizing{cursor:col-resize}
+.scene-editor.is-resizing *{-webkit-user-select:none;user-select:none}
+.scene-editor .se-library,.scene-editor .se-inspector{padding:12px;overflow:auto;background:var(--panel)}
+/* 面板自带的左右 border 已移除（2026-10-28）：分隔线现在由 `.se-resizer::after` 画。
+   两处都画会出现"双线"（实测截图：左栏右边一条粗边，看着像错位）。 */
+.scene-editor .se-library,.scene-editor .se-inspector{border:0}
+.scene-editor #sePalette{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:12px 0}.scene-editor #sePalette button{margin:0;cursor:grab}
+.scene-editor #seTree{width:100%;min-height:180px}.scene-editor .se-center{min-width:0;display:flex;flex-direction:column}.scene-editor .se-canvas{flex:1;min-height:300px;overflow:hidden;touch-action:none}.scene-editor .se-canvas canvas{display:block}.scene-editor .se-hint{padding:8px;font-size:12px;color:var(--text-3);border-top:1px solid var(--line)}
+.scene-editor input,.scene-editor select{min-width:0}.scene-editor .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+@media(max-width:1050px){.scene-editor .se-body{--se-left:165px;--se-right:235px}.scene-editor .se-toolbar{font-size:12px}}
+
+.scene-editor[open]{display:flex;flex-direction:column}.scene-editor .se-body{flex:1;min-height:0;height:auto}.asset-context>#openSceneEditor{flex:none;margin-top:25px}
+
+/* Canvas is the primary workspace; import and publication are secondary tools. */
+#twinAssetManager>.runtime-workbench{padding:0}
+#twinAssetManager .scene-editor{display:flex;flex-direction:column;position:relative;width:100%;height:calc(100vh - 126px);min-height:560px;max-height:none;margin:0;border:0;border-radius:8px;padding:0}
+.scene-editor .se-level-bar{display:flex;gap:6px;align-items:center;padding:5px 10px;border-top:1px solid var(--line);flex:0 0 auto;min-width:0}
+.scene-editor .se-level-bar nav{display:flex;align-items:center;gap:5px;overflow-x:auto;white-space:nowrap}
+.scene-editor .se-level-bar button{padding:3px 7px;white-space:nowrap}
+.scene-editor #seProject{width:165px;margin:0}.scene-editor .se-toolbar #seName{width:155px}
+/* 导入模型弹窗：**显式居中**（2026-10-28 修用户报的"弹窗在左上方"）
+   改前实测（Playwright，1600×900，admin，`#assetTools` showModal 后）：
+     rect {x:0, y:0, w:1280, h:810}，computed {position:fixed,
+     inset:0px 0px 0px 0px, margin:0px, max-height:810px}；
+     视口中心 (800,450)、弹窗中心 (640,405) ⇒ 偏差 (-160,-45)。
+   根因不是"忘了写 margin:auto"——浏览器对 `dialog` 的 UA 样式本来就给 `margin:auto`
+   并把四个 inset 归零，两者配合才居中。真正的凶手是本项目的全局重置
+   `static/css/app.css:5  * { box-sizing:border-box; margin:0; padding:0 }`：
+   author 规则的 `margin:0` 压掉了 UA 的 `margin:auto`，于是
+   `position:fixed + inset:0 + margin:0 + width:min(1280px,95vw)` = 左上角钉死。
+   （同性质事故：`.topbar` 52→33px —— 外壳定位不许依赖 UA 默认值。）
+   所以这里把 position/inset/margin 三件套**全部显式写出来**，不指望任何默认值。
+   拖动逻辑见 twin_workbench.js 的 bindDialogDrag()：首次拖动把当前 rect 转成内联
+   left/top 且 margin 归零，双击 header 清掉内联回到居中；**不做跨会话位置记忆**
+   （上次拖到副屏、这次那块屏没了，弹窗就"找不回来"了）。 */
+.asset-tools{position:fixed;inset:0;margin:auto;width:min(1280px,95vw);max-height:90vh;overflow:auto;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px}
+.asset-tools::backdrop{background:rgba(0,0,0,.45)}.asset-tools-header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:10px}
+/* header 当拖动条（2026-10-28）：cursor:move 是唯一"这里能拖"的提示；
+   user-select:none 防拖出一片蓝底；touch-action:none 让触摸屏也能按住拖
+   —— 触摸屏没有 hover，只靠 cursor 暗示等于没有这个功能。 */
+.asset-tools .asset-tools-header{cursor:move;-webkit-user-select:none;user-select:none;touch-action:none}
+.asset-tools .asset-tools-header:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+/* 拖动中：整块弹窗换拖拽光标（鼠标可能甩到 header 外面），文字一律不许选中 */
+.asset-tools.is-dragging{cursor:move}
+.asset-tools.is-dragging *{cursor:move;-webkit-user-select:none;user-select:none}
+.asset-tools .asset-context,.asset-tools .workflow-tabs{display:none}
+.asset-tools .twin-workspace{grid-template-columns:340px minmax(0,1fr)}
+@media(max-width:900px){#twinAssetManager .scene-editor{height:calc(100vh - 110px)}.scene-editor .se-body{--se-left:145px;--se-right:220px}.asset-tools .twin-workspace{grid-template-columns:1fr}}
+
+.scene-editor #sePalette button{display:flex;align-items:center;gap:7px;padding:10px 7px;text-align:left}.scene-editor #sePalette .material-symbols-outlined{font-size:23px;color:var(--accent);flex:none}.scene-editor #sePalette button span:last-child{font-size:12px;line-height:1.4}
+.scene-editor .se-center{position:relative}.scene-editor .se-transform-tools{position:absolute;top:12px;left:12px;z-index:2;display:flex;gap:4px;flex-wrap:wrap;max-width:calc(100% - 24px);padding:5px;background:var(--panel);border:1px solid var(--line);border-radius:7px;box-shadow:0 3px 12px rgba(0,0,0,.12)}.scene-editor .se-transform-tools button{display:flex;align-items:center;gap:4px;margin:0;padding:6px 9px}.scene-editor .se-transform-tools .material-symbols-outlined{font-size:18px}
+
+.scene-editor .se-component-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:9px;max-height:280px;overflow:auto}.scene-editor .se-component-grid button{display:flex;align-items:center;gap:5px;margin:0;padding:8px 5px;text-align:left;font-size:12px;cursor:grab}.scene-editor .se-component-grid .material-symbols-outlined{color:var(--accent);font-size:22px}.scene-editor .se-template-item{display:flex;align-items:center;gap:3px;margin:7px 0}.scene-editor .se-template-item button:first-child{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:7px;text-align:left;margin:0}
+/* 模板名："三角形仓储作业区" 在 150px 栏里曾被逐字竖排成六行（2026-10-28 截图）。
+   根因是这层 <span> 没有 min-width:0，flex 子项的最小内容宽度 = 最长那个词，
+   于是它宁可把字一个个折行也不溢出。`min-width:0 + nowrap + ellipsis` 才是单行省略。 */
+.scene-editor .se-template-item button:first-child>span:last-child{display:block;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.scene-editor .se-template-item .material-symbols-outlined{flex:none}
+.scene-editor .se-template-item small{display:block;color:var(--text-3);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.scene-editor .se-template-item button:last-child{flex:none;margin:0}.se-template-dialog{width:380px;max-width:90vw;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;/* 居中写回：全局重置 `*{margin:0}` 压掉了浏览器给 dialog 的 `margin:auto`，
+   实测 5 个画布对话框（新建场景 / 保存模板 / 删除画布 / 阵列复制 / 新增的删除确认）
+   全部落在视口左上角 (0,0)。确认框出现在角落这件事本身就是"点了删除，系统好像
+   没什么反应"的一部分 —— 用户的视线在中间。同一坑在 .asset-tools 上已经踩过一次
+   （见 twin_workbench.js 的注释），这里是同一段修复的第二处。 */margin:auto}.se-template-dialog::backdrop{background:rgba(0,0,0,.4)}
+
+/* ============ 「模型资产」列表 → 右侧抽屉（2026-10-28 用户要求）============
+   原始诉求：「资产管理 这个页面，交互改为 右侧抽屉弹出吧」。
+   为什么是抽屉而不是"页面里一个可折叠块"：资产管理是**短时动作**（查有哪些模型、
+   改个名、删一个），不是要一直盯着的看板；它常驻时把画布往下挤掉几百像素，
+   而画布才是这一页的主工作区。改成抽屉后画布拿到整屏高度。
+
+   ⚠ 选择器只能是 `.panel.twin-asset-list`：那个类只在 view==='twin_assets' 时挂上。
+     写成 `.panel` 或裸类名，全站所有列表页会一起变成 fixed 抽屉。
+
+   ── 四条显式声明，每条都有来由 ──
+   ① `position/top/right/bottom` 全写死：本项目的全局重置（app.css 的 `*{margin:0}`）
+      会把没写的一律清成 0，任何一条依赖"默认值"都会变成"贴左上角" ——
+      导入弹窗就这么错过一次（见本文件 .asset-tools 那段带实测数字的注释）。
+   ② 宽度 `min(520px,92vw)`：520px 是"一个搜索框 + 两三个筛选 + 主要列"能活的宽度
+      （实测 1366×768 下抽屉 520px、表格靠内部横向滚动，不压缩列宽）；
+      窄屏退成 92vw，留 8% 让用户看得见后面还有页面（抽屉是覆盖层，不是新页面）。
+   ③ 关闭态用 `visibility:hidden` + `pointer-events:none` + `transform:translateX(100%)`
+      三重保证：只靠 transform 移出屏幕时，读屏仍可能念到移出去的内容，
+      而 92vw 的窄屏只剩 8vw 余量 —— visibility:hidden 同时解决命中测试与无障碍树
+      （visibility:hidden 的节点不接收指针、也不进无障碍树）。
+   ④ `z-index:120`：高于 .topbar(20) 与移动端侧栏(60)，**低于** .modal(170) ——
+      抽屉里点"删除"弹的确认框必须盖在抽屉上面，否则点不到。
+
+   ── 动效 ──
+   只用 transition 改 transform，**不用 keyframes**：本项目硬规则是 keyframes 不许碰
+   transform（弹窗拖动用内联 transform，而 keyframes 优先级高于内联样式，会把拖到
+   某处的窗口在动画那两百毫秒里拽回中间 —— 实测过这个跳变）。
+   整段包在 `prefers-reduced-motion: no-preference` 里：系统要求减少动效时这些规则
+   根本不进样式表，而不是靠后补一条"关掉"。时长走 `--ui-dur-slow`（300ms）——
+   它就是当初专门留给抽屉的那一档。 */
+.twin-asset-scrim{
+  position:fixed;inset:0;z-index:110;
+  background:rgba(0,0,0,.42);
+  cursor:pointer;
+}
+.panel.twin-asset-list{
+  position:fixed;top:0;right:0;bottom:0;left:auto;
+  width:min(var(--asset-drawer-width,720px),95vw);max-width:100vw;
+  margin:0;border:0;border-left:1px solid var(--line-strong);border-radius:0;
+  z-index:120;
+  overflow:auto;                    /* .panel 自带 overflow:hidden，抽屉要自己滚 */
+  box-shadow:-14px 0 36px rgba(0,0,0,.28);
+  transform:translateX(100%);
+  visibility:hidden;
+  pointer-events:none;
+}
+.panel.twin-asset-list.is-open{transform:translateX(0);visibility:visible;pointer-events:auto}
+/* 标题栏钉住：抽屉里内容比一屏长时（资产多、翻页控件在底部），
+   搜索框和筛选不能跟着滚走 —— 那是这页最常点的两样东西。 */
+.panel.twin-asset-list>.panel-hd{position:sticky;top:0;z-index:1;padding-right:46px}
+/* 关闭 × **绝对定位到右上角**，不参与 .panel-hd 的 flex 换行。
+   为什么：`.panel-hd{flex-wrap:wrap}` 在 520px 宽的抽屉里本来就要折成两行
+   （搜索框一行、重置列宽+行高一行），× 作为第三个 flex 项会被挤到**第三行单独一行** ——
+   实测标题栏因此从 90px 涨到 135px，右上角还多了条只有一个按钮的空行。
+   绝对定位后它永远在角落，标题栏高度只由真正的内容决定。
+   （sticky 是"已定位元素"，可直接作为绝对子元素的包含块，不用额外 relative。） */
+.panel.twin-asset-list>.panel-hd>.iconbtn{position:absolute;top:6px;right:8px;margin:0}
+@media (prefers-reduced-motion: no-preference){
+  .panel.twin-asset-list{
+    transition:transform var(--ui-dur-slow) var(--ui-ease-out),
+               visibility 0s linear var(--ui-dur-slow);
+  }
+  /* 开的时候 visibility 立刻生效（否则第一帧还是 hidden，看不到滑入） */
+  .panel.twin-asset-list.is-open{
+    transition:transform var(--ui-dur-slow) var(--ui-ease-out),visibility 0s;
+  }
+}
+
+.scene-editor .se-canvas-welcome{position:absolute;z-index:1;top:42%;left:50%;transform:translate(-50%,-50%);text-align:center;max-width:440px;padding:24px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 5px 24px #0001}.scene-editor .se-canvas-welcome[hidden]{display:none}.scene-editor .se-canvas-welcome strong{font-size:19px}.scene-editor .se-canvas-welcome p{color:var(--text-3);line-height:1.8}.scene-editor .se-rule{margin-top:15px;border:1px solid var(--line);border-radius:6px;padding:10px}.scene-editor #sePalette button{min-height:40px}.scene-editor #seRunPreview[aria-pressed=true]{color:var(--accent);background:var(--accent-glow)}
+
+.scene-editor .se-canvas-welcome .se-dismiss-welcome{position:absolute;right:6px;top:6px;margin:0;padding:0;width:24px;height:24px;min-height:24px;line-height:22px;border:0;background:transparent;color:var(--text-3);font-size:20px}.scene-editor .se-canvas-welcome .se-dismiss-welcome:hover{color:var(--text);background:var(--accent-glow)}
+
+/* 转换服务没响应时的「重试」与「技术提示」（缺陷 6，2026-10-29）：
+   主文案说现场能做的事，技术指令缩成 12px 灰字放次行 —— 两种读者各取所需。 */
+.notice-retry{margin:6px 0 0}
+.notice-retry[hidden]{display:none}
+.notice-tech{margin:4px 0 0;font-size:12px;color:var(--text-3);font-family:var(--ui-font-mono,monospace)}
+.notice-tech[hidden]{display:none}
+
+/* ============ 实际尺寸（缺陷 1，2026-10-29）============
+   面板里的「宽度/深度/高度」是**参数**，屏幕上看到的是「参数 × 比例」。
+   实测差过一倍（params.width=2、比例 2 → 屏幕 4 而面板仍写 2）。
+   这一行只读数值从场景包围盒量，永远等于屏幕尺寸；两者不一致时给黄色提示
+   + 一键折算，把"照面板报数"这条错路堵死。
+   字号按大屏远距离可读取 12/14px（关键数字 14px + tabular-nums，位数才对得齐）。 */
+.scene-editor .se-actual-size{margin:8px 0 2px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:color-mix(in srgb,var(--line) 12%,transparent);font-size:12px;line-height:1.7}
+.scene-editor .se-actual-size[hidden]{display:none}
+.scene-editor .se-actual-key{display:block;color:var(--text-3);font-size:11px;letter-spacing:.04em}
+.scene-editor .se-actual-size strong{font-weight:600;color:var(--text)}
+.scene-editor .se-actual-size b{font-variant-numeric:tabular-nums;font-size:14px}
+.scene-editor .se-actual-why{color:var(--text-3)}
+.scene-editor .se-scale-warn{margin-top:6px;padding-top:6px;border-top:1px dashed color-mix(in srgb,var(--warn,#b45309) 40%,var(--line));color:var(--warn,#b45309);font-size:12px}
+.scene-editor .se-scale-warn button{margin:6px 0 0;padding:2px 8px;min-height:0;font-size:12px;border-radius:4px;border:1px solid color-mix(in srgb,var(--warn,#b45309) 45%,var(--line));background:var(--warn-bg,#fdf2e2);color:var(--warn,#b45309);cursor:pointer}
+
+/* ============ 新建场景引导条（缺陷 3，2026-10-29）============
+   生成工厂后画面停在厂区外壳上、车间设备全在壳里，右下角那行灰字没人读。
+   这条横幅压在画布中上部（不挡左侧工具条、不挡右上角视图切换），
+   3 秒淡出，也可点 × 立刻关 —— 动效只用 token 里的慢档。 */
+.scene-editor .se-gen-guide{position:absolute;z-index:2;top:14px;left:50%;transform:translate(-50%,-6px);display:flex;align-items:center;gap:10px;max-width:min(660px,calc(100% - 32px));padding:10px 12px 10px 14px;border:1px solid color-mix(in srgb,var(--accent) 45%,var(--line));border-radius:8px;background:var(--panel);box-shadow:0 6px 20px #0002;font-size:13px;line-height:1.5;color:var(--text);opacity:0;pointer-events:none}
+.scene-editor .se-gen-guide[hidden]{display:none}
+.scene-editor .se-gen-guide.is-on{opacity:1;transform:translate(-50%,0);pointer-events:auto;transition:opacity var(--ui-dur-slow) var(--ui-ease-out),transform var(--ui-dur-slow) var(--ui-ease-out)}
+.scene-editor .se-gen-guide .se-guide-close{flex:none;margin:0;padding:0;min-height:0;width:24px;height:24px;line-height:22px;border:0;border-radius:4px;background:transparent;color:var(--text-3);font-size:18px;cursor:pointer}
+.scene-editor .se-gen-guide .se-guide-close:hover{color:var(--text);background:var(--accent-glow)}
+
+.asset-drawer-grip{position:fixed;left:0;top:0;bottom:0;width:10px;cursor:ew-resize;touch-action:none;z-index:5}.asset-drawer-grip:hover,.asset-drawer-grip:focus-visible{background:var(--accent-glow);outline:1px solid var(--accent)}
+
+/* 画布右侧的厂区导航，复用系统主题色。 */
+.scene-editor .se-site-tree { border-bottom:1px solid var(--line, #e5e7eb); padding:0 0 12px; margin-bottom:12px; }
+.scene-editor .se-site-tree > summary { cursor:pointer; font-weight:600; }
+.scene-editor .se-site-tree-list { max-height:260px; overflow:auto; }
+.scene-editor .se-site-tree-content details { margin:3px 0 3px 12px; }
+.scene-editor .se-site-tree-content summary { cursor:pointer; color:var(--text, #1f2937); }
+.scene-editor .se-site-item { display:block; width:calc(100% - 12px); margin:2px 0 2px 12px; text-align:left; }
+.scene-editor .se-site-tree-content summary > .se-site-item { display:inline-block; width:auto; max-width:calc(100% - 18px); margin:0; }
+
+.se-rack-dialog{width:min(96vw,1500px);height:90vh;max-width:96vw;max-height:90vh;margin:auto;padding:0;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;overflow:hidden}.se-rack-dialog::backdrop{background:rgba(0,0,0,.4)}.se-rack-dialog-head{height:52px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;border-bottom:1px solid var(--line)}.se-rack-dialog iframe{display:block;width:100%;height:calc(100% - 52px);border:0}
+
+/* ---------- 运行时区（设备接入 / 外部系统对接）：紧凑表单（2026-11-12） ----------
+   原来是「标签一行 + 控件一行 + 控件拉满整宽 + 按钮被 flex:1 拉成全宽」：
+   1100px 内容区里一个下拉就占 1000px，紫色按钮比正文更显眼，整页像一张表格。
+   四条规则：字段横向（标题左、控件右）、控件限宽、勾选项整句、按钮按内容宽。
+   注意顺序：这段必须在下面 .iot-drawer 规则**之前** —— 抽屉里的控件要占满
+   剩余宽度，靠后面的 .iot-drawer 覆盖这里的 640px 上限。 */
+.runtime-zone label{display:grid;grid-template-columns:minmax(88px,124px) minmax(0,640px);align-items:center;gap:10px;margin:7px 0}
+.runtime-zone label>input,.runtime-zone label>select,.runtime-zone label>textarea{width:100%;min-width:0}
+.runtime-zone label.check{display:flex;align-items:center;gap:8px}
+.runtime-zone .row>*{flex:0 0 auto;min-width:0}
+
+/* ---------- 设备接入抽屉：横向表单（2026-11-12） ----------
+   460px 的默认抽屉要塞 18 个字段，而每个字段是"标题一行 + 控件一行"，
+   纵向要滚五六屏，右侧那一大片又是空的。三处改动：
+   1) 抽屉加宽到 880px —— 多字段配置面板，460 只适合"看一条记录"；
+   2) 字段改成「左标题右控件」的横向行，单字段高度从约 60px 降到约 36px；
+   3) 两列栅格保留，880px 里每列约 400px，输入框不至于只剩 200px。
+   只作用于 .iot-drawer，不影响角色权限抽屉和客户详情抽屉。 */
+.modal-box.is-drawer.iot-drawer{width:min(880px,96vw);max-width:96vw}
+.iot-drawer label{display:grid;grid-template-columns:minmax(92px,132px) 1fr;align-items:center;gap:10px;margin:8px 0}
+.iot-drawer label>input,.iot-drawer label>select,.iot-drawer label>textarea{width:100%;min-width:0}
+.iot-drawer .two{display:grid;grid-template-columns:1fr 1fr;gap:6px 18px}
+.iot-drawer .two label{margin:6px 0}
+/* 勾选项不是"标题+控件"：它整体就是一句话，用 flex 排，不然 checkbox 会被
+   拉成跟标题列一样宽，看起来像一个空框。 */
+.iot-drawer label.check{display:flex;align-items:center;gap:8px}
+.iot-drawer label.check input{width:auto}
+
+/* 键值表（2026-11-12）：能成对的字段用表格排。
+   为什么表格比 grid 好：标签长短不一（"接入方式" vs "设备数组路径"），
+   grid 按 max-content 算列宽，控件起点会参差；table-layout:fixed 强制
+   每列等宽，一眼看过去是一列标签一列值，整齐。
+   两组合并一行（4 列 = 标签/值/标签/值），880px 里每格约 320px，够填地址。 */
+.iot-drawer .kv-table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:12px;margin:6px 0}
+.iot-drawer .kv-table th{width:112px;text-align:left;font-weight:400;color:var(--text-2);padding:5px 8px;vertical-align:middle;white-space:nowrap}
+.iot-drawer .kv-table td{padding:3px 8px;vertical-align:middle}
+.iot-drawer .kv-table td>input,.iot-drawer .kv-table td>select,.iot-drawer .kv-table td>textarea{width:100%;min-width:0}
+.iot-drawer .kv-table>tbody>tr+tr>th,.iot-drawer .kv-table>tbody>tr+tr>td{border-top:1px solid var(--line)}
+
+/* 画布内就地配置浮层（2026-11-25 B2）
+   高频 5 项的就地编辑，写入仍走右侧字段的 change 事件（同一 setter）。
+   定位贴画布右上，自动避让左侧工具栏（工具栏 top:12 left:12）；
+   字号只取 7 档里的 13，控件高 32、圆角 6、间距 8 —— 见 docs/ui_spec.md §2。 */
+.scene-editor .se-inline-panel{position:absolute;z-index:3;top:12px;right:12px;width:min(320px,calc(100% - 24px));padding:12px;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 16px #0002}
+.scene-editor .se-inline-panel[hidden]{display:none}
+.scene-editor .se-inline-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.scene-editor .se-inline-head strong{font-size:14px;font-weight:500;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scene-editor .se-inline-head button{margin:0;padding:0;width:24px;height:24px;min-height:24px;line-height:22px;border:0;background:transparent;color:var(--text-3);font-size:20px}
+.scene-editor .se-inline-panel label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--text-2)}
+.scene-editor .se-inline-panel input,.scene-editor .se-inline-panel select{height:32px;padding:0 8px;font-size:13px;border:1px solid var(--line);border-radius:6px;background:var(--panel-2);color:var(--text)}
+.scene-editor .se-inline-panel .row{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.scene-editor .se-inline-panel .row button{flex:1 1 auto;margin:0;padding:6px 8px;font-size:12px;border:1px solid var(--line);border-radius:6px;background:var(--panel-2);color:var(--accent);cursor:pointer}
+.scene-editor .se-inline-panel .row button:hover{background:var(--accent-glow)}

@@ -1,0 +1,82 @@
+/* =====================================================================
+   配色风格 + 明暗模式 弹层（2026-10-25 恢复 unfold 时代的能力）
+   =====================================================================
+
+   ## 为什么单独一个文件、且必须排在 daisy_bridge.css 之后
+
+   `--accent` 等变量由 `daisy_bridge.css` 在 `html[data-theme]`（特异性 0,1,1）上定义。
+   本文件用 `html[data-accent]`（同为 0,1,1）覆盖它 —— **打平时"后加载者胜"**，
+   所以必须在 bridge 之后引入。顺序写反的表现是"点了配色没反应"，且不报错。
+
+   ## 为什么用属性 + CSS 块，而不是 JS 往 :root 写内联变量
+
+   原来 `unfold_palette.js` 是 `root.style.setProperty('--accent', …)` ——
+   内联样式优先级最高，会压死 bridge 里的主题变量，于是出现
+   "一半跟随主题、一半写死在内联里"（本项目踩过，代码注释里留了记录）。
+   现在只改 `html` 的 `data-accent` 属性，取值全在 CSS 里，与主题同级、可控可回退。
+
+   ## 调色板取值
+
+   主色按文字对比度调整，白字主题至少达到 4.5:1；
+   `--accent-ink` 是**压在主色上的文字色**：琥珀用深字，其余使用白字（≥4.5:1）；
+   `--accent-glow` 用 rgba 半透明 —— 这样深色/浅色两种主题下都成立，
+   不用为每个配色再写一套深色值（ECharts 也认 rgba，不认 color-mix）。
+
+   默认（没有 data-accent）= 不覆盖，直接用主题自己的 primary。
+   ===================================================================== */
+
+/* ---------- 7 套配色 ---------- */
+html[data-accent="antd"]    { --accent: #1268e8; --accent-ink: #ffffff; --accent-glow: rgba(18, 104, 232, .16); }
+html[data-accent="indigo"]  { --accent: #5b5ce6; --accent-ink: #ffffff; --accent-glow: rgba(91, 92, 230, .16); }
+html[data-accent="emerald"] { --accent: #047857; --accent-ink: #ffffff; --accent-glow: rgba(4, 120, 87, .16); }
+html[data-accent="amber"]   { --accent: #d97706; --accent-ink: #1a1206; --accent-glow: rgba(217, 119, 6, .18); }
+html[data-accent="rose"]    { --accent: #e11d48; --accent-ink: #ffffff; --accent-glow: rgba(225, 29, 72, .16); }
+html[data-accent="cyan"]    { --accent: #0e7490; --accent-ink: #ffffff; --accent-glow: rgba(14, 116, 144, .16); }
+html[data-accent="violet"]  { --accent: #7c3aed; --accent-ink: #ffffff; --accent-glow: rgba(124, 58, 237, .16); }
+
+/* ---------- 弹层 ---------- */
+.tb-pal { position: relative; }
+
+.pal-pop {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 60;
+  width: 268px; padding: 10px;
+  background: var(--panel); border: 1px solid var(--line);
+  border-radius: var(--radius-card, 8px); box-shadow: var(--shadow);
+}
+.pal-pop-h {
+  font-size: var(--ui-fs-xs, 12px); font-weight: 600; color: var(--text-3);
+  padding: 2px 2px 6px; letter-spacing: .02em;
+}
+
+/* 配色卡片：两列，含色块 + 名称 + 选中勾（选中靠三件套，不只靠描边） */
+.pal-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.pal-item {
+  display: flex; align-items: center; gap: 7px;
+  min-height: var(--ui-ctrl-h, 32px); padding: 0 8px;
+  border: 1px solid var(--line); border-radius: var(--radius-default, 6px);
+  background: var(--panel); color: var(--text-2);
+  font-size: var(--ui-fs-xs, 12px); cursor: pointer; text-align: left;
+}
+.pal-item:hover { background: var(--panel-hover); color: var(--text); }
+.pal-item.on {
+  border-color: var(--accent); color: var(--text);
+  background: var(--accent-glow);
+}
+.pal-dot { width: 14px; height: 14px; border-radius: 50%; flex: 0 0 auto; }
+.pal-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pal-tick { font-size: 15px; color: var(--accent); flex: 0 0 auto; }
+
+/* 明暗三项：日间 / 夜间 / 跟随系统 —— 与配色分开一组，中间有分隔线 */
+.pal-pop-f {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px;
+  margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line);
+}
+.pal-mode {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 5px 0; border: 1px solid var(--line);
+  border-radius: var(--radius-default, 6px); background: var(--panel);
+  color: var(--text-2); font-size: var(--ui-fs-2xs, 11px); cursor: pointer;
+}
+.pal-mode:hover { background: var(--panel-hover); color: var(--text); }
+.pal-mode.on { border-color: var(--accent); color: var(--accent); background: var(--accent-glow); }
+.pal-mode .material-symbols-outlined { font-size: 17px; }

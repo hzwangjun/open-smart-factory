@@ -1,0 +1,495 @@
+<!-- =====================================================================
+     组态图面板（按工艺路线自动生成）—— M0 第一版
+     ---------------------------------------------------------------------
+     只做一件事：**选一条工艺路线 → 自动看到一张图 → 能拖位置 → 能存。**
+
+     为什么这块面板要单独一个文件
+     ---------------------------
+     它是「工艺主数据」与「画布布局」的交界：左边读的是 mdm 的路线/工序，
+     右边写的是 twin 场景文档里的 document.process。两边都被人同时在改，
+     单独一个片段 = 改动面互不重叠（本轮 _scene_editor.html 里只需多一行
+     include，其余文件不动）。
+
+     为什么这个片段里**一个 Django 模板标签都没有**
+     --------------------------------------------
+      ① 面板内容全部由 static/js/scene_process.js 在运行时填充（路线下拉、
+         空态、黄条都是接口算出来的，模板里写死就等于第二份数据源）；
+      ② 没有标签 → 这个文件可以**原样**取出来注入 DOM 做验收（
+         验收脚本读磁盘文件注入，不需要先接线，也不用为了截图去改别人的文件）；
+      ③ 少一处 static 标签，就少一处 STATIC_VERSION 缓存问题。
+         ⚠ 本条注释**刻意不写出标签原文**（连举例都不写）：Django 不跳过
+           HTML 注释，注释里出现标签定界符会被当成真标签解析，于是
+           "只是说明一下"的注释能让整站模板编译直接红（Invalid block tag）。
+           而且这个错只在 include 进真实页面时才炸 —— 把本文件原样注入 DOM
+           做验收的路径根本撞不到。这个坑踩过一次，smoke 里已加守卫：
+           本文件必须保持零标签。
+
+     信息设计（为什么长这样）
+     -----------------------
+     · 顶部一行：路线下拉 —— 只放"选哪条"，因为真正要选的只有这一个；
+     · 黄条：路线不完整 / 工序未分车间 / 后端提示。**只在有问题时出现**，
+       平时不占高度（常驻的黄色块会让人麻木，真告警时反而看不见）；
+     · 画布：占满剩余高度。左栏只有 244～460px 宽，一张 5 道工序的横图
+       约 1030px，缩到 0.25 倍字就看不清 —— 所以提供「放大」把同一张图
+       铺到中栏（见 .proc-panel.is-expanded）；
+     · 图层面板：**浮在画布左上角、默认收起**（见 .proc-layers 的注释）。
+       三个开关的职责必须分清，混起来就会变成"点了没反应"：
+         显隐   = 图上立刻看得见效果（cell.setVisible + 泳道重算）；
+         锁定   = 图上**看不出变化**，只是拖不动（事件级拦截，不是遮罩）；
+         观众可见 = 图上**完全没变化**，因为它是给大屏只读视图用的。
+       后两个必须用一句白字说清楚"改了什么"，否则用户会以为按钮坏了；
+     · 底部提示：一行说明"能做什么、不能做什么"（只读边界必须讲在明面上，
+       否则用户会去找"在哪改名"，找不到就认为功能不全）。
+     ===================================================================== -->
+<section id="seProcessPanel" class="proc-panel" aria-label="组态图（按工艺路线自动生成）">
+  <style>
+    /* 颜色只取主题 token（明暗两套自动跟随），**不写死色值**。
+       每个 var() 都带 fallback：这条守卫本轮扫不到本文件，
+       但将来若把这些样式搬进 .css，缺 fallback 会直接被 CI 判红。 */
+    .proc-panel {
+      display: flex; flex-direction: column; gap: 8px;
+      min-width: 0;
+      font-size: 13px; color: var(--text, #0f172a);
+    }
+    /* 工具栏允许换行：左栏只有 244～460px，把"路线下拉 + 两个按钮"挤在一行，
+       下拉只剩不到 100px，路线编码被截成「PR-P-BQ-...」——
+       用户根本认不出自己选的是哪条路线（实测截图里就是这样）。
+       换行后下拉独占一行、按钮落到下一行；窗口够宽（放大态）时又自动并回一行。 */
+    .proc-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; }
+    .proc-field { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 4px;
+      font-size: 12px; color: var(--text-2, #475569); }
+    .proc-field select {
+      width: 100%; min-width: 0; padding: 5px 6px;
+      border: 1px solid var(--line-strong, #cbd5e1); border-radius: 6px;
+      background: var(--panel, #fff); color: var(--text, #0f172a);
+      font: inherit; font-size: 13px;
+    }
+    .proc-field select:focus-visible {
+      outline: 2px solid var(--accent, #7c3aed); outline-offset: 1px;
+    }
+    .proc-btn {
+      flex: 0 0 auto; height: 30px; padding: 0 8px;
+      display: inline-flex; align-items: center; gap: 4px;
+      border: 1px solid var(--line-strong, #cbd5e1); border-radius: 6px;
+      background: var(--panel, #fff); color: var(--text-2, #475569);
+      font: inherit; font-size: 12px; cursor: pointer;
+      transition: background-color var(--ui-dur-fast, 100ms) var(--ui-ease-out, ease-out),
+                  color var(--ui-dur-fast, 100ms) var(--ui-ease-out, ease-out);
+    }
+    .proc-btn:hover { background: var(--panel-hover, #f1f5f9); color: var(--text, #0f172a); }
+    .proc-btn:disabled { opacity: .5; cursor: default; }
+    .proc-btn .material-symbols-outlined { font-size: 16px; }
+
+    /* 黄条：警示色 + 左侧竖条。用 color-mix 从 --warn 派生底色，
+       明暗两套主题都能跟着变（写死 #fef3c7 在深色主题下会变成一块白斑）。 */
+    .proc-banner {
+      padding: 6px 8px; border-radius: 6px;
+      border-left: 3px solid var(--warn, #d97706);
+      background: color-mix(in srgb, var(--warn, #d97706) 12%, transparent);
+      color: var(--text, #0f172a); font-size: 12px; line-height: 1.45;
+    }
+    .proc-banner[hidden] { display: none; }
+
+    /* 画布：必须**显式高度**。X6 按容器尺寸算视口，
+       高度为 0 时图会画在 1×1 的视口里 —— 表现是"什么都没有"。
+       网格底纹用 CSS 画（和 .canvas-host 同款），X6 自己的网格关掉，
+       两套网格叠在一起会出现摩尔纹。 */
+    .proc-stage { position: relative; }
+    .proc-canvas {
+      height: 320px; min-height: 260px;
+      border: 1px solid var(--line, #e2e8f0); border-radius: 8px;
+      overflow: hidden; touch-action: none;
+      background-color: var(--bg, #f8fafc);
+      background-image:
+        linear-gradient(var(--line, #e2e8f0) 1px, transparent 1px),
+        linear-gradient(90deg, var(--line, #e2e8f0) 1px, transparent 1px);
+      background-size: 100% 16px, 16px 100%;
+    }
+    /* 空态/错误态盖在画布中央。放在画布**外面**做兄弟节点：
+       X6 会接管容器内的 DOM，往里塞东西会被它清掉。 */
+    .proc-empty {
+      position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+      padding: 16px; text-align: center;
+      font-size: 13px; line-height: 1.6; color: var(--text-3, #64748b);
+      background: color-mix(in srgb, var(--panel, #fff) 72%, transparent);
+      border-radius: 8px; pointer-events: none; white-space: pre-line;
+    }
+    .proc-empty[hidden] { display: none; }
+    .proc-empty.is-error { color: var(--danger, #dc2626); }
+
+    /* 「放大」：把同一张图铺到整个窗口。
+       为什么不去中栏再建一张图：两张图 = 两份状态，拖动后总有一张是旧的。
+       这里只是把**同一个**面板搬到 document.body 下（JS 里搬，见 setExpanded），
+       然后 graph.resize() 让 X6 按新尺寸重算视口。
+       为什么不只写 position:fixed 就完事：祖先链上一旦有 transform，
+       fixed 会退化成"相对那个祖先定位"—— 实测第一次实现就栽在这里。 */
+    .proc-placeholder { display: block; }
+    .proc-panel.is-expanded {
+      position: fixed; z-index: 80;
+      left: 16px; right: 16px; top: 16px; bottom: 16px;
+      padding: 12px;
+      border: 1px solid var(--line-strong, #cbd5e1); border-radius: 10px;
+      background: var(--panel, #fff);
+      box-shadow: 0 12px 40px rgb(0 0 0 / .28);
+      gap: 10px;
+    }
+    /* ⚠ 放大的关键在 .proc-stage 上，不在 .proc-canvas 上：
+       画布外面包了一层 .proc-stage（空态提示要绝对定位在它上面）。
+       只给 .proc-canvas 写 flex:1 是**没用的** —— 它填的是 stage，
+       而 stage 自己在纵向 flex 里是 auto 高度，于是画布永远是 320px，
+       放大后窗口高 900 却只用 320，图被高度挤成 0.77 倍（实测）。
+       stage 也要 flex:1 + min-height:0（min-height:0 是 flex 子项能缩到
+       内容以下的必要条件，否则它取内容最小高度，画布还是长不大）。 */
+    .proc-panel.is-expanded .proc-stage { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+    .proc-panel.is-expanded .proc-canvas { flex: 1 1 auto; height: auto; min-height: 0; }
+
+    .proc-hint { margin: 0; font-size: 12px; line-height: 1.5; color: var(--text-3, #64748b); }
+    /* 固定的操作说明比状态行再淡一档：状态需要被读到，说明读一次就够。 */
+    .proc-hint-fixed { color: color-mix(in srgb, var(--text-3, #64748b) 72%, transparent); }
+    .proc-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+      overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+
+    /* ---------- 图层面板（浮在画布左上角） ----------
+       为什么浮起来而不是在画布上方占一行：画布高度只有 320px（放大态才铺满），
+       再挤掉一行工具栏，图上就剩 240px —— 一条 3 道泳道的图会被压到 0.4 倍。
+       浮起来 + 默认收起，等于"平时不占地方，要用时才出现"。
+
+       z-index 5 的取法：画布内部 X6 的层级是负到正几十（泳道 -10、边 1、
+       池 8、工序 10），而空态提示 .proc-empty 没有 z-index（排在画布之后，
+       自然盖住画布）。面板要盖住空态提示那一层灰底，所以给 5 ——
+       比空态高、又低于放大态整块面板的 80。 */
+    .proc-layers {
+      position: absolute; left: 8px; top: 8px; z-index: 5;
+      width: max-content; max-width: calc(100% - 16px);
+      border: 1px solid var(--line-strong, #cbd5e1); border-radius: 8px;
+      background: var(--panel, #fff);
+      box-shadow: 0 2px 10px color-mix(in srgb, var(--text, #0f172a) 16%, transparent);
+      color: var(--text, #0f172a); font-size: 12px;
+    }
+    .proc-layers-sum {
+      display: flex; align-items: center; gap: 4px;
+      padding: 5px 8px; cursor: pointer; list-style: none;
+      color: var(--text-2, #475569); border-radius: 8px;
+      /* 触摸屏热区：一行 28px 起步（24px 的手指落点 + 边距），
+         比"只有文字那么高"（约 17px）好点得多。 */
+      min-height: 28px; box-sizing: border-box;
+    }
+    /* 收起时的小三角：用 ::after 画，避免为它多一个 DOM 节点。
+       不用 transform 旋转（本项目动效门禁里 keyframes 不许碰 transform，
+       这里干脆连过渡都不加，状态切换靠符号本身变化）。 */
+    .proc-layers-sum::-webkit-details-marker { display: none; }
+    .proc-layers-sum::after { content: '▾'; margin-left: auto; font-size: 10px; color: var(--text-3, #64748b); }
+    .proc-layers:not([open]) .proc-layers-sum::after { content: '▸'; }
+    .proc-layers[open] > .proc-layers-sum {
+      border-bottom: 1px solid var(--line, #e2e8f0);
+      border-radius: 8px 8px 0 0;
+    }
+    .proc-layers-sum .material-symbols-outlined { font-size: 15px; color: var(--text-3, #64748b); }
+    .proc-layers-body {
+      display: flex; flex-direction: column; gap: 6px;
+      padding: 6px; max-width: 260px;
+    }
+    /* 列表单独滚动（按钮不跟着滚）：层数多时"新建"按钮不能被滚出视野，
+       否则用户会以为没有新建入口。160px ≈ 5 行，够用且不吃掉画布。 */
+    .proc-layers-list {
+      display: flex; flex-direction: column; gap: 2px;
+      max-height: 160px; overflow: auto;
+    }
+    .proc-layer {
+      display: flex; align-items: center; gap: 2px;
+      padding: 2px 4px; min-height: 26px; box-sizing: border-box;
+      border: 1px solid transparent; border-radius: 6px; min-width: 0;
+    }
+    /* 当前图层：**边框 + 极浅底**两条一起给。
+       只给底色的话，深浅两套主题下都容易被相邻行吞掉（对比度不够）；
+       只给边框的话，在收起状态下完全看不出"当前是哪一层"。 */
+    .proc-layer[aria-current="true"] {
+      border-color: var(--accent, #7c3aed);
+      background: color-mix(in srgb, var(--accent, #7c3aed) 10%, transparent);
+    }
+    .proc-layer > input[type="checkbox"] {
+      flex: 0 0 auto; width: 14px; height: 14px; margin: 0;
+      accent-color: var(--accent, #7c3aed);
+    }
+    .proc-layer-name {
+      flex: 1 1 auto; min-width: 0; padding: 1px 2px;
+      border: 0; background: transparent; color: inherit; font: inherit;
+      text-align: left; cursor: pointer;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    /* hover 只做"这里可点"的装饰，不承载任何状态 ——
+       状态一律靠 aria-pressed / aria-current + 下面那行说明文字（触摸屏没有 hover）。 */
+    .proc-layer-name:hover { color: var(--accent, #7c3aed); }
+    .proc-layer-flag {
+      /* `flex: 0 0 22px` **必须配 `min-width: 0`**：flex 子项的默认 min-width 是
+         `auto`（= 内容宽度），它会**盖掉 flex-basis** —— 图标字体没加载完时，
+         那格的内容是 `lock_open` 这 9 个字，按钮就被撑到 60px 宽，
+         两行之间按钮位置左右不齐、还会互相压住（实测截图里就是这样）。
+         加上 min-width:0 之后，宽度才真的由 22px 说了算，多余内容由 overflow 裁掉。 */
+      flex: 0 0 22px; width: 22px; min-width: 0; height: 22px; padding: 0;
+      display: inline-flex; align-items: center; justify-content: center;
+      border: 1px solid transparent; border-radius: 5px;
+      background: transparent; color: var(--text-3, #64748b); cursor: pointer;
+      /* ⚠ `overflow: hidden` + `nowrap` 是**必须**的，不是洁癖：
+         图标字体（Material Symbols）是外部字体，加载完成前那一格显示的是
+         字面量 `lock_open` / `visibility`（十几个字符宽）。
+         不裁掉的话两个按钮会**互相压住**（实测截图：锁定与观众两个图标糊成一团），
+         而且行高会跟着跳一次。裁掉之后最坏情况只是"图标暂时看不见"，
+         布局一点不动 —— 字体迟到的代价必须是"难看一瞬"，不能是"点错按钮"。 */
+      overflow: hidden; white-space: nowrap;
+      transition: background-color var(--ui-dur-fast, 100ms) var(--ui-ease-out, ease-out);
+    }
+    .proc-layer-flag .material-symbols-outlined { font-size: 15px; }
+    .proc-layer-flag:hover { background: var(--panel-hover, #f1f5f9); }
+    /* 锁上 = 警示色：这是**限制**，不是"功能打开"。
+       观众可见用主色：它不影响编辑，只是给大屏看的一个开关。 */
+    .proc-layer-flag[data-layer-lock][aria-pressed="true"] {
+      color: var(--warn, #d97706); border-color: var(--warn, #d97706);
+    }
+    .proc-layer-flag[data-layer-audience][aria-pressed="true"] {
+      color: var(--accent, #7c3aed); border-color: var(--line-strong, #cbd5e1);
+    }
+    .proc-layers-note {
+      margin: 0; font-size: 11px; line-height: 1.45;
+      color: var(--text-3, #64748b);
+    }
+    .proc-layers-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+    .proc-layers-actions .proc-btn { height: 26px; font-size: 11px; }
+    .proc-layers-actions .proc-btn .material-symbols-outlined { font-size: 14px; }
+
+    /* 锁定图层里的卡片：光标改成"不可拖"。
+       为什么必须有这个提示 —— 事件级拦截的观感是"拖了没反应"，
+       不给提示的话用户会以为画布卡住了（本项目见过把"拖不动"误报成卡顿）。 */
+    .x6-node.is-layer-locked .proc-card,
+    .x6-node.is-layer-locked .proc-pool { cursor: default; }
+
+    /* ---------- 泳道（背景带，不参与拖拽） ----------
+       一整条泳道是**一个** HTML 节点：左边 26px 竖排标签 + 右边底色块。
+       为什么合成一个节点而不是"矩形 + 文字两个节点"：
+       两个节点意味着两次定位、两套 z-index，拖一下就可能错位；
+       合成一个之后，缩放/平移/自适应都只算一份包围盒。 */
+    .proc-lane { display: flex; align-items: stretch; width: 100%; height: 100%; }
+    /* 屏外测量尺：为了让竖排标签"先写上去再量"，它必须先有布局。
+       用 position:absolute + left:-9999px，**不能用 display:none** ——
+       后者没有布局，scrollHeight 量出来是 0，判据会永远说"没溢出"。
+       宽度 26px 与标签一致（折列行为要一样）；**高度不设**，因为要量的是
+      单列自然长度（设了高度反而被容器带偏）。 */
+    .proc-lane-probe {
+      position: absolute; left: -9999px; top: 0; width: 26px;
+      display: flex; visibility: hidden; pointer-events: none;
+    }
+    /* ⚠ 竖排标签**不加字距**（原来看起来"透气"加了 1px）。
+       **这是审美选择，不是功能需要 —— 别把它当成"解决了裁字"的功劳。**
+       实测（2026-10-29，后端节距 152）：12 字单列自然长度 **96px**，加回 1px 字距变 **108px**；
+       两种设置下 **160/168px 的带子都装得下**（余量 64/72 与 52/60），
+       **80px 的无池道都装不下**（差 16 / 28px）——
+       也就是说字距对"装不装得下"没有任何影响，真正的判据是
+       scene_process.js 里"量单列自然长度再比带子高"那套。
+       ⚠ 上面这几个数都挂在**当前节距/带高**上，且自然长度还随字体/机器浮动（同一串更早量到 101px）；
+       它们只是那次实测的样例，**不是阈值** —— 要判"装不装得下"只能现量。
+       （我曾两次按错误的"余量"给这个改动编理由，一并作废。） */
+    .proc-lane-name {
+      flex: 0 0 26px; display: flex; align-items: center; justify-content: center;
+      writing-mode: vertical-rl; text-orientation: mixed;
+      font-size: 12px; letter-spacing: 0; color: var(--text-3, #64748b);
+      white-space: nowrap; overflow: hidden;
+    }
+    /* 泳道底色：**不画完整边框，只画一条顶边**。
+       为什么（这是修过一次的）：后端排布的车道间距是 140px，而一道的内容
+       高 144px（工序 64 + 间距 32 + 池 48），相邻两道天生**重叠 4px**。
+       我给每条带子画了虚线圆角框，结果那条框必然有一条压在卡片上
+       （"该车间 10 台可用"正好骑在虚线上），看起来像渲染错位。
+       改成"填充 + 顶部一条细线"之后：
+         · 带子之间用**明度**区分（奇偶两档），重叠 4px 只是深一点点，看不出来；
+         · 顶边是"分隔线"而不是"容器边界"，卡片压线也就合理了。 */
+    .proc-lane-body {
+      flex: 1 1 auto; min-width: 0;
+      border-top: 1px solid color-mix(in srgb, var(--accent, #7c3aed) 26%, transparent);
+      background: color-mix(in srgb, var(--accent, #7c3aed) 5%, transparent);
+    }
+    /* 奇偶两档明度：只有一条带子时也要看得出"这是一条泳道"，所以第一档不用 0。 */
+    .proc-lane.is-alt .proc-lane-body {
+      background: color-mix(in srgb, var(--accent, #7c3aed) 10%, transparent);
+    }
+    /* 未分车间的泳道：整条改成警示色 + 实线顶边，读作"这里还没归属" */
+    .proc-lane.is-warn .proc-lane-body {
+      border-top-color: var(--warn, #d97706);
+      background: color-mix(in srgb, var(--warn, #d97706) 8%, transparent);
+    }
+    .proc-lane.is-warn .proc-lane-name { color: var(--warn, #d97706); }
+
+    /* ---------- 工序卡片 ----------
+       卡片**透明**：边框与底色由 X6 的 body 矩形画（rx/ry/fill/stroke 都在
+       attrs 里），这样"选中描边 / 需质检描边 / 悬停描边"只有一处真相。
+       卡片本身只负责排版文字。 */
+    .proc-card {
+      box-sizing: border-box; width: 100%; height: 100%;
+      display: flex; align-items: center; gap: 8px;
+      padding: 0 10px; border-radius: 8px;
+      font-family: inherit; color: var(--text, #0f172a);
+      background: transparent; overflow: hidden; user-select: none;
+      cursor: grab;
+    }
+    .proc-card:active { cursor: grabbing; }
+    .proc-card.is-locked { cursor: default; }
+    .proc-seq {
+      flex: 0 0 auto; min-width: 22px; height: 22px; padding: 0 5px;
+      display: inline-flex; align-items: center; justify-content: center;
+      border-radius: 8px; border: 1px solid var(--line-strong, #cbd5e1);
+      background: var(--panel-hover, #f1f5f9); color: var(--text-2, #475569);
+      font-size: 12px; font-weight: 700; line-height: 1;
+      font-variant-numeric: tabular-nums;
+    }
+    .proc-txt { min-width: 0; flex: 1 1 auto; }
+    /* 标题 14px：工序名是这张图的主信息，左栏 ~280px 时也还读得出；
+       用 ellipsis 而不是换行 —— 换行会撑破 64px 高的卡片并把下一行文字顶出去。 */
+    .proc-title {
+      font-size: 14px; font-weight: 700; line-height: 1.25;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .proc-sub {
+      margin-top: 2px; font-size: 12px; line-height: 1.2; color: var(--text-3, #64748b);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    .proc-card.is-qc .proc-seq { border-color: var(--warn, #d97706); color: var(--warn, #d97706); }
+    /* 未配全：右下角一个小角标。整卡变红会把"需要关注"升级成"故障",
+       而这只表示"这条工序数据还没填完"。 */
+    .proc-flag {
+      position: absolute; right: 6px; bottom: 4px;
+      padding: 0 4px; border-radius: 4px;
+      /* 警示色上的墨色：主题里还没有这个 token（app.css 的 .mc-qc 也是写死 #1a1206）。
+         这里用 var() + 同名兜底，等主题补上 --on-warn 就自动跟随，
+         而且样式里不出现"裸色值"（smoke 第 67 节有守卫）。 */
+      background: var(--warn, #d97706); color: var(--on-warn, #1a1206);
+      font-size: 11px; font-weight: 700; line-height: 14px;
+    }
+
+    /* ---------- 机台池卡片 ----------
+       浅色小卡：它是"可用的机台集合"，不是流程里的一站，
+       视觉重量必须**低于**工序卡片，否则一眼看过去像多了一道工序。 */
+    .proc-pool {
+      box-sizing: border-box; width: 100%; height: 100%;
+      display: flex; align-items: center; gap: 6px; padding: 0 10px;
+      border-radius: 8px; background: transparent;
+      color: var(--text-2, #475569); font-size: 12px;
+      user-select: none; cursor: grab; overflow: hidden;
+    }
+    .proc-pool .material-symbols-outlined { font-size: 16px; color: var(--text-3, #64748b); }
+    /* 图标格**不许被字体迟到撑大**：Material Symbols 没加载完时，那一格的内容是
+       字面量 `precision_manufacturing`（21 个字符 ≈ 150px），它会把同行的文字
+       挤到 0 宽 —— 表现是"池/机台卡片上只剩一串英文字母，'该车间 N 台可用' 不见了"。
+       钉死 18px + 裁剪：最坏情况只是图标暂时看不见，卡片文字照读。 */
+    .proc-pool .material-symbols-outlined {
+      flex: 0 0 18px; max-width: 18px; overflow: hidden; white-space: nowrap;
+    }    .proc-pool b { font-size: 13px; color: var(--text, #0f172a); font-variant-numeric: tabular-nums; }
+    .proc-pool-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* 单台机台（type=machine）：排版复用 .proc-pool（同属"轻量小卡"），
+       只把文字再压淡一档 —— 它是工序的注脚，不是流程里的一站。
+       为什么不给它单独一套排版：两张小卡长得不一样，读图的人要重新学一遍，
+       而它们的信息重量本来就是同一档（都低于工序卡片）。 */
+    .proc-machine { color: var(--text-3, #64748b); }
+    .proc-machine .proc-pool-txt { font-size: 12px; }
+
+    /* X6 的 foreignObject 默认会吃掉鼠标事件；卡片内容必须能收到，
+       否则"拖动卡片"只有边框那 1px 能抓住。 */
+    .x6-node .proc-card, .x6-node .proc-pool, .x6-node .proc-lane { pointer-events: auto; }
+    /* 泳道整条不接事件（interactive:false 已在 X6 里关，这里再兜一层：
+       X6 的 body 矩形仍可能截获 mousedown，导致"点空白变成点泳道"） */
+    .x6-node[data-shape="proc-lane"] { pointer-events: none; }
+
+    /* 动效：只在 reduced-motion 允许时生效，时长走 token。
+       （本文件的 transition 都带 var(--ui-dur-*)，不会写出裸时长。） */
+    @media (prefers-reduced-motion: reduce) {
+      .proc-btn { transition: none; }
+      .proc-layer-flag { transition: none; }
+    }
+  </style>
+
+  <div class="proc-bar">
+    <label class="proc-field" for="seProcessRoute">工艺路线
+      <select id="seProcessRoute" aria-describedby="seProcessNotice">
+        <option value="">请选择工艺路线</option>
+      </select>
+    </label>
+    <!-- 三个按钮的分工（顺序即使用频率）：
+         放大 = 看细节（铺满窗口，1.5 倍）；适应视图 = 看全貌（整图，窄栏下就是缩略图）；
+         重载 = 主数据变了以后重新生成。 -->
+    <button type="button" id="seProcessExpand" class="proc-btn" aria-pressed="false"
+            title="铺满窗口查看（再点一次还原）">
+      <span class="material-symbols-outlined" aria-hidden="true">open_in_full</span>放大
+    </button>
+    <!-- 「适应视图」是"看全貌"的**回到全图**通路，必须有：
+         自动放大到可读倍率（或用户自己放大）之后，没有它用户就只能靠"关掉重开"
+         退回整图。它也负责如实告诉用户"你看到的是一张缩略图"，而不是让人以为字坏了。 -->
+    <button type="button" id="seProcessFit" class="proc-btn"
+            title="适应视图：把整张图缩到看得全（字会变小，属缩略图）">
+      <span class="material-symbols-outlined" aria-hidden="true">fit_screen</span>适应视图
+    </button>
+    <!-- 「重载」：工序在工艺路线页改过之后，这张图要能按主数据重新生成。
+         不自动重载是因为重载会丢掉用户排好的位置（位置只存在 document.process 里，
+         主数据变了坐标不会自动重算），必须由人决定"我要重排"。 -->
+    <button type="button" id="seProcessReload" class="proc-btn" title="按当前工艺主数据重新生成这张图（已拖过的位置会保留）">
+      <span class="material-symbols-outlined" aria-hidden="true">refresh</span>重载
+    </button>
+  </div>
+
+  <div id="seProcessBanner" class="proc-banner" role="alert" hidden></div>
+
+  <div class="proc-stage">
+    <!-- 图层面板：浮在画布左上角，默认**收起**（`<details>` 不带 open）。
+         为什么默认收起：画布内容是从左上角开始铺的（alignToStart 把内容左上角
+         摆到 (12,12)），一个常驻展开的面板会正好盖住泳道竖排标签。
+         收起时只占一行「图层 N」，要看再点开 —— 这也是「不能靠悬停」的落实：
+         需要 hover 才能展开的东西，在触摸屏上等于不存在。
+         为什么用 <details> 而不是自己写一个开关按钮：原生元素自带键盘可达
+         （Enter/Space）、自带 aria-expanded 语义，少一份要维护的状态。 -->
+    <details id="seProcLayersPanel" class="proc-layers">
+      <summary class="proc-layers-sum">
+        <span class="material-symbols-outlined" aria-hidden="true">layers</span>
+        图层 <span id="seProcLayerCount">1</span>
+      </summary>
+      <div class="proc-layers-body">
+        <!-- 行的内容由 scene_process.js 在运行时渲染（图层是数据，模板里写死就等于第二份数据源）。
+             四类控件各自带 data-layer-*，属性名与 GIS 的图层面板（#seMapLayers）保持一致：
+             显隐 data-layer-visible / 选中 data-layer-select /
+             锁定 data-layer-lock / 观众可见 data-layer-audience。
+             将来抽公共组件时，只有 CSS 类和「观众」这一路是新的。 -->
+        <div id="seProcLayers" class="proc-layers-list" role="group" aria-label="组态图图层列表"></div>
+        <!-- 当前图层三态的一行白字说明。
+             为什么不能只靠图标 + title：触摸屏没有 hover，
+             而"这一层是显示还是隐藏、锁没锁、观众看不看得到"必须一眼读到。 -->
+        <p id="seProcLayerNote" class="proc-layers-note" role="status" aria-live="polite"></p>
+        <div class="proc-layers-actions">
+          <button type="button" id="seProcAddLayer" class="proc-btn" title="新建一个空图层，并设为当前图层">
+            <span class="material-symbols-outlined" aria-hidden="true">add</span>新建图层
+          </button>
+          <button type="button" id="seProcRemoveLayer" class="proc-btn"
+                  title="删除当前图层；层里的元素会迁到相邻的未锁图层（不会丢元素）">
+            <span class="material-symbols-outlined" aria-hidden="true">delete</span>删当前图层
+          </button>
+          <!-- 「重新布局」= 忘掉手摆位置，回到后端按工艺顺序算出的坐标。
+               为什么必须由人点：手摆位置是粘的（有保存坐标就一律用保存的），
+               没有这个入口，后端改了排布算法老图永远看不到新布局；但也不能做成
+               自动的 —— 拖了半小时的排版被一次刷新清掉是最招人恨的"贴心"。 -->
+          <button type="button" id="seProcRelayout" class="proc-btn"
+                  title="清掉本图的手摆位置，回到按工艺顺序自动生成的布局（图层归属保留）">
+            <span class="material-symbols-outlined" aria-hidden="true">auto_awesome_motion</span>重新布局
+          </button>
+        </div>
+      </div>
+    </details>
+    <div id="seProcessCanvas" class="proc-canvas" tabindex="0"
+         aria-label="组态图画布：工序卡片可拖动，位置会自动保存"></div>
+    <p id="seProcessEmpty" class="proc-empty" role="status">正在准备组态图…</p>
+  </div>
+
+  <p id="seProcessSummary" class="proc-sr" role="status" aria-live="polite"></p>
+  <!-- 动态状态行（当前几倍、是缩略图还是可读档、下一步点哪）。
+       操作说明拆到下面那条静态行里 —— 状态是变化的，说明是固定的，
+       混在一行会导致每次状态更新都把"能拖"这句话重复刷一遍。 -->
+  <!-- 初始文案必须**写在一行里**：多行的话 textContent 里会带换行与缩进，
+       读屏念出来是"空白 选一条工艺路线… 空白"（验收时也是这么读到的）。 -->
+  <p id="seProcessNotice" class="proc-hint" role="status" aria-live="polite">选一条工艺路线，按工序顺序自动生成组态图。</p>
+  <p class="proc-hint proc-hint-fixed">工序名与顺序来自工艺路线，这里只调整位置（拖完自动保存）。</p>
+</section>

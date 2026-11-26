@@ -1,0 +1,55 @@
+/* 后台（DaisyUI）的字体修正（2026-10-23）
+
+## 为什么需要这个文件
+
+django-daisy 的 base.html 里给 body 写的是：
+
+    body { font-family: body-font, sans-serif }
+
+`body-font` 是它 Tailwind 配置里的一个**别名**，而项目里既没有注册这个
+`@font-face`、也没定义这个 CSS 变量 —— 于是浏览器直接判定无效、
+fallback 成 `sans-serif`。实测结果：`/admin/` 的 computed font-family
+就是字面的 `"body-font, sans-serif"`，Windows 上最终落到微软雅黑。
+
+后果：**后台和作业台的中文字形不一致**。作业台用本地 Noto Sans SC 子集
+（笔画粗细已经定死），后台用系统雅黑，同一句话在两边看着不是一套字。
+而这个差异只在并排对比时明显，单看哪一边都觉得"正常"。
+
+## 为什么不直接改 templates/admin/base.html
+
+那是第三方包里的模板，升级 django-daisy 会被覆盖。
+走 `DAISY_SETTINGS["EXTRA_STYLES"]` 注入本文件，是包官方支持的扩展点，
+升级不会丢。
+
+## 为什么放在 fonts.css 之后加载
+
+本文件用的 `--font-ui` / `--font-num` 由 fonts.css 定义（那个文件是从
+作业台共用的字体源）。顺序反了的话变量取不到，会退回 var() 的兜底值。
+
+## 只覆盖 body，不碰 DaisyUI 组件内部的字体
+
+组件（按钮/表格/徽标）多半继承 body，改了 body 就够。
+个别组件若显式写了字体，那是它自己的排版意图，不该被全局覆写。
+*/
+
+body {
+  font-family: var(--font-ui,
+    "Noto Sans SC", -apple-system, "Segoe UI",
+    "PingFang SC", "Microsoft YaHei", sans-serif);
+}
+
+/* 表格与统计数字用等宽数字字体：后台大量出现「1,234 / 12.5% / 0.8」这类值，
+   比例字体下每行小数点对不齐，扫读时整列数字像在微微抖动。
+   与作业台 `--font-num` 同一套，保证两个界面数字观感一致。 */
+table,
+.table,
+dt,
+.num,
+[class*="num"] {
+  font-variant-numeric: tabular-nums;
+}
+td,
+th {
+  font-family: var(--font-num,
+    "Noto Sans SC", -apple-system, sans-serif);
+}

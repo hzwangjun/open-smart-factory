@@ -1,0 +1,491 @@
+/* =====================================================================
+   自动排产 · 甘特图视角样式
+   ---------------------------------------------------------------------
+   三条硬规矩（改本文件前先读）：
+     1. **所有选择器都以 #schedGantt 开头**。app.css 里已有 .panel/.btn/.badge
+        这些通用类，裸写 .sg-xxx 之外的任何东西都可能串到别的页面去。
+     2. **不写任何字面颜色**。柱子/图例/现在线的颜色全部来自 mes_theme.css
+        的 token 或由此 color-mix 派生 —— 深色/浅色两套主题自动跟随。
+        这里唯一的例外是 6 个"车间分类色"，它们也是从 --accent 与
+        --ok/--warn/--danger 混出来的（分类色不能只有 4 个，但也不该写死 6 个 hex）。
+     3. 表头（时间轴）要 **sticky top**，泳道头要 **sticky left**。
+        这是二维滚动里唯一能让"横向滚到第 3 个月你还知道这是哪台机台"的做法。
+   ===================================================================== */
+
+#schedGantt {
+  /* 车间分类色：6 档足够（本厂 7 个车间，但同屏出现 6 个以上的情况极少，
+     第 7 个会回绕到第 1 个色 —— 有泳道头的车间文字兜底，不会认不出来）。
+
+     ⚠ 2026-10-23 换 DaisyUI 后重做。**原做法的两个真问题**：
+       原来是「accent 混不同比例的状态色」——c1 混 ok、c2 混 warn、c3 混 danger：
+       ① **车间色借用了状态色**：红柱子到底是「淋膜车间」还是「时间冲突」？
+          而冲突/超期本来就用 danger 描边 + 斜纹表达，红柱子叠红描边根本分不清；
+       ② 6 个色全是 accent 的明度变体，**同色系区分度太低**，
+          "一眼分出哪个车间"做不到，还得回头读泳道头文字。
+
+     现在直接取 DaisyUI 主题里的**不同色相**：
+       c0..c3 = primary / secondary / accent / info（4 个真的不同色相）
+       c4..c5 = 交叉混合（扩展够 6 档）
+     三条收益：
+       · 6 个色是 6 个色相，区分度够；
+       · 全部跟着 data-theme 变 —— 切主题时车间色一起换（原来混出来的色不跟主题）；
+       · **不碰 success / warning / error**：那三个留给"状态"，
+         分类与状态用两套色，才不会互相冒充。
+
+     ⚠ 每一档都以 `--accent` 作兜底：本文件也会被独立大屏页
+       （production_screen.html）加载，那页不一定引入 daisy_themes.css，
+       没有 --dz-* 时退回 --accent，柱子至少还有颜色（不会变成透明）。
+     ⚠ color-mix 在这里安全：甘特图是 **DOM 渲染**，不是 canvas。
+       （canvas 不认 color-mix，本仓库在 ECharts 上踩过。） */
+  --sg-c0: var(--dz-primary,   var(--accent));
+  --sg-c1: var(--dz-secondary, var(--accent));
+  --sg-c2: var(--dz-accent,    var(--accent));
+  --sg-c3: var(--dz-info,      var(--accent));
+  --sg-c4: color-mix(in oklab, var(--dz-primary, var(--accent)) 50%,
+                              var(--dz-info, var(--accent)));
+  --sg-c5: color-mix(in oklab, var(--dz-secondary, var(--accent)) 50%,
+                              var(--dz-accent, var(--accent)));
+
+  --sg-row-h: 40px;
+  --sg-head-w: 176px;
+}
+
+/* ---------- 车间分类色的"最低饱和度"保障（2026-10-23）----------
+   为什么需要这层：直连 DaisyUI 主题色后，**低饱和主题会让分类失效**。
+   实测 4 个车间色的 chroma：
+       dark   : 0.233 / 0.241 / 0.152 / 0.160   ← 分得开
+       nord   : 0.077 / 0.059 / 0.062 / 0.062   ← 全是灰蓝，柱子看不出区别
+   nord 的设计取向就是低饱和，那不是 bug；但甘特图的柱子色承担的是
+   **"这是哪个车间"的分类职责**，区分度是功能需求，不是审美偏好。
+   ⇒ 用相对颜色语法把 chroma 兜到 0.15：色相仍取主题自己的（保持与主题协调），
+     只把"太灰导致分不出"这一种情况顶上来。饱和的主题（dracula/cyberpunk）原样保留。
+
+   为什么包 @supports：`oklch(from …)` 是 Chromium 119+ 才有的相对颜色语法。
+   不支持时**整条声明会失效**，柱子会变成没有颜色 —— 所以上面先写好直连主题色的
+   兜底值，这里只在支持时覆盖。宁可分区度差一点，也不能让柱子无色。 */
+@supports (color: oklch(from red l c h)) {
+  #schedGantt {
+    --sg-c0: oklch(from var(--dz-primary,   var(--accent)) l max(c, .15) h);
+    --sg-c1: oklch(from var(--dz-secondary, var(--accent)) l max(c, .15) h);
+    --sg-c2: oklch(from var(--dz-accent,    var(--accent)) l max(c, .15) h);
+    --sg-c3: oklch(from var(--dz-info,      var(--accent)) l max(c, .15) h);
+    --sg-c4: oklch(from color-mix(in oklab, var(--dz-primary, var(--accent)) 50%,
+                                              var(--dz-info, var(--accent)))
+                   l max(c, .15) h);
+    --sg-c5: oklch(from color-mix(in oklab, var(--dz-secondary, var(--accent)) 50%,
+                                              var(--dz-accent, var(--accent)))
+                   l max(c, .15) h);
+  }
+}
+
+/* ---------- 工具条 ---------- */
+#schedGantt .sg-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#schedGantt .sg-sel {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12px; color: var(--text-2);
+}
+/* 记录下拉给固定上限宽：历史记录时间+策略+张数三段的文案很长，
+   不封顶会把工具条挤成两行（右栏按钮被推到下一行，看着像掉了一个）。 */
+#schedGantt .sg-sel select { max-width: 340px; }
+
+/* 缩放三档：沿用项目既有的 .seg 分段控件观感，只补尺寸 */
+#schedGantt .sg-zoom .seg-btn { padding: 3px 9px; font-size: 12px; }
+
+/* ---------- 统计条 ---------- */
+#schedGantt .sg-stats {
+  display: flex; flex-wrap: wrap; align-items: stretch; gap: 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-2);
+}
+#schedGantt .sg-stat {
+  display: flex; flex-direction: column; justify-content: center; gap: 1px;
+  padding: 7px 14px; min-width: 78px;
+  border-right: 1px solid var(--line);
+}
+#schedGantt .sg-stat span { font-size: 11px; color: var(--text-3); white-space: nowrap; }
+#schedGantt .sg-stat b {
+  font-size: 17px; font-weight: 600; color: var(--text);
+  font-variant-numeric: tabular-nums; line-height: 1.15; white-space: nowrap;
+}
+#schedGantt .sg-stat b small { font-size: 11px; font-weight: 400; color: var(--text-3); margin-left: 2px; }
+#schedGantt .sg-stat.is-warn b { color: var(--warn); }
+#schedGantt .sg-stat.is-bad b { color: var(--danger); }
+
+/* 图例：车间色块 + 名称，和统计条同一行（读图第一件事是"颜色是什么车间"） */
+#schedGantt .sg-legend {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  padding: 7px 14px; margin-left: auto;
+}
+#schedGantt .sg-legend i {
+  display: inline-block; width: 10px; height: 10px; border-radius: 2px;
+  margin-right: 4px; vertical-align: -1px;
+}
+#schedGantt .sg-legend span { font-size: 11.5px; color: var(--text-2); white-space: nowrap; }
+
+/* ---------- 滚动容器 ----------
+   **纵向：可用高度是量出来的，不是猜出来的。**
+   `--sg-avail-h` 由 schedGanttFitBox() 量 `.sg-scroll` 的上边到窗口下沿
+   （扣掉页面底部留白）后写到行内 style 上，见 static/js/app.js。
+   之前写死 `min(660px, calc(100vh - 300px))` 的两个后果：
+     · 660 这个魔法数在 1080p 上一屏白白空出 120px 以上；
+     · "减 300" 是拍的，换个主题/字号/窗口，那 300 就不对了。
+   现在是 `max-height: min(需要高度, 可用高度)`：泳道少 → 容器跟着内容高，
+   泳道多 → 到可用高度为止，**在容器内部滚**（不改整页滚）。
+   兜底 70vh 只脚本还没量完的那一帧有效，不会滞留。
+   行高由引擎按"撑满可用高"放大（40~56px，见 app.js 的 SG_ROW_H_MAX），
+   所以泳道少的时候不是靠留白把区域填满，而是把行撑开。 */
+#schedGantt .sg-scroll {
+  position: relative;
+  overflow: auto;
+  height: auto;
+  max-height: var(--sg-avail-h, 70vh);
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  overscroll-behavior: contain;   /* 滚到底不要把整页一起带走（大屏上会误操作） */
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+#schedGantt .sg-scroll::-webkit-scrollbar { width: 10px; height: 10px; }
+#schedGantt .sg-scroll::-webkit-scrollbar-track { background: transparent; }
+#schedGantt .sg-scroll::-webkit-scrollbar-thumb {
+  background: var(--line-strong); border-radius: 5px;
+}
+/* 画布：**至少和可用高度一样高**，并且泳道结束之后的那一段也要看得出时间列。
+   为什么要 min-height：只有 5 条泳道时内容只有 328px，卡片就在那里结束，
+   下面一大片页面底色 —— 用户的原话是"下方还有 300px 空白"。
+   为什么还要下面的网格：只是把卡片拉高、留一块纯色，看着还是像"没加载完"；
+   把时间列的竖线一直画到底，读起来就是"还有很多空机位"，这才是排产板该有的样子。
+   注意 ::before 从 --sg-head-w 开始，和泳道轨道的网格**同一条起跑线**，
+   否则两套网格会错开半格，看着像多画了一列。 */
+#schedGantt .sg-canvas { position: relative; min-height: var(--sg-avail-h, 0px); }
+/* clip 掉右端外挂的内容，避免"假横向滚动条"（这是同一个坑的第二次踩）：
+   窄柱的工单号角标是 left: calc(100% + 4px) 挂在柱右外侧的；
+   当最后一道工序很短、又恰好落在轴末端时，角标会顶出画布 8~10px，
+   于是 .sg-scroll 的 scrollWidth 比 clientWidth 大 9px —— 在 fit 档（轨道宽
+   = 可用宽）这种现象**只可能来自溢出物**，不可能是设计意图。
+
+   ⚠ 触发条件（有意为之，不是 bug）：
+     最后一道工序很短（柱宽 <64px）且落在轴末端 → 该角标右伸约 9px 被裁。
+     被裁掉的是"工单号末位几个像素"，信息不丢：柱子的 title / aria-label 都带
+     完整工单号，角标本身 aria-hidden="true"（纯视觉副本，避免读屏念两遍）。
+     若客户反馈"工单号末位不可读" → 那时才做 flip（角标翻到柱左侧），
+     成本 = js 引擎出 flip 标记 + 模板加 class + 本文件，三个已交付文件。
+
+   ⚠ 为什么是 clip 不是 hidden：下一个人看到 overflow 会本能想改成 hidden，
+     但 hidden 会建立新的滚动容器，泳道头 sticky left 与时间轴 sticky top
+     就不再相对 .sg-scroll 生效；clip 不建立滚动容器（实测竖滚后
+     axisTop 261.5 → 261.5、headLeft 249 → 249 均未变）。
+   代价：那一个角标的最右 9px 被裁掉 —— 但它在修之前也只有 9px 露在外面，
+   为它让整张图多一条横向滚动条，是把"读不到的字"换成了"走样的尺子"。 */
+#schedGantt .sg-canvas { overflow: clip; }
+#schedGantt .sg-canvas::before {
+  content: ""; position: absolute; z-index: 0;
+  left: var(--sg-head-w, 176px); right: 0; top: 0; bottom: 0;
+  pointer-events: none;
+  background-image: linear-gradient(to right, var(--line) 1px, transparent 1px);
+  background-size: var(--sg-step, 96px) 100%;
+  background-position: 0 0;
+}
+/* 泳道与柱子都在网格之上（::before 是 z-index:0 的定位元素，
+   柱子 z-index:12、泳道头 z-index:20，都不受影响 —— 不需要给 .sg-lane 加
+   z-index，那会造出多余的层叠上下文，sticky 的行为会变得难以推理）。 */
+
+/* ---------- 顶部时间轴（sticky top） ---------- */
+#schedGantt .sg-axis {
+  position: sticky; top: 0; z-index: 30;
+  display: flex; align-items: stretch;
+  height: 48px;
+  background: var(--head-bg);
+  border-bottom: 1px solid var(--line-strong);
+}
+#schedGantt .sg-axis-corner {
+  position: sticky; left: 0; z-index: 31;
+  flex: 0 0 var(--sg-head-w); width: var(--sg-head-w);
+  display: flex; align-items: center; gap: 6px;
+  padding: 0 10px;
+  background: var(--head-bg);
+  border-right: 1px solid var(--line-strong);
+  font-size: 11.5px; color: var(--text-3); white-space: nowrap;
+}
+#schedGantt .sg-axis-corner b { color: var(--text-2); font-weight: 600; }
+/* 轨道宽度由 canvas 上的 --sg-track-w 统一给（布局引擎算出来的像素宽）。
+   为什么不用 width:100%：甘特图的宽度是"时间跨度 × 像素/分钟"，与容器无关；
+   用百分比会让缩小窗口时柱子被压扁，而刻度标签还按原像素排 —— 两者立刻错位，
+   而且同一张计划在窗口变宽时刻度会跟着变，图就不再是"时间的地图"了。
+   **"铺满"这件事交给 fit 档去改那个 px/min 系数，不在这里拉宽度。** */
+#schedGantt .sg-axis-ticks {
+  position: relative; flex: 0 0 var(--sg-track-w, 800px);
+  width: var(--sg-track-w, 800px); height: 100%;
+  /* 最后一格刻度的文字会越过轨道右边缘 30~40px。不裁掉的话 scrollWidth 会比
+     clientWidth 大 → 出现一条**假的横向滚动条**，"适应"看起来就是没适应。
+     裁掉只损失"贴着右边缘那一格标签的尾巴"，不损失任何刻度线。
+     这里没有 sticky 子元素，所以 overflow:hidden 造出的滚动容器不会影响吸附。 */
+  overflow: hidden;
+}
+#schedGantt .sg-tick {
+  position: absolute; top: 0; bottom: 0;
+  border-left: 1px solid var(--line);
+  padding-left: 5px;
+  display: flex; flex-direction: column; justify-content: center; gap: 1px;
+  white-space: nowrap;
+}
+#schedGantt .sg-tick.is-day { border-left-color: var(--line-strong); }
+#schedGantt .sg-tick b { font-size: 11px; font-weight: 600; color: var(--text-2); line-height: 1; }
+#schedGantt .sg-tick i {
+  font-style: normal; font-size: 11px; color: var(--text-3); line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+#schedGantt .sg-tick.is-day i { color: var(--text-2); }
+
+/* ---------- 泳道 ---------- */
+#schedGantt .sg-lane {
+  display: flex; align-items: stretch;
+  border-bottom: 1px solid var(--line);
+}
+#schedGantt .sg-lane:hover .sg-lane-head { background: var(--panel-hover); }
+
+#schedGantt .sg-lane-head {
+  position: sticky; left: 0; z-index: 20;
+  flex: 0 0 var(--sg-head-w); width: var(--sg-head-w);
+  display: flex; flex-direction: column; justify-content: center; gap: 2px;
+  padding: 4px 8px 4px 10px;
+  background: var(--panel);
+  border-right: 1px solid var(--line-strong);
+}
+#schedGantt .sg-lane-head b {
+  font-size: 12px; font-weight: 600; color: var(--text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+#schedGantt .sg-lane-head small {
+  font-size: 10.5px; color: var(--text-3);
+  display: flex; align-items: center; gap: 4px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+#schedGantt .sg-lane-head i {
+  flex: 0 0 auto; width: 8px; height: 8px; border-radius: 2px;
+}
+
+/* 轨道：网格线用 repeating background 画，不生成 DOM。
+   一个 100 根柱子的方案里有 1000+ 条网格线，用 div 会白白多 1000 个节点。 */
+#schedGantt .sg-lane-track {
+  position: relative;
+  flex: 0 0 var(--sg-track-w, 800px); width: var(--sg-track-w, 800px);
+  background-image: linear-gradient(to right, var(--line) 1px, transparent 1px);
+  background-size: var(--sg-step, 96px) 100%;
+  background-position: 0 0;
+}
+#schedGantt .sg-lane:nth-child(even) .sg-lane-track {
+  background-color: color-mix(in srgb, var(--panel-2) 55%, transparent);
+}
+
+/* 车间分类色（类名由布局引擎给，见 computeLayout 的 colorClass） */
+#schedGantt .sg-c0 { --sg-c: var(--sg-c0); }
+#schedGantt .sg-c1 { --sg-c: var(--sg-c1); }
+#schedGantt .sg-c2 { --sg-c: var(--sg-c2); }
+#schedGantt .sg-c3 { --sg-c: var(--sg-c3); }
+#schedGantt .sg-c4 { --sg-c: var(--sg-c4); }
+#schedGantt .sg-c5 { --sg-c: var(--sg-c5); }
+#schedGantt .sg-lane-head i,
+#schedGantt .sg-legend i { background: var(--sg-c, var(--accent)); }
+
+/* ---------- 柱子 ----------
+   观感定调：**弱填充 + 左侧 3px 实心条**。
+   为什么不做成大块实色：一张图上有上百根柱子时，实色会把"间隙"吃掉，
+   看起来像一条连续的色带，反而读不出"这台机台中间空了 2 小时"。
+   状态区分靠**边框与纹理**，不靠换填充色（换色会和车间色打架）。 */
+#schedGantt .sg-bar {
+  position: absolute; z-index: 12;
+  height: 26px; overflow: visible;
+  display: flex; align-items: center;
+  padding: 0 6px 0 7px;
+  border: 1px solid color-mix(in srgb, var(--sg-c, var(--accent)) 55%, var(--line));
+  border-left: 3px solid var(--sg-c, var(--accent));
+  border-radius: 4px;
+  background: color-mix(in oklab, var(--sg-c, var(--accent)) 22%, var(--panel));
+  color: var(--text);
+  font-size: 11px; line-height: 1.15;
+  cursor: default;
+  text-align: left;
+  transform-origin: left center;
+  animation: sgBarIn 260ms cubic-bezier(.2, .7, .3, 1) both;
+  animation-delay: calc(var(--sg-i, 0) * 8ms);
+  /* 2026-10-23 加过渡：悬停/聚焦时颜色与位移平滑变化，不"啪"地跳。
+     ⚠ 位移用 `translate` **独立属性**而不是 `transform`：
+       上面那条入场动画是 `transform: scaleX(...)` + `fill-mode: both`，
+       动画结束后 transform 仍被动画占用 → 再写 `transform: translateY(-1px)`
+       会被动画覆盖掉，表现是"hover 完全没反应"，而且查不出原因。 */
+  transition: filter .14s ease, translate .14s ease, box-shadow .14s ease;
+}
+@keyframes sgBarIn {
+  from { opacity: 0; transform: scaleX(.35); }
+  to   { opacity: 1; transform: scaleX(1); }
+}
+#schedGantt .sg-bar:hover {
+  z-index: 14;
+  filter: brightness(1.08);
+  translate: 0 -1px;   /* 轻微上浮：给"当前指到的是这一根"的反馈 */
+  box-shadow: 0 3px 10px -3px color-mix(in srgb,
+              var(--sg-c, var(--accent)) 55%, transparent);
+}
+#schedGantt .sg-bar:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px; z-index: 15;
+}
+#schedGantt .sg-bar .sg-lb {
+  display: flex; flex-direction: column; min-width: 0; gap: 1px;
+}
+#schedGantt .sg-bar .sg-lb b {
+  font-size: 11px; font-weight: 600; color: var(--text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+#schedGantt .sg-bar .sg-lb i {
+  font-style: normal; font-size: 10.5px; color: var(--text-2);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+/* 中等宽度（64~132px）的柱子：把工单号压到 10.5px。
+   实测 78px 宽的柱子在 11px 字号下，工单号会被截成「…1019-0…」——
+   中间的省略号让"哪个工单"这个最关键的信息变得不可读。 */
+#schedGantt .sg-bar.is-mid .sg-lb b { font-size: 10.5px; letter-spacing: -.1px; }
+/* 窄柱（<64px）：字挪到柱子右侧外挂。
+   否则 30px 宽的柱子里塞 11px 的字只能露出一个字，比不显示更误导。 */
+#schedGantt .sg-bar.is-narrow { padding-left: 4px; overflow: visible; }
+#schedGantt .sg-bar.is-narrow .sg-tag {
+  position: absolute; left: calc(100% + 4px); top: 50%;
+  transform: translateY(-50%);
+  font-size: 10.5px; color: var(--text-2); white-space: nowrap;
+  background: color-mix(in oklab, var(--panel) 78%, transparent);
+  padding: 0 3px; border-radius: 3px;
+  pointer-events: none;
+}
+
+/* 冲突：同机台时间重叠。用斜纹 + 告警色描边（不是只改颜色 ——
+   红绿色盲在车间里并不罕见，纹理是可辨识的第二通道）。 */
+#schedGantt .sg-bar.is-conflict {
+  border-color: var(--danger);
+  border-left-color: var(--danger);
+  background-image: repeating-linear-gradient(
+    45deg, transparent 0 5px,
+    color-mix(in srgb, var(--danger) 26%, transparent) 5px 10px);
+}
+/* 超期：交期之后才做完。右边加一道实心竖条 + 角标，
+   与冲突的"斜纹"区分开（两种状态可能同时出现）。 */
+#schedGantt .sg-bar.is-overdue {
+  border-right: 3px solid var(--danger);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 55%, transparent);
+}
+#schedGantt .sg-bar .sg-flag {
+  position: absolute; top: -6px; right: -5px;
+  font-size: 9.5px; line-height: 1;
+  padding: 1px 3px; border-radius: 3px;
+  background: var(--danger); color: var(--bg);
+  font-weight: 700; letter-spacing: .2px;
+}
+
+/* ---------- 依赖线（SVG overlay） ---------- */
+#schedGantt .sg-links {
+  position: absolute; z-index: 11;
+  overflow: visible; pointer-events: none;
+}
+/* 依赖线在视觉上必须"退后一层"：
+   它解释顺序，不该和柱子抢注意力。实线会显得像"约束很硬"，
+   而排产的工序先后本来就允许有等待，所以用细虚线 + 低不透明度。 */
+#schedGantt .sg-link {
+  fill: none; stroke: var(--text-3); stroke-width: 1px;
+  stroke-dasharray: 3 3; opacity: .55;
+}
+#schedGantt .sg-link.is-bad { stroke: var(--danger); stroke-dasharray: 2 3; opacity: .8; }
+#schedGantt .sg-arrow { fill: var(--text-3); }
+#schedGantt .sg-link.is-bad + .sg-arrow { fill: var(--danger); }
+
+/* ---------- 现在竖线 ----------
+   位置只给 x（内联 style），颜色/粗细全在 CSS：
+   内联样式里一旦写色值，深色模式就会有一条"看不见的线"。
+
+   z-index 必须**高于时间轴（30）**：竖线从画布顶边开始画，若压在轴下面，
+   轴上那截连同"现在"标签会被轴头整个盖住 —— 实测就是"红虚线在泳道里，
+   但顶端看不到任何标记"，用户不知道这条线是什么。 */
+#schedGantt .sg-now {
+  position: absolute; top: 0; bottom: 0; width: 0; z-index: 32;
+  border-left: 1px dashed var(--danger);
+  pointer-events: none;
+}
+/* 顶部小箭头（菱形引脚）代替文字标签：
+   文字标签压住刻度的日期，而"现在几点"这件事放在统计条里更好读。 */
+#schedGantt .sg-now::before {
+  content: ""; position: absolute; top: 0; left: -4px;
+  width: 8px; height: 8px;
+  background: var(--danger);
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg);
+  box-shadow: 0 1px 3px rgb(0 0 0 / .35);
+}
+#schedGantt .sg-stat.is-now b { color: var(--danger); }
+
+/* ---------- 悬停 / 聚焦提示 ----------
+   position:fixed + 内联 left/top：柱子可能在滚动容器里，
+   用 absolute 会被 overflow 裁掉（贴边那几根永远看不到提示）。 */
+#schedGantt .sg-tip {
+  position: fixed; z-index: 300;
+  min-width: 190px; max-width: 300px;
+  padding: 8px 10px;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  box-shadow: var(--shadow, 0 6px 20px rgba(0, 0, 0, .3));
+  font-size: 11.5px; line-height: 1.55;
+  pointer-events: none;
+}
+#schedGantt .sg-tip b { display: block; font-size: 12.5px; margin-bottom: 3px; }
+#schedGantt .sg-tip dl { display: grid; grid-template-columns: auto 1fr; gap: 1px 8px; margin: 0; }
+#schedGantt .sg-tip dt { color: var(--text-3); }
+#schedGantt .sg-tip dd { margin: 0; color: var(--text); font-variant-numeric: tabular-nums; }
+#schedGantt .sg-tip .sg-tip-flag { color: var(--danger); font-weight: 600; }
+
+/* ---------- 三态（加载 / 空 / 错） ----------
+   三者给同一个位置的同一块区域：用户不需要分别去找"现在是什么状态"。 */
+#schedGantt .sg-state {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 6px; padding: 34px 16px; text-align: center;
+  color: var(--text-3); font-size: 12.5px;
+}
+#schedGantt .sg-state .material-symbols-outlined { font-size: 30px; color: var(--text-3); }
+#schedGantt .sg-state b { font-size: 14px; color: var(--text); font-weight: 600; }
+#schedGantt .sg-state p { margin: 0; max-width: 640px; line-height: 1.6; }
+#schedGantt .sg-state.is-bad .material-symbols-outlined,
+#schedGantt .sg-state.is-bad b { color: var(--danger); }
+#schedGantt .sg-state code {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 11px; padding: 1px 4px; border-radius: 3px;
+  background: var(--panel-2); color: var(--text-2);
+}
+
+/* 单工单/单工序的"说真话"提示条：一根柱子不是 bug，是数据事实。
+   用 info 色而不是 warn：这不是异常，只是信息量少。 */
+#schedGantt .sg-thin {
+  display: flex; align-items: flex-start; gap: 8px;
+  padding: 8px 12px; font-size: 12px; line-height: 1.55;
+  color: var(--text-2);
+  background: var(--info-bg, var(--panel-2));
+  border-bottom: 1px solid var(--line);
+}
+#schedGantt .sg-thin .material-symbols-outlined { font-size: 16px; color: var(--accent); }
+
+/* ---------- 尊重"减少动态" ----------
+   关掉入场动画的同时把 transform 复位：只写 animation:none 时，
+   某些浏览器会保留动画结束帧的 transform，柱子会缩在 35% 宽度上。 */
+@media (prefers-reduced-motion: reduce) {
+  #schedGantt .sg-bar {
+    animation: none !important;
+    transform: none !important;
+    opacity: 1 !important;
+  }
+}
+
+/* 窄屏（<1100px）：泳道头只留机台编码，把横向空间让给时间轴。
+   ⚠ 这里**不再改 --sg-head-w**：那个变量由引擎算出、写在 .sg-canvas 的行内
+   style 上（行内优先级高于媒体查询），改了也不生效 —— 留着只会让下一个维护的人
+   以为窄屏的泳道头是 140px，然后按错的值去算可用宽。 */
+@media (max-width: 1100px) {
+  #schedGantt .sg-lane-head small { display: none; }  /* 只留机台编码 */
+}

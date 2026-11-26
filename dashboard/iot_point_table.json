@@ -1,0 +1,934 @@
+{
+  "_readme": [
+    "七源设备采集点表（demo，纸制包装行业）—— 改本文件后重跑命令即可。",
+    "命令：python manage.py seed_iot_point_table --reset",
+    "业务依据：厦门吉宏（吉鸿）纸制快消品包装；工艺 淋膜→分切→印刷→模切→成型→包装。",
+    "行业点位出处：封箱/包装线(数之能/WideIOT)、模切与糊盒(纸包装厂设备清单)、",
+    "  纸杯线(明国机械:淋膜/分切/印刷/模切/成型/包装)、彩盒线(切纸/印刷/覆膜/模切/糊盒)。",
+    "⚠ 视觉系统与集中供胶**不在此表**：视觉是一整套系统(走 API)、供胶是辅材供应(物料域)，",
+    "   见 docs/business_reassessment.md §3.1/§3.2。"
+  ],
+  "version": "point-table-demo-1.0",
+  "source_note": "行业调研 demo 点表（纸制包装），非现场实际点表；现场点表到位后替换本文件重跑即可",
+  "equipment_types": {
+    "COATING": {
+      "name": "淋膜机",
+      "points": [
+        {
+          "identifier": "run_status",
+          "name": "运行状态",
+          "unit": "枚举",
+          "data_type": "int",
+          "range": [
+            0,
+            2
+          ],
+          "freq_hz": 1,
+          "enums": [
+            "停机",
+            "运行",
+            "故障"
+          ]
+        },
+        {
+          "identifier": "line_speed",
+          "name": "线速",
+          "unit": "m/min",
+          "data_type": "float",
+          "range": [
+            80,
+            200
+          ],
+          "freq_hz": 1
+        },
+        {
+          "identifier": "film_thickness",
+          "name": "膜厚",
+          "unit": "μm",
+          "data_type": "float",
+          "range": [
+            12,
+            30
+          ],
+          "freq_hz": 1
+        },
+        {
+          "identifier": "drum_temp",
+          "name": "辊温",
+          "unit": "℃",
+          "data_type": "float",
+          "range": [
+            80,
+            120
+          ],
+          "freq_hz": 1
+        },
+        {
+          "identifier": "tension",
+          "name": "张力",
+          "unit": "N",
+          "data_type": "float",
+          "range": [
+            50,
+            200
+          ],
+          "freq_hz": 1
+        },
+        {
+          "identifier": "output_meters",
+          "name": "累计米数",
+          "unit": "m",
+          "data_type": "int",
+          "range": [
+            5000,
+            60000
+          ],
+          "freq_hz": 0.2
+        },
+        {
+          "identifier": "fault_code",
+          "name": "故障代码",
+          "unit": "码",
+          "data_type": "string",
+          "range": [],
+          "freq_hz": 0.5
+        }
+      ]
+    },
+    "SLITTER": {
+      "name": "分切机",
+      "points": [
+        {
+          "identifier": "line_speed",
+          "name": "分切速度",
+          "unit": "m/min",
+          "data_type": "float",
+          "range": [
+            100,
+            300
+          ],
+          "freq_hz": 1
+        },
+        {
+          "identifier": "width_tolerance",
+          "name": "分切精度",
+          "unit": "mm",
+          "data_type": "float",
+          "range": [
+            -0.5,
+            0.5
+          ],
+          "freq_hz": 1
+        },
+        {
+          "identifier": "roll_count",
+          "name": "成品卷数",
+          "unit": "卷",
+          "data_type": "int",
+          "range": [
+            10,
+            120
+          ],
+          "freq_hz": 0.2
+        },
+        {
+          "identifier": "tension",
+          "name": "张力",
+          "unit": "N",
+          "data_type": "float",
+          "range": [
+            30,
+            150
+          ],
+          "freq_hz": 1
+        }
+      ]
+    },
+    "PRINTER": {
+      "name": "印刷机",
+      "points": [
+        {
+          "identifier": "run_status",
+          "name": "运行状态",
+          "unit": "枚举",
+          "data_type": "int",
+          "range": [
+            0,
+            2
+          ],
+          "freq_hz": 1,
+          "enums": [
+            "停机",
+            "运行",
+            "故障"
+          ]
+        },
+        {
+          "identifier": "print_speed",
+          "name": "印速",
+          "unit": "张/h",
+          "data_type": "float",
+          "range": [
+            6000,
+            15000
+          ],
+          "freq_hz": 0.5
+        },
+        {
+          "identifier": "register_error",
+          "name": "套印偏差",
+          "unit": "mm",
+          "data_type": "float",
+          "range": [
+            0,
+            0.15
+          ],
+          "freq_hz": 1
+        },
+        {
+          "identifier": "ink_consumption",
+          "name": "墨量消耗",
+          "unit": "kg/h",
+          "data_type": "float",
+          "range": [
+            2,
+            8
+          ],
+          "freq_hz": 0.2
+        },
+        {
+          "identifier": "color_deviation",
+          "name": "色差 ΔE",
+          "unit": "ΔE",
+          "data_type": "float",
+          "range": [
+            0,
+            3
+          ],
+          "freq_hz": 0.5
+        },
+        {
+          "identifier": "output_sheets",
+          "name": "累计印张",
+          "unit": "张",
+          "data_type": "int",
+          "range": [
+            1000,
+            80000
+          ],
+          "freq_hz": 0.2
+        },
+        {
+          "identifier": "fault_code",
+          "name": "故障代码",
+          "unit": "码",
+          "data_type": "string",
+          "range": [],
+          "freq_hz": 0.5
+        }
+      ]
+    },
+    "DIE_CUTTER": {
+      "name": "模切机",
+      "points": [
+        {
+          "identifier": "run_status",
+          "name": "运行状态",
+          "unit": "枚举",
+          "data_type": "int",
+          "range": [
+            0,
+            2
+          ],
+          "freq_hz": 1,
+          "enums": [
+            "停机",
+            "运行",
+            "故障"
+          ]
+        },
+        {
+          "identifier": "stroke_rate",
+          "name": "冲次",
+          "unit": "次/min",
+          "data_type": "float",
+          "range": [
+            20,
+            60
+          ],
+          "freq_hz": 1
+        },
+        {
+          "identifier": "cut_pressure",
+          "name": "模切压力",
+          "unit": "t",
+          "data_type": "float",
+          "range": [
+            80,
+            200
+          ],
+          "freq_hz": 1
+        },
+        {
+          "identifier": "cut_precision",
+          "name": "模切精度",
+          "unit": "mm",
+          "data_type": "float",
+          "range": [
+            0,
+            0.3
+          ],
+          "freq_hz": 1
+        },
+        {
+          "identifier": "output_count",
+          "name": "累计模切",
+          "unit": "张",
+          "data_type": "int",
+          "range": [
+            1000,
+            50000
+          ],
+          "freq_hz": 0.2
+        },
+        {
+          "identifier": "fault_code",
+          "name": "故障代码",
+          "unit": "码",
+          "data_type": "string",
+          "range": [],
+          "freq_hz": 0.5
+        }
+      ]
+    },
+    "CUP_MACHINE": {
+      "name": "纸杯机",
+      "points": [
+        {
+          "identifier": "run_status",
+          "name": "运行状态",
+          "unit": "枚举",
+          "data_type": "int",
+          "range": [
+            0,
+            2
+          ],
+          "freq_hz": 1,
+          "enums": [
+            "停机",
+            "运行",
+            "故障"
+          ]
+        },
+        {
+          "identifier": "speed",
+          "name": "成型速度",
+          "unit": "只/min",
+          "data_type": "float",
+          "range": [
+            60,
+            180
+          ],
+          "freq_hz": 1
+        },
+        {
+          "identifier": "output_count",
+          "name": "累计产量",
+          "unit": "只",
+          "data_type": "int",
+          "range": [
+            5000,
+            120000
+          ],
+          "freq_hz": 0.2
+        },
+        {
+          "identifier": "cycle_time",
+          "name": "节拍",
+          "unit": "s",
+          "data_type": "float",
+          "range": [
+            0.3,
+            1.0
+          ],
+          "freq_hz": 1
+        },
+        {
+          "identifier": "seal_temp",
+          "name": "封合温度",
+          "unit": "℃",
+          "data_type": "float",
+          "range": [
+            150,
+            220
+          ],
+          "freq_hz": 1
+        },
+        {
+          "identifier": "motor_current",
+          "name": "电机电流",
+          "unit": "A",
+          "data_type": "float",
+          "range": [
+            2,
+            8
+          ],
+          "freq_hz": 2
+        },
+        {
+          "identifier": "fault_code",
+          "name": "故障代码",
+          "unit": "码",
+          "data_type": "string",
+          "range": [],
+          "freq_hz": 0.5
+        }
+      ]
+    },
+    "PAPER_BAG": {
+      "name": "纸袋机",
+      "points": [
+        {
+          "identifier": "run_status",
+          "name": "运行状态",
+          "unit": "枚举",
+          "data_type": "int",
+          "range": [
+            0,
+            2
+          ],
+          "freq_hz": 1,
+          "enums": [
+            "停机",
+            "运行",
+            "故障"
+          ]
+        },
+        {
+          "identifier": "speed",
+          "name": "制袋速度",
+          "unit": "只/min",
+          "data_type": "float",
+          "range": [
+            40,
+            120
+          ],
+          "freq_hz": 1
+        },
+        {
+          "identifier": "output_count",
+          "name": "累计产量",
+          "unit": "只",
+          "data_type": "int",
+          "range": [
+            3000,
+            60000
+          ],
+          "freq_hz": 0.2
+        },
+        {
+          "identifier": "cycle_time",
+          "name": "节拍",
+          "unit": "s",
+          "data_type": "float",
+          "range": [
+            0.5,
+            1.5
+          ],
+          "freq_hz": 1
+        },
+        {
+          "identifier": "glue_temp",
+          "name": "胶温",
+          "unit": "℃",
+          "data_type": "float",
+          "range": [
+            120,
+            180
+          ],
+          "freq_hz": 1
+        },
+        {
+          "identifier": "motor_current",
+          "name": "电机电流",
+          "unit": "A",
+          "data_type": "float",
+          "range": [
+            2,
+            7
+          ],
+          "freq_hz": 2
+        },
+        {
+          "identifier": "fault_code",
+          "name": "故障代码",
+          "unit": "码",
+          "data_type": "string",
+          "range": [],
+          "freq_hz": 0.5
+        }
+      ]
+    },
+    "BOX_GLUER": {
+      "name": "糊盒机",
+      "points": [
+        {
+          "identifier": "run_status",
+          "name": "运行状态",
+          "unit": "枚举",
+          "data_type": "int",
+          "range": [
+            0,
+            2
+          ],
+          "freq_hz": 1,
+          "enums": [
+            "停机",
+            "运行",
+            "故障"
+          ]
+        },
+        {
+          "identifier": "speed",
+          "name": "糊盒速度",
+          "unit": "只/min",
+          "data_type": "float",
+          "range": [
+            60,
+            200
+          ],
+          "freq_hz": 1
+        },
+        {
+          "identifier": "output_count",
+          "name": "累计产量",
+          "unit": "只",
+          "data_type": "int",
+          "range": [
+            5000,
+            80000
+          ],
+          "freq_hz": 0.2
+        },
+        {
+          "identifier": "glue_amount",
+          "name": "上胶量",
+          "unit": "g/只",
+          "data_type": "float",
+          "range": [
+            0.1,
+            1.0
+          ],
+          "freq_hz": 1
+        },
+        {
+          "identifier": "fold_accuracy",
+          "name": "折线精度",
+          "unit": "mm",
+          "data_type": "float",
+          "range": [
+            0,
+            0.5
+          ],
+          "freq_hz": 1
+        },
+        {
+          "identifier": "fault_code",
+          "name": "故障代码",
+          "unit": "码",
+          "data_type": "string",
+          "range": [],
+          "freq_hz": 0.5
+        }
+      ]
+    },
+    "CASE_PACKER": {
+      "name": "装箱机",
+      "points": [
+        {
+          "identifier": "pack_speed",
+          "name": "装箱速度",
+          "unit": "箱/min",
+          "data_type": "float",
+          "range": [
+            8,
+            20
+          ],
+          "freq_hz": 1
+        },
+        {
+          "identifier": "output_count",
+          "name": "累计装箱",
+          "unit": "箱",
+          "data_type": "int",
+          "range": [
+            100,
+            5000
+          ],
+          "freq_hz": 0.2
+        },
+        {
+          "identifier": "label_accuracy",
+          "name": "贴标精度",
+          "unit": "mm",
+          "data_type": "float",
+          "range": [
+            0.5,
+            2.0
+          ],
+          "freq_hz": 1
+        },
+        {
+          "identifier": "fault_code",
+          "name": "故障代码",
+          "unit": "码",
+          "data_type": "string",
+          "range": [],
+          "freq_hz": 0.5
+        }
+      ]
+    },
+    "PALLETIZER": {
+      "name": "码垛机",
+      "points": [
+        {
+          "identifier": "shift_output",
+          "name": "班产量",
+          "unit": "垛",
+          "data_type": "int",
+          "range": [
+            30,
+            300
+          ],
+          "freq_hz": 0.2
+        },
+        {
+          "identifier": "day_output",
+          "name": "日产量",
+          "unit": "垛",
+          "data_type": "int",
+          "range": [
+            100,
+            1000
+          ],
+          "freq_hz": 0.1
+        },
+        {
+          "identifier": "cycle_time",
+          "name": "单垛节拍",
+          "unit": "s",
+          "data_type": "float",
+          "range": [
+            12,
+            25
+          ],
+          "freq_hz": 1
+        },
+        {
+          "identifier": "stop_reason",
+          "name": "停机原因",
+          "unit": "枚举",
+          "data_type": "int",
+          "range": [
+            0,
+            3
+          ],
+          "freq_hz": 0.5,
+          "enums": [
+            "无",
+            "故障",
+            "待料",
+            "换型"
+          ]
+        },
+        {
+          "identifier": "run_time",
+          "name": "运行时间",
+          "unit": "min",
+          "data_type": "float",
+          "range": [
+            100,
+            600
+          ],
+          "freq_hz": 0.1
+        },
+        {
+          "identifier": "fault_code",
+          "name": "故障代码",
+          "unit": "码",
+          "data_type": "string",
+          "range": [],
+          "freq_hz": 0.5
+        }
+      ]
+    }
+  },
+  "shared_equipment": {
+    "AGV": {
+      "name": "AGV 搬运车",
+      "points": [
+        {
+          "identifier": "pos_x",
+          "name": "坐标 X",
+          "unit": "m",
+          "data_type": "float",
+          "range": [
+            0,
+            100
+          ],
+          "freq_hz": 5,
+          "precision": "±5cm"
+        },
+        {
+          "identifier": "pos_y",
+          "name": "坐标 Y",
+          "unit": "m",
+          "data_type": "float",
+          "range": [
+            0,
+            80
+          ],
+          "freq_hz": 5,
+          "precision": "±5cm"
+        },
+        {
+          "identifier": "heading",
+          "name": "航向角",
+          "unit": "°",
+          "data_type": "float",
+          "range": [
+            0,
+            360
+          ],
+          "freq_hz": 5,
+          "precision": "±2°"
+        },
+        {
+          "identifier": "speed",
+          "name": "速度",
+          "unit": "m/s",
+          "data_type": "float",
+          "range": [
+            0,
+            2
+          ],
+          "freq_hz": 5
+        },
+        {
+          "identifier": "battery",
+          "name": "电量",
+          "unit": "%",
+          "data_type": "float",
+          "range": [
+            15,
+            100
+          ],
+          "freq_hz": 1
+        },
+        {
+          "identifier": "task_id",
+          "name": "任务 ID",
+          "unit": "串",
+          "data_type": "string",
+          "range": [],
+          "freq_hz": 1
+        },
+        {
+          "identifier": "task_status",
+          "name": "任务状态",
+          "unit": "枚举",
+          "data_type": "int",
+          "range": [
+            0,
+            4
+          ],
+          "freq_hz": 2,
+          "enums": [
+            "空闲",
+            "执行中",
+            "充电中",
+            "故障",
+            "等待"
+          ]
+        },
+        {
+          "identifier": "fault_code",
+          "name": "故障码",
+          "unit": "码",
+          "data_type": "string",
+          "range": [],
+          "freq_hz": 1
+        }
+      ]
+    },
+    "STACKER": {
+      "name": "堆垛机",
+      "points": [
+        {
+          "identifier": "cur_level",
+          "name": "当前层",
+          "unit": "层",
+          "data_type": "int",
+          "range": [
+            1,
+            12
+          ],
+          "freq_hz": 10,
+          "precision": "±3mm"
+        },
+        {
+          "identifier": "cur_column",
+          "name": "当前列",
+          "unit": "列",
+          "data_type": "int",
+          "range": [
+            1,
+            20
+          ],
+          "freq_hz": 10
+        },
+        {
+          "identifier": "lift_speed",
+          "name": "升降速度",
+          "unit": "m/s",
+          "data_type": "float",
+          "range": [
+            0,
+            1.5
+          ],
+          "freq_hz": 10
+        },
+        {
+          "identifier": "fork_status",
+          "name": "货叉状态",
+          "unit": "枚举",
+          "data_type": "int",
+          "range": [
+            0,
+            3
+          ],
+          "freq_hz": 10,
+          "enums": [
+            "原位",
+            "伸出",
+            "取货",
+            "放货"
+          ]
+        },
+        {
+          "identifier": "load_weight",
+          "name": "载荷重量",
+          "unit": "kg",
+          "data_type": "float",
+          "range": [
+            0,
+            1000
+          ],
+          "freq_hz": 10,
+          "precision": "≤0.5kg"
+        },
+        {
+          "identifier": "motor_current",
+          "name": "电机电流",
+          "unit": "A",
+          "data_type": "float",
+          "range": [
+            3,
+            20
+          ],
+          "freq_hz": 10
+        },
+        {
+          "identifier": "run_mode",
+          "name": "运行模式",
+          "unit": "枚举",
+          "data_type": "int",
+          "range": [
+            0,
+            2
+          ],
+          "freq_hz": 1,
+          "enums": [
+            "手动",
+            "自动",
+            "维修"
+          ]
+        },
+        {
+          "identifier": "alarm_code",
+          "name": "报警码",
+          "unit": "码",
+          "data_type": "string",
+          "range": [],
+          "freq_hz": 1
+        }
+      ]
+    },
+    "CONVEYOR": {
+      "name": "输送线",
+      "points": [
+        {
+          "identifier": "run_status",
+          "name": "运行状态",
+          "unit": "0/1",
+          "data_type": "int",
+          "range": [
+            0,
+            1
+          ],
+          "freq_hz": 2
+        },
+        {
+          "identifier": "block_signal",
+          "name": "堵料信号",
+          "unit": "0/1",
+          "data_type": "int",
+          "range": [
+            0,
+            1
+          ],
+          "freq_hz": 2
+        },
+        {
+          "identifier": "photo_sensor",
+          "name": "光电感应",
+          "unit": "0/1",
+          "data_type": "int",
+          "range": [
+            0,
+            1
+          ],
+          "freq_hz": 2
+        },
+        {
+          "identifier": "estop",
+          "name": "急停状态",
+          "unit": "0/1",
+          "data_type": "int",
+          "range": [
+            0,
+            1
+          ],
+          "freq_hz": 2
+        },
+        {
+          "identifier": "heartbeat",
+          "name": "心跳",
+          "unit": "0/1",
+          "data_type": "int",
+          "range": [
+            1,
+            1
+          ],
+          "freq_hz": 2
+        }
+      ]
+    }
+  },
+  "generation": {
+    "history_buckets": 12,
+    "history_step_sec": 60,
+    "missing_ratio": 0.02,
+    "seed": 20261118
+  }
+}

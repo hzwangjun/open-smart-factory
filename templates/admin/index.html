@@ -1,0 +1,158 @@
+{% extends "admin/base_site.html" %}
+{% load i18n unfold %}
+
+{% block title %}{{ dash_title|default:_("Dashboard") }} | {{ site_title }}{% endblock %}
+
+{% block content %}
+<div class="flex flex-col gap-6">
+
+  <div class="bg-white border border-base-200 flex flex-row items-center gap-4 p-6 rounded-default dark:bg-base-900 dark:border-base-800">
+    <div class="border border-primary-700 bg-primary-600 flex h-12 items-center justify-center rounded-default text-white w-12 shrink-0">
+      <span class="material-symbols-outlined">factory</span>
+    </div>
+    <div class="grow min-w-0">
+      <h1 class="font-semibold text-important tracking-tight text-lg dark:text-font-important-dark">{{ dash_title|default:_("Dashboard") }}</h1>
+      <p class="text-subtle text-sm">{{ dash_subtitle|default:site_title }}</p>
+    </div>
+  </div>
+
+  {% comment %}
+    排障入口提示（2026-10-19）。
+    为什么要写在首页而不是只改 UNFOLD["SITE_SUBHEADER"]：
+    这个首页是项目自定义的（它只 extends base_site，顶卡自己画），
+    unfold 的 SITE_SUBHEADER 走的是 navigation_header 那条路，在这里根本不渲染 ——
+    实测过一次：改完 settings 后 HTML 里既没有新文案也没有旧文案。
+    → 想让人在这里看到话，就得写在这里。
+
+    为什么需要这句话：系统有两套 UI（/app/ 是 SPA 产品界面，/admin 是 unfold 后台）。
+    两套配色同源（mes_theme.css 与 unfold 共用 token），但组件实现必然两套。
+    不写清楚，用户会以为"这里也该长成作业台那样"，而排障时又会反过来嫌作业台不方便。
+  {% endcomment %}
+  {% comment %}
+    注意：这里只用 unfold **预编译产物里确实存在**的 Tailwind class。
+    它是编译好的 CSS（只含 unfold 自己用到的 utility），写了不存在的 class
+    不会报错、只是没有任何效果 —— 比如 border-blue-200 / text-blue-600 就**不存在**。
+    用前先 grep：
+      grep -c "\.bg-blue-50" .venv/Lib/site-packages/unfold/static/unfold/css/styles.css
+  {% endcomment %}
+  <div class="bg-base-50 border border-base-200 flex flex-row items-start gap-3 p-4 rounded-default text-sm dark:bg-base-900 dark:border-base-800">
+    <span class="material-symbols-outlined text-primary-600 dark:text-primary-400">build</span>
+    <div class="grow">
+      <p class="font-medium text-important dark:text-font-important-dark">这里是数据维护与排障入口</p>
+      <p class="text-subtle mt-1">
+        日常作业（开单、派工、报工、出入库）请回
+        <a href="/app/" class="text-primary-600 underline hover:text-primary-700 dark:text-primary-400">作业台</a>，
+        那里是给车间和管理层用的正式界面。本后台只在订正数据、排查异常时使用。
+      </p>
+    </div>
+  </div>
+
+  <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+
+    {% component "unfold/components/card.html" with class="items-stretch" %}
+      <div class="flex items-center">
+        <div class="grow">
+          <p class="text-subtle mb-2 text-sm font-medium">{% trans "产品种类" %}</p>
+          <p class="text-2xl font-semibold">{{ kpi_total_products|default:0 }} <span class="text-sm font-normal text-subtle">{% trans "个" %}</span></p>
+        </div>
+        <div class="border border-primary-700 bg-primary-600 flex h-9 items-center justify-center rounded-default text-white w-9 shrink-0"><span class="material-symbols-outlined">inventory</span></div>
+      </div>
+    {% endcomponent %}
+
+    {% component "unfold/components/card.html" with class="items-stretch" %}
+      <div class="flex items-center">
+        <div class="grow">
+          <p class="text-subtle mb-2 text-sm font-medium">{% trans "在线机台" %}</p>
+          <p class="text-2xl font-semibold">{{ kpi_running_machines|default:0 }}<span class="text-sm font-normal text-subtle"> / {{ kpi_total_machines|default:0 }}</span></p>
+        </div>
+        <div class="border border-green-700 bg-green-600 flex h-9 items-center justify-center rounded-default text-white w-9 shrink-0"><span class="material-symbols-outlined">precision_manufacturing</span></div>
+      </div>
+    {% endcomponent %}
+
+    {% component "unfold/components/card.html" with class="items-stretch" %}
+      <div class="flex items-center">
+        <div class="grow">
+          <p class="text-subtle mb-2 text-sm font-medium">{% trans "待排产订单" %}</p>
+          <p class="text-2xl font-semibold">{{ kpi_pending_orders|default:0 }} <span class="text-sm font-normal text-subtle">{% trans "单" %}</span></p>
+        </div>
+        <div class="border border-amber-700 bg-amber-600 flex h-9 items-center justify-center rounded-default text-white w-9 shrink-0"><span class="material-symbols-outlined">pending_actions</span></div>
+      </div>
+    {% endcomponent %}
+
+    {% component "unfold/components/card.html" with class="items-stretch" %}
+      <div class="flex items-center">
+        <div class="grow">
+          <p class="text-subtle mb-2 text-sm font-medium">{% trans "车间达成率" %}</p>
+          {% if kpi_rate_units > 1 %}
+            {% comment %}
+              跨单位时**不给百分数**（2026-10-21）：全厂工单跨 米/个/卷/万个 四种单位，
+              把四种相加再相除得到的百分比没有业务含义，而它曾经就挂在这张卡上
+              被当成"车间干得好不好"。算法与 /api/v1/dashboard/summary 同源
+              （dashboard/metrics.py::achievement_by_unit），两边不可能各说一个数。
+
+              注意：这里必须用 comment 块注释，不能用行内注释 ——
+              Django 行内注释不能跨行，写成多行会把注释原文当正文渲染到卡片上。
+            {% endcomment %}
+            <p class="text-2xl font-semibold">—</p>
+            <p class="text-subtle mt-1 text-xs">跨 {{ kpi_rate_units }} 种单位，不可相加</p>
+          {% elif kpi_workshop_rate is None %}
+            {# 没有计划量（或没有工单）：0% 是断言"一件没做"，而事实是"没有可算的东西" #}
+            <p class="text-2xl font-semibold">—</p>
+            <p class="text-subtle mt-1 text-xs">暂无计划量</p>
+          {% else %}
+            <p class="text-2xl font-semibold">{{ kpi_workshop_rate }}<span class="text-sm font-normal text-subtle">%</span></p>
+          {% endif %}
+        </div>
+        <div class="border border-cyan-700 bg-cyan-600 flex h-9 items-center justify-center rounded-default text-white w-9 shrink-0"><span class="material-symbols-outlined">trending_up</span></div>
+      </div>
+    {% endcomponent %}
+
+  </div>
+
+  <div class="flex flex-col gap-6 lg:flex-row">
+
+    {% component "unfold/components/card.html" with title="生产进度" title_icon="monitoring" class="grow" %}
+      <div class="mb-5">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-sm text-subtle">{% trans "累计完工 / 计划数量" %}</span>
+          <span class="font-medium text-sm">{{ kpi_finished_qty|default:0 }} / {{ kpi_plan_qty|default:0 }}</span>
+        </div>
+        {% if kpi_rate_units > 1 %}
+          {% comment %}
+            跨单位时**不画进度条**：进度条天然表达"完成了几成"，
+            而把米/卷/万个混在一起的合计画成 30% 就是在编一个不存在的进度。
+            数字本身保留（量级参考），但必须说清它是跨单位合计。
+            同样用 comment 块注释（行内注释不能跨行）。
+          {% endcomment %}
+          <p class="text-subtle text-xs">
+            {% blocktrans with n=kpi_rate_units %}以上为跨 {{ n }} 种计量单位的合计，进度不可合并计算{% endblocktrans %}
+          </p>
+        {% else %}
+          {% component "unfold/components/progress.html" with value=kpi_workshop_rate|default:0 %}{% endcomponent %}
+        {% endif %}
+      </div>
+      <div class="border-base-200 grid grid-cols-2 gap-4 border-t pt-4 dark:border-base-800 md:grid-cols-3">
+        <div><p class="text-subtle text-xs">{% trans "在产工单" %}</p><p class="text-xl font-semibold">{{ kpi_active_wos|default:0 }}</p></div>
+        <div><p class="text-subtle text-xs">{% trans "生产中订单" %}</p><p class="text-xl font-semibold">{{ kpi_producing_orders|default:0 }}</p></div>
+        <div><p class="text-subtle text-xs">{% trans "计划总量" %}</p><p class="text-xl font-semibold">{{ kpi_plan_qty|default:0 }}</p></div>
+      </div>
+    {% endcomponent %}
+
+    {% component "unfold/components/card.html" with title="设备状态分布" title_icon="settings_input_component" %}
+      <ul class="flex flex-col gap-3">
+        {% for row in machine_status_rows %}
+          <li class="flex items-center gap-3">
+            <span class="bg-primary-500 h-2 rounded-full w-2 shrink-0"></span>
+            <span class="grow text-sm">{{ row.status }}</span>
+            <span class="font-semibold text-sm">{{ row.count }}</span>
+          </li>
+        {% empty %}
+          <li class="text-subtle text-sm">{% trans "暂无数据" %}</li>
+        {% endfor %}
+      </ul>
+    {% endcomponent %}
+
+  </div>
+
+</div>
+{% endblock %}

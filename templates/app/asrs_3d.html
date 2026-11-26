@@ -1,0 +1,44 @@
+{% load static %}
+{% comment %}
+  立库 3D 参数化视图（P3）—— 独立页外壳（/app/asrs-3d/）
+  ==========================================================================
+  内容本体在 templates/app/_asrs_3d_body.html，样式 asrs_3d.css，
+  脚本 asrs_3d.js（ES module）。改内容请改那三个文件，不要在这里复制一份。
+
+  ## 为什么是独立页（与 wms-screen / wms-grid 同一取舍）
+  它是**对外展示 + 下钻查格口**的一页，要能单独开一个窗口投到会议室屏上；
+  塞进 SPA 内容区要处理侧栏/顶栏/主题三套生命周期，而这块屏不需要侧栏。
+
+  ## 为什么必须带 importmap（本页与 2D 页最大的差别）
+  本页是 `type="module"`，脚本里写的是 `import * as THREE from 'three'`。
+  浏览器不认裸模块名，必须由 importmap 把 `three` 映射到本地 vendor 路径
+  —— 写法与 templates/app/wms_screen.html 第 67 行完全一致，一个字都别自创。
+  ⚠ 项目**禁 CDN**（厂区不一定能连外网），three 只能走 /static/vendor/three/。
+
+  ## 为什么只引 mes_theme.css + fonts + material-symbols + 本页 css
+  与 2D 库位网格页同一套：不 extends base.html、不引 app.css，两页并行开发
+  互不打断。代价是不继承作业台组件样式 —— 所有样式写在 asrs_3d.css，
+  作用域 #asrs3dPage。
+{% endcomment %}
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+{% include "app/_theme_boot.html" with key="mesMode" %}
+<meta name="csrf-token" content="{{ csrf_token }}">
+<title>立库 3D 视图 · MES</title>
+<link rel="icon" href="{% static 'img/icon-mes.svg' %}?v={{ STATIC_VERSION }}">
+<link rel="stylesheet" href="{% static 'mes_theme.css' %}?v={{ STATIC_VERSION }}">
+<link rel="stylesheet" href="{% static 'css/fonts.css' %}?v={{ STATIC_VERSION }}-noto1">
+<link rel="stylesheet" href="{% static 'vendor/material-symbols/styles.css' %}?v={{ STATIC_VERSION }}">
+<link rel="stylesheet" href="{% static 'css/asrs_3d.css' %}?v={{ STATIC_VERSION }}-slots4">
+<link rel="stylesheet" href="{% static 'css/asrs_rack_form.css' %}?v={{ STATIC_VERSION }}-rackform1">
+<script type="importmap">{"imports":{"three":"/static/vendor/three/three.module.min.js","/static/js/asrs_scene.js":"/static/js/asrs_scene.js?v={{ STATIC_VERSION }}-slots7"}}</script>
+</head>
+<body>
+{% include "app/_asrs_3d_body.html" %}
+<script defer src="{% static 'js/asrs_rack_form.js' %}?v={{ STATIC_VERSION }}-rackform1"></script>
+<script type="module" src="{% static 'js/asrs_3d.js' %}?v={{ STATIC_VERSION }}-slots10"></script>
+</body>
+</html>

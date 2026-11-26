@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" width="40" height="40" role="img" aria-label="Open Smart-Factory">
+  <!-- 方形图标（40×40），不再是长条 —— 这一点很关键：
+       上一版这里是 240×56 的「图标 + 两行文字」长条，被 .brand 写死的 32×32 容器
+       等比缩放后整条只剩约 7px 高，图标就成了一小块糊点（用户反馈"太小看不清"）。
+
+       文字已交给模板里的 .brand-t 用 HTML 排（可选中、按正文逻辑字号朗读、放大不糊），
+       所以这里只留图标本体。纯几何形状：不用渐变、不引外部资源、不抄第三方商标。
+
+       颜色用 currentColor。模板里已改成内联 SVG，能跟随主题与品牌配色切换；
+       单独用 <img> 引用本文件时 currentColor 只会解析成黑色（深色模式下不可见），
+       那种用法需要给容器补 CSS filter —— 推荐直接用模板里的内联版本。 -->
+  <rect x="1" y="1" width="38" height="38" rx="10" fill="currentColor" opacity=".14"/>
+  <!-- 厂房轮廓：两段锯齿屋顶 + 右侧烟囱块 -->
+  <path d="M9 30V15.5l7.5 5.6v-5.6l7.5 5.6V10h7v20z" fill="currentColor"/>
+</svg>

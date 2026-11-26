@@ -1,0 +1,4 @@
+# Optional OPC UA and MQTT clients, installed in the same environment as Django.
+# Modbus TCP read functions use Python's standard socket/struct modules.
+asyncua==2.1.0
+paho-mqtt==2.1.0

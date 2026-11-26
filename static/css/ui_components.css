@@ -1,0 +1,361 @@
+/* ============================================================================
+   组件层：状态配色 + 动效（2026-10-26，借鉴 Ant Design 动效与按钮规范）
+
+   ## 这个文件解决什么
+
+   `app.css`（2900 行）里有 18 处 transition、6 处 animation，时长散在
+   `.12s / .15s / .16s / .2s / .3s` **五档**上，曲线也是随手写的 ——
+   结果同类交互在不同组件上"快慢不一"，而没人说不清哪里不对。
+   这里把动效收敛成 **3 档时长 + 2 条曲线**，并给组件补齐**状态**（hover /
+   active / focus-visible / disabled）。
+
+   ## 三条来自 Ant Design 的动效原则（原文）
+
+     · **自然**：符合运动规律，让用户感知到动作是成立的
+     · **高效**：尽量节省过渡时间，快速完成（进场慢一点、退场要更快）
+     · **克制**：只做有意义的动效，不做修饰干扰用户
+
+   落到我们这里的取舍（都是有理由的"不做"）：
+
+     · **表格行不做位移动画**：一屏几十行同时动，眼睛会晕；只做背景色过渡
+     · **徽标不做过渡**：一张表里几百个徽标，逐个淡入＝整页在呼吸
+     · **数字不做滚动计数**：KPI 数字滚上去很好看，但它会让人分不清
+       "数字变了"还是"动画没播完"，值班看图时这是负担
+     · **导航分组展开不做高度动画**：height/max-height 过渡会逐帧触发布局，
+       在 768 高的工控机上掉帧比"没有动画"更难受（只保留箭头旋转）
+
+   ## ⚠ 无障碍：默认不动，允许才动
+
+   本文件所有动效都写在 `@media (prefers-reduced-motion: no-preference)` 里。
+   这是最省事的正确做法：**系统说"减少动效"时，CSS 里根本没有这些规则**，
+   不需要逐个组件写"关掉"的补丁（项目里那 4 个 reduce 补丁就是那么来的）。
+
+   `tools/check_motion.py` 会检查这条：媒体块之外出现 transition/animation 就报错。
+
+   ## 时长与曲线为什么是这几个值
+
+   `--ui-dur-fast:100ms / mid:200ms / slow:300ms` 与 antd v5 的
+   `motionDurationFast/Mid/Slow` 同档。人眼对 100ms 内的响应感知为"立即"，
+   200ms 是"有过渡但不拖"的甜点，300ms 只给"整块进场"（弹窗）。
+   曲线同 antd：`ease-out` 用于进场（先快后慢，像东西飞过来停住），
+   `ease-in-out` 用于状态切换（平滑来回）。
+   ============================================================================ */
+
+:root {
+  --ui-dur-fast: 100ms;   /* 交互反馈：hover / focus / 按压 */
+  --ui-dur-mid: 200ms;    /* 进场：弹窗、toast */
+  --ui-dur-slow: 300ms;   /* 整块布局级进场（目前没用上，留给以后的抽屉） */
+  --ui-ease-out: cubic-bezier(0.215, 0.61, 0.355, 1);      /* 进场 */
+  --ui-ease-in-out: cubic-bezier(0.645, 0.045, 0.355, 1);  /* 状态切换 */
+  /* 焦点环：统一成一个 token，避免每个组件各画一圈（颜色/粗细不一致时
+     键盘用户会以为"这个能点、那个不能"） */
+  --ui-focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+/* ============================================================================
+   一、焦点可见性（不属于"动效"，所以放在媒体查询外面）
+   ----------------------------------------------------------------------------
+   为什么用 :focus-visible 而不是 :focus：鼠标点按钮也会触发 :focus，
+   那圈环会一直挂在那里，用户会以为按钮处于选中态。
+   :focus-visible 只在键盘导航时出现 —— 这才是"给键盘用户的反馈"。
+   ============================================================================ */
+.btn:focus-visible,
+.inp:focus-visible,
+.seg-btn:focus-visible,
+.nav-item:focus-visible {
+  outline: none;                 /* 去掉浏览器默认那圈（各平台样式不一致） */
+  box-shadow: var(--ui-focus-ring);
+}
+
+/* ============================================================================
+   二、动效（全部在"允许动效"时才生效）
+   ============================================================================ */
+@media (prefers-reduced-motion: no-preference) {
+
+  /* ---------- 按钮：自然 + 克制 ----------
+     antd 把按钮按压比作"叶子浮在水面，触碰时下浮再反弹"。
+     我们只取"下浮"这一下（1px），**不做回弹** —— 回弹需要 300ms+，
+     而按钮是高频操作，每天按几百次的东西不该每次都演一遍。 */
+  .btn {
+    transition: background-color var(--ui-dur-fast) var(--ui-ease-out),
+                border-color var(--ui-dur-fast) var(--ui-ease-out),
+                color var(--ui-dur-fast) var(--ui-ease-out),
+                transform var(--ui-dur-fast) var(--ui-ease-out);
+  }
+  .btn:active:not(:disabled) { transform: translateY(1px); }
+  .btn:disabled { transition: none; }   /* 禁用态本来就不该"有反应" */
+
+  /* ---------- 输入框：焦点反馈 ---------- */
+  .inp {
+    transition: border-color var(--ui-dur-fast) var(--ui-ease-out),
+                box-shadow var(--ui-dur-fast) var(--ui-ease-out);
+  }
+
+  /* ---------- 分段切换（列表视角 / 甘特视角这类）---------- */
+  .seg-btn {
+    transition: background-color var(--ui-dur-fast) var(--ui-ease-out),
+                color var(--ui-dur-fast) var(--ui-ease-out);
+  }
+
+  /* ---------- 表格行：只做背景，不做位移 ----------
+     理由见文件头"克制"那段：一屏几十行同时动，眼睛会晕。 */
+  .tbl tbody tr {
+    transition: background-color var(--ui-dur-fast) var(--ui-ease-out);
+  }
+
+  /* ---------- 弹窗进场：整块出现，不排队 ----------
+     antd 的原则是"出场不用大张旗鼓，整块直接消失即可"，所以我们**只给进场**
+     做动画、退场保持瞬时（关窗要快，用户点关闭就是想它立刻消失）。
+     `display:none → block` 切换会让 CSS 动画重新播一次，
+     这是 x-show 场景下最省事的进场实现（不用 JS 加类）。 */
+  .modal .modal-box {
+    animation: ui-modal-in var(--ui-dur-mid) var(--ui-ease-out) backwards;
+  }
+  .modal .modal-mask {
+    animation: ui-fade-in var(--ui-dur-mid) var(--ui-ease-out) backwards;
+  }
+
+  /* ---------- toast：从上方滑入 ---------- */
+  .toast {
+    animation: ui-toast-in var(--ui-dur-mid) var(--ui-ease-out) backwards;
+  }
+
+  /* ---------- 右侧抽屉：从右滑入 ----------
+     抽屉本来就是"从边上推出来"的东西，用位移比缩放更符合直觉；
+     动的是独立的 `translate` 属性，不碰 transform（理由见弹窗那段）。 */
+  .modal .modal-box.is-drawer {
+    animation: ui-drawer-in var(--ui-dur-mid) var(--ui-ease-out) backwards;
+  }
+
+  /* ---------- 侧栏分组箭头 ----------
+     只转箭头，不动高度（理由见文件头）。 */
+  .nav-gchev {
+    transition: transform var(--ui-dur-fast) var(--ui-ease-in-out);
+  }
+}
+
+@keyframes ui-modal-in {
+  /* ⚠ 这里**只用 opacity 与独立的 `scale` 属性，绝不动 `transform`**。
+     原因：弹窗拖动（`.schedDlgStyle`）是 `style="transform:translate(x,y)"` 内联的，
+     而 CSS 动画的优先级高于内联样式 —— keyframes 里写 transform，
+     会把"拖到某处的弹窗"在动画那 200ms 里拽回中间，动画结束再弹回去。
+     实测过这个跳变（拖动过的弹窗再打开就能看到）。
+     `scale` 是独立于 `transform` 的属性，两者互不覆盖。 */
+  from { opacity: 0; scale: 0.985; }
+  to   { opacity: 1; scale: 1; }
+}
+@keyframes ui-drawer-in {
+  from { opacity: 0.6; translate: 28px 0; }
+  to   { opacity: 1;   translate: 0 0; }
+}
+@keyframes ui-fade-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+@keyframes ui-toast-in {
+  /* 同理用独立的 `translate` 属性，不用 transform */
+  from { opacity: 0; translate: 0 -8px; }
+  to   { opacity: 1; translate: 0 0; }
+}
+
+/* ============================================================================
+   三、减少动效时的兜底
+   ----------------------------------------------------------------------------
+   我们的规则已经写在 no-preference 里，"reduce" 时根本不会命中。
+   但 `app.css` 里那 18 处 transition 是**无条件**写的（历史遗留，各自带了
+   4 个零散的 reduce 补丁，覆盖不全）—— 这里统一兜一道：
+   在 reduce 时把过渡/动画全关掉，没人需要为"忘了写补丁"负责。
+   `!important` 在这里是**故意**的：它的作用是"覆盖所有历史遗留"，
+   不加就压不住 app.css 里那些同特异性的规则。
+   ============================================================================ */
+@media (prefers-reduced-motion: reduce) {
+  .btn, .inp, .seg-btn, .tbl tbody tr, .nav-gchev,
+  .modal .modal-box, .modal .modal-mask, .toast {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* ============================================================================
+   三、表单字段控件（textarea / checkbox，2026-11-12）
+   ----------------------------------------------------------------------------
+   背景：通用表单渲染器原来只会画 input + select 两种控件（`base.html` 的
+   `.form-grid` 里只有那两个分支）。于是需要"多行备注""是否启用"的表单，
+   只能绕开渲染器、在页面里手写 —— 全站因此有 249 处手写 <label>、218 个
+   手写 <input>，同一形状的字段在每个页面各写一遍，改一次只能改一页。
+
+   这里补的是**控件级**样式，不是新组件：布局、错误、权限置灰、分栏
+   仍然由 .form-grid / .field / form_layout.js 负责。
+
+   ## 为什么 textarea 默认整行
+
+   `.form-grid` 是两列（auto-fit minmax(200px,1fr)）。半宽的多行框只能显出
+   两行字，写备注时第一反应是"这栏填不下"，而它其实能滚动 —— 一个看起来
+   填不下的框比一个窄一点的单行框更劝退。所以 FULL_TYPES 里给了 textarea，
+   显式写 span:1 仍可覆盖（优先级：显式 > 类型 > key > 占位文案）。
+
+   ## 为什么 checkbox 要单独一套排布
+
+   普通字段是「标题一行、控件一行」。勾选项不是：它整体是**一句话**
+   （□ 启用周期采集）。标题在上、方框在下会让人先读标题、再低头找方框，
+   多一次视线往返。所以 .is-bool 隐藏标题行、把文字挪到方框右边 ——
+   文字只出现一次，不会和标题重复。
+
+   ## 为什么没有 switch（开关）
+
+   本仓既有约定：勾选类控件用原生控件 + accent-color，不自绘
+   （见 app.css 列表选择列那条注释：自绘要接管 checked / indeterminate /
+   disabled / focus / 深色五套状态）。没有第二处真实需求之前不造开关 ——
+   造了就要跟着 35 套主题一起维护。
+   ============================================================================ */
+
+/* 多行文本：最小 3 行高，可竖向拖拽（横向拖会把两列网格挤歪，所以只给 vertical） */
+.field textarea.inp {
+  min-height: 68px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+/* 字段说明：只在配了 hint 时出现，说明"怎么填"，不重复标题 */
+.field .fhint {
+  display: block;
+  margin-top: 4px;
+  font-size: var(--ui-fs-xs);
+  color: var(--text-2);
+}
+
+/* ---------- 布尔字段：控件在左、文字在右 ---------- */
+/* 标题行让位给勾选项：文字写在勾选项右边，只出现一次 */
+.field.is-bool > span:first-child { display: none !important; }
+/* 字段本身改成横向排布，错误/锁定提示仍在下一行（flex-wrap 兜住） */
+.field.is-bool {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  /* 勾选项比普通字段矮（一行 20px），给足上下留白才不会贴着上一行 */
+  padding: 6px 0;
+}
+.field.is-bool > .fbool {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--ui-fs-sm);
+  color: var(--text);
+  white-space: normal;
+  cursor: pointer;
+}
+/* 方框本身复用列表选择列的 .sel-box（15px / accent-color / 禁用态），
+   这里只补一条：勾选项整行可点，方框不该吃掉点击（交给 label） */
+.field.is-bool > .fbool .sel-box { flex: 0 0 auto; }
+
+/* ============================================================================
+   四、字段排布变体（2026-11-12）：一处定义，三个场景共用
+   ----------------------------------------------------------------------------
+   在加这一节之前，"标签在左、控件在右"这件事被写了三遍：
+     · .iot-drawer（设备接入抽屉）
+     · #openAiPage .ai-f（AI 接入弹窗）
+     · .kv-table（键值表，用表格列代替）
+   三处列宽分别是 92–132px / 88px–auto / 112px，间距也各不相同。
+   现在统一由 `.field.is-row` 定义一次，`{% field %}` 与设备接入页都用它。
+
+   ## 为什么默认行内（is-row）而不是竖排
+
+   配置面板常见宽度 640px，竖排单字段约 62px，11 个字段 ≈ 680px 必滚；
+   横排约 38px，一屏放得下。右侧留白本来就是浪费，把它用掉。
+   长文本 / 勾选 / 工具列表另有变体，见下。
+   ============================================================================ */
+
+.field.is-row {
+  display: grid;
+  grid-template-columns: minmax(88px, auto) minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 12px;
+}
+.field.is-row > span:first-child {
+  display: block;
+  max-width: 132px;
+  margin: 0;
+  text-align: right;
+  line-height: 1.35;
+  font-size: var(--ui-fs-xs);
+  color: var(--text-2);
+}
+/* 说明 / 错误都在控件列，不留一个空的标签格 */
+.field.is-row > .fhint,
+.field.is-row > .ferr { grid-column: 2; }
+/* 空的错误位不该占一行高度 —— 服务端渲染没有 Alpine 的 x-show 来关它 */
+.field .ferr:empty { display: none; }
+
+/* 整行变体：标题与说明占满一行，控件在下（工具列表、多行片段这类
+   "内容本身很宽"的字段，横排会把控件压成 200px 的窄条） */
+.field.is-block { grid-template-columns: minmax(0, 1fr); }
+.field.is-block > span:first-child { max-width: none; text-align: left; }
+.field.is-block > button { grid-column: 1; justify-self: start; }
+
+/* 勾选项：.field.is-bool 在上一节已经定义成 flex（控件在左、文字在右）。
+   这里只把它从 is-row 的两列栅格里拉出来 —— 否则 88px 的标签列 + 隐藏的
+   标题会留下一道谁也解释不了的空白。 */
+.field.is-row.is-bool {
+  display: flex;
+  grid-template-columns: none;
+  padding: 6px 0;
+}
+.field.is-row.is-bool > .fbool { grid-column: auto; }
+
+/* 紧凑变体：编辑器 / 检查器里一屏几十个字段，按 32px 控件高排会太长。
+   ⚠ 只改密度，不改结构 —— 结构仍由 .field 的这几个类决定。 */
+.field.is-compact {
+  margin-bottom: 6px;
+  gap: 2px 8px;
+}
+.field.is-compact > span:first-child { font-size: var(--ui-fs-2xs); }
+.field.is-compact .inp {
+  height: 26px;
+  padding: 2px 6px;
+  font-size: var(--ui-fs-xs);
+}
+.field.is-compact textarea.inp { height: auto; min-height: 48px; }
+
+/* ----------------------------------------------------------------------------
+   场景编辑器（scene editor）紧凑字段规格
+   ----------------------------------------------------------------------------
+   `_scene_editor.html` 的检查器里有 68 个字段，全部是 `<label>文字<input></label>`
+   这种内联写法，且被塞进 `.two` / `.three` 的窄列里。逐个改成 `{% field %}`
+   要动 140 行里那些 3000 字符的压缩行，任何一个 id 抄错都是静默失效 ——
+   而它们的**结构本身没问题**（窄列里就该竖排），缺的是统一密度。
+
+   所以这里用一个作用域类一次性给 68 个字段定规格：标号、控件高度、行距。
+   容器加一次 class，全站只此一处规则。作用域挂在 `#seInspector` 与编辑器
+   自己的 5 个 `<dialog>` 上；不波及其它页面。 */
+.field-compact-scope label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--ui-fs-2xs);
+  color: var(--text-2);
+  min-width: 0;
+}
+.field-compact-scope label > input,
+.field-compact-scope label > select,
+.field-compact-scope label > textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 26px;
+  padding: 2px 6px;
+  font-size: var(--ui-fs-xs);
+  color: var(--text);
+}
+.field-compact-scope label > textarea { height: auto; min-height: 48px; }
+.field-compact-scope label.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+.field-compact-scope label.check > input { width: 15px; height: 15px; }
+
+/* 数字/编码这类短字段：控件不该铺满整列（它只要填 3～6 个字符）。
+   用 max-width 而不是 width：窄屏时还能继续缩，不会把网格撑破。 */
+.field.narrow .inp { max-width: 120px; }

@@ -1,0 +1,19 @@
+.twin-model-navigation{display:flex;gap:5px;align-items:center;flex-wrap:wrap;width:100%;font:inherit}
+.twin-model-navigation[hidden]{display:none!important}
+.twin-model-navigation nav{display:flex;gap:4px;flex-wrap:wrap;min-width:0}
+.twin-model-navigation button{background:var(--panel-2);color:var(--text);border:1px solid var(--line);border-radius:4px;padding:4px 7px;font:inherit;cursor:pointer;max-width:100%;overflow-wrap:anywhere}
+.twin-model-navigation nav button+button::before{content:'› ';color:var(--text-3)}
+.twin-model-navigation button:disabled{opacity:.5;cursor:default}
+#stageWrap[data-imported-active="0"] .twin-scene-controls{top:auto;bottom:8px}
+#stageWrap[data-imported-active="1"] #wsSceneTree{top:110px}
+
+.ws-scene-controls #wsSceneVersion,.twin-scene-controls #wsSceneVersion{max-width:280px;min-width:160px;padding:4px 7px;border:1px solid currentColor;border-radius:5px;color:inherit;background:transparent;font:inherit}.ws-scene-controls #wsSceneVersion option,.twin-scene-controls #wsSceneVersion option{color:#243746;background:#fff}
+#wmsScreen .ws-scene-controls{flex-wrap:wrap;width:max-content}
+#wmsScreen .ws-scene-controls #wsSceneStatus{flex:1 1 180px;min-width:0;overflow-wrap:anywhere}
+#wmsScreen .ws-scene-controls .twin-model-navigation{flex-basis:100%}
+
+.twin-simulation-badge:not([hidden]) { display: inline-flex; align-items: center; padding: 3px 8px; border-radius: 999px; color: #92400e; background: #fef3c7; font-size: 12px; font-weight: 600; }
+
+.twin-scene-options { display: inline-block; position: relative; }
+.twin-scene-options summary { cursor: pointer; padding: 4px 8px; }
+.twin-scene-options[open] { display: inline-flex; align-items: center; gap: 6px; }

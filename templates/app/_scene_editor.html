@@ -1,0 +1,201 @@
+<section id="sceneEditor" class="scene-editor runtime-workbench" aria-label="场景画布编辑器" hidden>
+  <header class="se-toolbar" role="toolbar" aria-label="画布工具栏">
+    <div class="se-tgroup se-tbrand"><span class="material-symbols-outlined" aria-hidden="true">view_in_ar</span><strong>画布建模</strong></div>
+    <span class="se-tsep" aria-hidden="true"></span>
+    <div class="se-tgroup">
+      <select id="seProject" class="se-tselect" aria-label="打开模型画布" title="打开已有画布 / 新建场景"><option value="">新建场景</option></select>
+      <input autocomplete="off" id="seName" class="se-tname" aria-label="画布名称" maxlength="128" placeholder="模型名称" title="回车保存名称，Esc 取消" hidden><button id="seRename" class="se-tbtn" type="button" title="重命名当前画布" aria-label="重命名当前画布"><span class="material-symbols-outlined" aria-hidden="true">edit</span></button><button id="seDeleteProject" class="se-tbtn" type="button" title="删除当前画布及其模型版本" aria-label="删除当前画布" disabled><span class="material-symbols-outlined" aria-hidden="true">delete</span></button>
+      <button id="seNewRackQuick" class="se-tbtn se-tbtn-text" type="button" title="新建立库：填参数、就地预览库位网格与 3D 视图" aria-label="新建立库">
+<span class="material-symbols-outlined" aria-hidden="true">warehouse</span>
+<span class="se-tlabel">新建立库</span>
+</button>
+      <button id="seNew" class="se-tbtn se-tbtn-text se-tprimary" type="button" title="新建场景：通用工厂或空白画布" aria-label="新建场景"><span class="material-symbols-outlined" aria-hidden="true">note_add</span><span class="se-tlabel">新建场景</span></button>
+      <button id="seImport" class="se-tbtn" type="button" title="导入模型（GLB / STL / OBJ / PLY / SKP / STEP）" aria-label="导入模型"><span class="material-symbols-outlined" aria-hidden="true">upload_file</span></button>
+    </div>
+    <span class="se-tsep" aria-hidden="true"></span>
+    <div class="se-tgroup">
+      <button id="seSave" class="se-tbtn" type="button" title="立即保存（编辑时也会自动保存）" aria-label="保存"><span class="material-symbols-outlined" aria-hidden="true">save</span></button>
+      <button id="seSaveTemplate" class="se-tbtn" type="button" style="display:none" title="保存为模板" aria-label="保存为模板"><span class="material-symbols-outlined" aria-hidden="true">bookmark_add</span></button>
+    </div>
+    <span class="se-tsep" aria-hidden="true"></span>
+    <div class="se-tgroup">
+      <button id="seUndo" class="se-tbtn" type="button" title="撤销（Ctrl+Z）" aria-label="撤销"><span class="material-symbols-outlined" aria-hidden="true">undo</span></button>
+      <button id="seRedo" class="se-tbtn" type="button" title="重做（Ctrl+Shift+Z）" aria-label="重做"><span class="material-symbols-outlined" aria-hidden="true">redo</span></button>
+    </div>
+    <span class="se-tsep" aria-hidden="true"></span>
+    <div class="se-seg" role="group" aria-label="画布视图">
+      <button type="button" data-se-view="2d" aria-label="2D 平面" title="2D 平面（俯视，标尺寸用）">2D</button><button type="button" data-se-view="2.5d" aria-label="2.5D 等轴测" title="2.5D 等轴测（看相对位置）">2.5D</button><button type="button" data-se-view="3d" aria-label="3D 空间" title="3D 空间（自由视角）">3D</button>
+    </div>
+    <button id="seFit" class="se-tbtn" type="button" title="适应画布（把全部内容框进视野）" aria-label="适应画布"><span class="material-symbols-outlined" aria-hidden="true">fit_screen</span></button>
+    <button id="seRunPreview" type="button" class="se-tbtn se-tbtn-text" aria-pressed="false" title="读取已关联对象的真实状态，不写入设备">运行预览</button>
+    <button id="seLogic" type="button" class="se-tbtn se-tbtn-text" aria-haspopup="dialog" title="工艺逻辑：配置设备台账、报警阈值与联锁规则；只驱动画面，不写设备"><span class="material-symbols-outlined" aria-hidden="true">account_tree</span><span class="se-tlabel">工艺逻辑</span></button>
+    <!-- 点表导出：<a download> 指到后端端点。为什么不是 fetch+Blob / window.location.href：
+         见 static/js/report.js 文件头「CSV 导出」——前者两份口径会漂，后者下载失败会把整页换成 JSON。 -->
+    <a id="seTagExport" class="se-tbtn se-tbtn-text" download="" href="#" title="导出点位清单（tags.csv），供 PLC 点表核对；按台账中的设备过滤"><span class="material-symbols-outlined" aria-hidden="true">download</span><span class="se-tlabel">点表导出</span></a><span class="se-tspacer" aria-hidden="true"></span>
+    <div class="se-tgroup se-tactions">
+      <button id="seInspectorToggle" class="se-tbtn se-tbtn-text" type="button" aria-controls="seInspector" aria-expanded="true" title="显示或收起对象属性"><span class="material-symbols-outlined" aria-hidden="true">tune</span><span class="se-tlabel">属性</span></button>
+      <button id="seAdvanced" class="se-tbtn se-tbtn-text" type="button" title="组件配置：把画布元素与设备 / 库位数据关联"><span class="material-symbols-outlined" aria-hidden="true">tune</span><span class="se-tlabel">组件配置</span></button>
+      <button id="seClose" class="se-tbtn se-tbtn-text" type="button" title="版本与发布：预览、导入确认、审核发布"><span class="material-symbols-outlined" aria-hidden="true">deployed_code</span><span class="se-tlabel">版本与发布</span></button>
+      <!-- 资产管理 = 右侧抽屉的开关（2026-10-28 改动，原来是纯 toggle）：
+           `id="seAssetList"` 是**焦点回位的锚点** —— 抽屉关闭后焦点必须回到这里，
+           否则键盘用户被丢回 body，得从头 Tab 一遍才找得回来。
+           aria-controls/aria-expanded 让读屏知道"这个按钮控制哪块、现在是开还是关"
+           （抽屉 role=dialog，有 aria-expanded 的按钮才是"开关"而不是"入口"）。
+           id 必须加在**按钮**上而不是外层 div：`.se-toolbar>*:not(.se-tspacer)` 一条
+           都别动，工具栏布局靠的是直接子元素的 flex 规则。 -->
+      <button id="seAssetList" class="se-tbtn se-tbtn-text" type="button" title="资产管理：右侧抽屉（Esc 关闭）" aria-controls="assetListPanel" :aria-expanded="twinAssetListOpen ? 'true' : 'false'" @click="toggleAssetList()"><span class="material-symbols-outlined" aria-hidden="true">inventory_2</span><span class="se-tlabel">资产管理</span></button>
+      <button id="seCompile" class="se-tbtn se-tbtn-text se-tprimary" type="button" title="生成 GLB 并进入预览确认"><span class="material-symbols-outlined" aria-hidden="true">play_circle</span><span class="se-tlabel">生成并预览</span></button>
+    </div>
+  </header>
+  <div id="seEmptyVersionHint" role="status" class="alert alert-warning" hidden>当前画布草稿为空，已有生成的模型版本。可点击工具栏的“版本与发布”查看版本；当前草稿不会自动恢复。</div>
+  <div class="se-body">
+    <!-- 左右两条拖动分割条（2026-10-28 用户要求：左栏要能拖动改宽，同 draw.io）。
+         role=separator + tabindex：键盘也能用（←/→ 微调），双击恢复默认。
+         宽度是**显示偏好**，存 localStorage，不吃权限（只读角色也能拖）。 -->
+    <aside class="se-library"><div class="se-lib-scroll" role="region" aria-label="组件库">
+      <!-- 左栏按 draw.io 的图形面板重排（2026-10-28）：
+           ① 顶部**一个**搜索框管全部（原来搜索框藏在"工业模型"分组里，
+              用户得先展开再找；组件库那 6 个反而搜不到）；
+           ② 每个分组是**折叠条**，标题右侧带数量，默认只展开第一组；
+           ③ 基础组件用**纯图标密排网格**（draw.io 的标志性形态：一屏看全 6 个），
+              工业模型用**紧凑卡片**（49 个，只有图标认不出是哪个厂房，必须留名）。
+           折叠状态记在 localStorage（同 draw.io：下次打开还是你上次的样子）。 -->
+      <div class="se-lib-search">
+        <span class="material-symbols-outlined" aria-hidden="true">search</span>
+        <input id="seLibrarySearch" type="search" placeholder="搜索组件 / 模型…"
+               aria-label="搜索基础组件与工业模型" autocomplete="off">
+      </div>
+
+      {% include "app/_scene_gis.html" %}
+      {% include "app/_scene_process.html" %}
+      <details class="se-group" data-se-group="basic" open>
+        <summary><span class="se-group-name">立库组件</span>
+          <span class="se-group-count" id="seBasicCount"></span></summary>
+        <div id="sePalette" class="se-grid-icon"></div>
+      </details>
+
+      <details class="se-group" data-se-group="library">
+        <summary><span class="se-group-name">工业模型</span>
+          <span class="se-group-count" id="seLibCount"></span></summary>
+        <div class="se-group-tools">
+          <select id="seLibraryCategory" aria-label="工业组件分类">
+            <option value="">全部分类</option></select>
+        </div>
+        <div id="seIndustrialLibrary" class="se-grid-card"></div>
+        <p class="muted se-lib-source" id="seLibrarySource"></p>
+      </details>
+
+      <details class="se-group" data-se-group="imported">
+        <summary><span class="se-group-name">已导入资产</span>
+          <span class="se-group-count" id="seModelCount"></span></summary>
+        <label class="se-field">可用模型<select id="seModel"></select></label>
+        <div class="se-group-actions">
+          <button id="seInsertModel" type="button">插入模型</button>
+        </div>
+        <p class="muted">复用转换完成并已确认导入的模型；画布不会修改 WMS / MES 主数据。</p>
+      </details>
+
+      <details class="se-group" data-se-group="templates">
+        <summary><span class="se-group-name">我的模板</span>
+          <span class="se-group-count" id="seTplCount"></span></summary>
+        <div id="seTemplateLibrary"></div>
+        <p class="muted">点击追加到当前画布；自动排在已有内容右侧，数据需重新关联。</p>
+      </details>
+    </div>
+    </aside>
+    <div class="se-resizer" data-se-resize="left" role="separator" aria-orientation="vertical"
+         aria-label="拖动调整组件栏宽度（双击恢复默认，聚焦后可用左右方向键）"
+         title="拖动调整宽度 · 双击恢复默认" tabindex="0"></div>
+    <section class="se-center"><div id="seMapTools" class="se-map-tools" role="toolbar" aria-label="地图编辑工具" hidden><button type="button" data-map-tool="select"><span class="material-symbols-outlined" aria-hidden="true">arrow_selector_tool</span>选择</button><button type="button" data-map-tool="translate"><span class="material-symbols-outlined" aria-hidden="true">open_with</span>移动</button><button type="button" data-map-tool="modify" hidden>编辑节点</button><button type="button" data-map-tool="Point">点</button><button type="button" data-map-tool="LineString">线</button><button type="button" data-map-tool="Polygon">区域</button><button type="button" data-map-tool="Rectangle">矩形</button></div><div class="se-transform-tools" role="toolbar" aria-label="对象编辑工具"><button type="button" data-se-tool="select" title="选择（Q）"><span class="material-symbols-outlined" aria-hidden="true">arrow_selector_tool</span>选择</button><button type="button" data-se-tool="translate" title="移动（W）"><span class="material-symbols-outlined" aria-hidden="true">open_with</span>移动</button><button type="button" data-se-tool="rotate" title="旋转（E）"><span class="material-symbols-outlined" aria-hidden="true">rotate_right</span>旋转</button><button type="button" data-se-tool="scale" title="缩放（R）"><span class="material-symbols-outlined" aria-hidden="true">aspect_ratio</span>缩放</button><button id="seEditObject" type="button" style="display:none"><span class="material-symbols-outlined" aria-hidden="true">edit</span>编辑</button></div><div class="se-canvas" id="seViewport" tabindex="0" aria-label="模型编辑画布"></div><section id="seSlotCanvasPanel" class="se-slot-canvas-panel" aria-label="分层格口编辑" hidden><div class="row"><strong>分层格口编辑</strong><button type="button" id="seSlotCanvasClose">返回画布</button></div></section><!-- 新建场景后的引导条（2026-10-29）：生成工厂后画面停在厂区外壳上，
+     车间和设备全在壳里面，右下角那行灰字（.se-hint）没人看 ——
+     实测走查就是"新建完什么也看不见"。这条横幅压在画布中上部，
+     一句话说清"生成了什么、下一步点什么"，3 秒自动淡出，也可点 × 立刻关。 --><div id="seGenGuide" class="se-gen-guide" role="status" aria-live="polite" hidden></div><div class="se-level-bar"><button id="seLevelBack" type="button" title="返回上一级">←</button><nav id="seLevelPath" aria-label="画布层级路径"></nav></div><div class="se-hint"><span id="seMapCoordinate" class="se-map-coordinate"></span>双击进入层级 · 左键选中并拖动 · Shift 多选 · 右键旋转三维视图 · 滚轮缩放</div></section>
+    <div class="se-resizer" data-se-resize="right" role="separator" aria-orientation="vertical"
+         aria-label="拖动调整属性栏宽度（双击恢复默认，聚焦后可用左右方向键）"
+         title="拖动调整宽度 · 双击恢复默认" tabindex="0"></div>
+    <aside id="seInspector" class="se-inspector field-compact-scope"><details class="se-site-tree"><summary>场景结构</summary><p class="muted">选择对象可在画布中定位，双击可进入下一级。</p><select id="seTree" size="12" aria-label="场景结构"></select></details><h3>选中对象</h3><p id="seSelection" class="muted">选择或拖入一个元素</p><div id="seProperties" hidden>
+      <label>名称<input autocomplete="off" id="seNodeName" maxlength="128"></label><div class="two"><label>层级类型<select id="seRole"></select></label><label>所属图层<select id="seNodeLayer"></select></label><label>所属层级<select id="seParent"></select></label></div><button id="seEnterLevel" type="button">进入此层编辑</button><div class="three"><label>X（米）<input autocomplete="off" id="seX" type="number" step=".1"></label><label>标高 Y（米）<input autocomplete="off" id="seY" type="number" step=".1"></label><label>Z（米）<input autocomplete="off" id="seZ" type="number" step=".1"></label></div>
+      <div class="three"><label>比例 X<input autocomplete="off" id="seScaleX" type="number" min=".01" max="100" step=".1"></label><label>比例 Y<input autocomplete="off" id="seScaleY" type="number" min=".01" max="100" step=".1"></label><label>比例 Z<input autocomplete="off" id="seScaleZ" type="number" min=".01" max="100" step=".1"></label></div><div class="two"><label>朝向（度）<input autocomplete="off" id="seRotation" type="number" step="15"></label><label>颜色<input autocomplete="off" id="seColor" type="color"></label></div><div id="seParameters"></div><div id="seActualSize" class="se-actual-size" role="status" aria-live="polite" hidden><span class="se-actual-key">实际尺寸</span><strong id="seActualValue">宽 — × 深 — × 高 — 米</strong><div id="seScaleWarn" class="se-scale-warn" hidden><span id="seScaleWarnText"></span><button type="button" id="seBakeScale">折算进尺寸</button></div></div>
+      <div class="row"><button id="seCopy" type="button">复制</button><button id="seRotate" type="button">旋转 15°</button><button id="seRemove" type="button">删除</button></div>
+      <div class="row"><button id="seArray" type="button" title="按给定间距复制当前组件，副本不继承设备关联">阵列复制</button></div><div class="row"><button id="seAlignX" type="button">多选对齐 X</button><button id="seAlignZ" type="button">多选对齐 Z</button><button id="seSlots" type="button">展开货架库位</button></div>
+      <div id="seAsrsConfig" hidden><div class="two"><label>横梁颜色<input autocomplete="off" id="seAsrsBeamColor" type="color" value="#df9f46"></label><label>横梁粗细（米）<input autocomplete="off" id="seAsrsBeamThickness" type="number" min="0.03" max="0.4" step="0.01" value="0.08"></label></div><label>关联立库<select id="seAsrsRack"><option value="">请选择立库</option></select></label><p id="seAsrsType" class="muted"></p><button id="seAsrsLoad" type="button">载入立库参数</button><p id="seAsrsStatus" class="muted" role="status"></p><div id="seAsrsLive" class="se-asrs-live" hidden><p id="seAsrsLiveText" class="muted" role="status"></p><div class="row"><a id="seAsrsGridLink" class="se-live-link" target="_blank" rel="noopener">库位网格 →</a><a id="seAsrs3dLink" class="se-live-link" target="_blank" rel="noopener">立库 3D →</a></div></div><button id="seAsrsMapping" type="button">检查库位匹配</button><p id="seAsrsMappingStatus" class="muted" role="status" aria-live="polite"></p><details><summary>编辑格口</summary><p class="muted">修改先保存在画布草稿中，预览并确认应用后才改变库位。</p><button type="button" id="seSlotEditorOpen">打开分层格口</button><p id="seSlotPicked" role="status">在 2.5D 中选择格口，可单独设置。</p><button type="button" id="seSlotToggle" disabled>切换所选格口存在状态</button><div id="seSlotWorkspaceHome"><div id="seSlotWorkspace"><p id="seDamagePicked">选择一个已建库位，可维护损坏状态。</p><label>损坏原因<input autocomplete="off" id="seDamageReason" maxlength="256" placeholder="例如横梁损坏"></label><div class="row"><button type="button" id="seDamageSet">标记损坏</button><button type="button" id="seDamageClear">清除损坏</button><button type="button" id="seSlotLock">锁定库位</button><button type="button" id="seSlotUnlock">解除锁定</button></div><p class="muted">损坏状态立即作用于真实库位；清除损坏后库位仍保持锁定。</p><div id="seSlotEditor"></div><div class="row"><button type="button" id="seSlotPreview">预览库位变更</button><button type="button" id="seSlotApply" disabled>确认应用到库位</button></div><p id="seSlotEditorStatus" role="status" aria-live="polite"></p></div></div></details><details><summary>库位相对布局</summary><p class="muted">仅调整画面位置，不改变 WMS 库位身份；发布到仓库大屏后生效。</p><label class="check"><input autocomplete="off" type="checkbox" id="seAsrsReverseCol">列方向反向</label><label class="check"><input autocomplete="off" type="checkbox" id="seAsrsReverseRow">排方向反向</label><label class="check"><input autocomplete="off" type="checkbox" id="seAsrsReverseDepth">深度方向反向</label><p class="muted">特殊库位位置（排、列、层、深；黄色标记为示意）</p><div class="two"><label>排<input autocomplete="off" type="number" min="1" step="1" id="seSlotRow"></label><label>列<input autocomplete="off" type="number" min="1" step="1" id="seSlotCol"></label><label>层<input autocomplete="off" type="number" min="1" step="1" id="seSlotLayer"></label><label>深<input autocomplete="off" type="number" min="1" step="1" id="seSlotDepth"></label></div><div class="three"><label>X 偏移（米）<input autocomplete="off" type="number" step="0.1" value="0" id="seSlotX"></label><label>Y 偏移（米）<input autocomplete="off" type="number" step="0.1" value="0" id="seSlotY"></label><label>Z 偏移（米）<input autocomplete="off" type="number" step="0.1" value="0" id="seSlotZ"></label></div><button type="button" id="seSlotAdjust">保存相对位置</button><p id="seSlotAdjustStatus" role="status" class="muted"></p></details></div><div id="seZoneConfig" hidden></div><div id="seMachinePointConfig"></div>
+      <p class="muted" id="seSiteConfigLink" hidden>需要调整真实区域或设备归属？<a href="/app/twin-config/">打开设备与区域配置</a></p>
+      <details><summary>组态 · 数据与状态联动</summary><label>关联类型<select id="seBindingKind"><option value="">暂不关联</option><option value="device">IoT 设备</option><option value="location">WMS 库位</option><option value="machine">生产设备</option><option value="equipment">WCS 设备</option></select></label><label>查找对象<input autocomplete="off" id="seBindingSearch" placeholder="编码或名称"></label><label>关联对象<select id="seBindingObject"><option value="">请选择</option></select></label><button id="seVersionComponent" type="button" title="生成并确认导入后，可配置模型内部组件">模型内部组件（高级）</button><p id="seLiveReadout" class="muted" role="status"></p><div id="sePositionMapping" hidden><details><summary>设备相对位置</summary><label class="check"><input autocomplete="off" type="checkbox" id="sePositionEnabled">确认上报 XYZ 与场景世界坐标轴一致、单位为米</label><label>上报来源<input autocomplete="off" id="sePositionSource" maxlength="64" placeholder="例如 sim"></label><div class="three"><label>X 偏移（米）<input autocomplete="off" type="number" id="sePositionX" value="0"></label><label>Y 偏移（米）<input autocomplete="off" type="number" id="sePositionY" value="0"></label><label>Z 偏移（米）<input autocomplete="off" type="number" id="sePositionZ" value="0"></label></div><button type="button" id="sePositionSave">保存位置设置</button><p id="sePositionStatus" class="muted" role="status"></p></details></div><fieldset class="se-rule"><legend>状态规则</legend><label>展示行为<select id="seRuleKind"><option value="">不设置</option><option value="highlight">条件高亮</option><option value="visibility">条件显示</option></select></label><label>数据属性<input autocomplete="off" id="seRuleField" placeholder="选择数据属性或输入标识"></label><div class="row"><button type="button" id="seLoadFields">读取可用数据</button><select id="seAvailableFields" aria-label="选择可用数据属性"><option value="">选择数据属性</option></select></div><p id="seFieldsStatus" class="muted" role="status">关联对象后可读取数据属性。</p><div class="two"><label>条件<select id="seRuleOperator"><option value="gte">大于等于</option><option value="gt">大于</option><option value="eq">等于</option><option value="lt">小于</option></select></label><label>阈值<input autocomplete="off" id="seRuleThreshold" type="number" value="1" step="any"></label></div><label>高亮颜色<input autocomplete="off" id="seRuleColor" type="color" value="#ef4444"></label><button id="seRuleSave" type="button">应用状态规则</button><p class="muted">例：库位 occupied ≥ 1 高亮。设备故障用 fault ≥ 1；IoT 输入物模型属性。数据过期时不驱动。</p></fieldset><p class="muted">确认导入时写入原组件绑定，发布后由原实时接口提供数据。</p></details>
+    </div><hr><label class="check"><input autocomplete="off" id="seSnap" type="checkbox" checked>网格吸附（0.25米）</label><p id="seNotice" role="status" aria-live="polite">准备画布…</p></aside>
+  </div>
+</section>
+
+<dialog id="seTemplateDialog" class="runtime-workbench se-template-dialog field-compact-scope" aria-label="保存画布模板"><h3>保存为模板</h3><label>模板名称<input autocomplete="off" id="seTemplateName" maxlength="128" placeholder="例如 标准仓储作业区"></label><p class="muted">保存组件、布局与外观，复用时新建副本。</p><p id="seTemplateNotice" role="status"></p><div class="row"><button id="seTemplateCancel" type="button">取消</button><button id="seTemplateConfirm" type="button" class="primary">保存模板</button></div></dialog>
+<dialog id="seFactoryDialog" class="runtime-workbench se-template-dialog field-compact-scope" aria-label="新建场景"><h3>新建场景</h3><label>工厂名称<input autocomplete="off" id="seFactoryName" value="我的工厂" maxlength="128"></label><label>行业<select id="seIndustry"><option value="general">通用生产</option><option value="bag">制袋生产</option><option value="coating">淋膜复合</option><option value="machining">机械加工</option><option value="warehouse">仓储物流</option></select></label><div class="three"><label>楼栋<input autocomplete="off" id="seBuildingCount" type="number" min="1" max="12" value="1"></label><label>车间总数<input autocomplete="off" id="seWorkshopCount" type="number" min="1" max="48" value="2"></label><label><span id="seDeviceCountLabel">设备总数</span><input autocomplete="off" id="seDeviceCount" type="number" min="0" max="144" value="6"></label></div><div class="two"><label>每栋楼层数<input autocomplete="off" id="seFloorCount" type="number" min="1" max="6" value="1"></label><label>层高（米）<input autocomplete="off" id="seFloorHeight" type="number" min="2" max="10" step=".1" value="4"></label></div><p class="muted">生成工厂、楼栋、楼层、车间与设备，可逐层编辑。尺寸和布局为通用示意，数据需关联现场设备。</p><div id="seWarehouseSetup" hidden><details id="seNewRackDetails"><summary>新建立库</summary><label>立库名称<input autocomplete="off" id="seNewRackName" maxlength="64"></label><div class="two"><label>立库编码<input autocomplete="off" id="seNewRackCode" maxlength="16" placeholder="例如 rack_c"></label><label>库位编码前缀<input autocomplete="off" id="seNewRackZone" maxlength="8" placeholder="例如 C"></label></div><label>立库类型<select id="seNewRackKind"><option value="">正在读取类型…</option></select></label><p class="muted">在<a href="/app/#dicts" target="_blank" rel="noopener">数据字典</a>中找到“立库类型”并维护字典项：编码须唯一，值填写 stacker（堆垛机）或 multi（四向车）。返回后重新打开新建场景即可刷新。</p><div class="three"><label>列数<input autocomplete="off" id="seNewRackCols" type="number" min="1" value="10"></label><label>排数<select id="seNewRackRows"><option>1</option><option selected>2</option><option>4</option></select></label><label>层数<input autocomplete="off" id="seNewRackLevels" type="number" min="1" value="5"></label></div><div class="two"><label>深数<select id="seNewRackDepths"><option>1</option><option selected>2</option><option>4</option></select></label><label>巷道数<input autocomplete="off" id="seNewRackAisles" type="number" min="1" step="1" value="1"></label></div><div class="three"><label>库体宽（米）<input autocomplete="off" id="seNewRackW" type="number" min="0.1" value="15"></label><label>库体深（米）<input autocomplete="off" id="seNewRackD" type="number" min="0.1" value="8"></label><label>库体高（米）<input autocomplete="off" id="seNewRackH" type="number" min="0.1" value="10"></label></div><div class="three"><label>单排进深（mm）<input autocomplete="off" id="seNewRackDepthMm" type="number" min="300" step="10" value="2400"></label><label>巷道净宽（mm）<input autocomplete="off" id="seNewRackAisleWidthMm" type="number" min="800" step="10" value="1500"></label><label>标称货位数<input autocomplete="off" id="seNewRackNameplate" type="number" min="1" placeholder="不填=未知"></label></div><button type="button" id="seNewRackCreate">创建立库并打开画布</button><p id="seNewRackError" role="status"></p><p class="muted">创建参数和画布草稿；库位需预览后单独生成。</p></details><button type="button" id="seRackSetup">配置现有立库参数</button><p class="muted">这里维护现有立库参数。下方生成的是示意场景，不会自动关联立库或创建库位；库位须预览变更后单独应用。</p></div><details><summary>从现有厂区或楼层生成</summary><button type="button" id="seExistingFactory">生成厂区场景</button><label>选择楼层<select id="seExistingFloor" aria-label="选择现有楼层"><option value="">请选择楼层</option></select></label><button type="button" id="seExistingCreate">生成楼层场景</button><p class="muted">生成独立画布草稿并关联可见设备，不修改实际区域和设备。</p></details><p id="seFactoryError" role="alert"></p><div class="row"><button id="seFactoryCancel" type="button">取消</button><button id="seFactoryBlank" type="button">空白画布</button><button id="seFactoryCreate" type="button" class="primary">生成场景</button></div></dialog>
+
+<dialog id="seRackDialog" class="se-rack-dialog" aria-label="配置现有立库"><div class="se-rack-dialog-head"><strong>配置现有立库</strong><button type="button" id="seRackClose">返回新建场景</button></div><iframe id="seRackFrame" title="立库参数与库位配置"></iframe></dialog>
+
+<!-- 删除确认（2026-10-29 新增）。为什么单独一个 dialog 而不是 window.confirm：
+     ① 原生 confirm 的按钮是浏览器语言的"确定/取消"，项目里其它危险操作
+        （删除画布 / 删除模板）都是自绘「取消 / 删除」，两套手感并存在同一个页面上；
+     ② 原生 confirm 在触摸大屏上是浏览器级模态，样式不可控，远距离看不清标题；
+     ③ smoke 要能在 DOM 里断言"这句话里带了几个元素"，原生 confirm 的文字进不了 DOM。
+     只用于**有子级**的删除：无子级一键删，不为了安全把最常见操作变慢。 -->
+<dialog id="seConfirmDialog" class="runtime-workbench se-template-dialog field-compact-scope" aria-labelledby="seConfirmTitle">
+  <h3 id="seConfirmTitle">确认删除</h3>
+  <p id="seConfirmText"></p>
+  <div class="row"><button id="seConfirmCancel" type="button">取消</button><button id="seConfirmOk" type="button" class="primary">删除</button></div>
+</dialog>
+
+<!-- 工艺逻辑配置（2026-11-25）。为什么是独立 dialog 而不是塞进属性面板：
+     台账/阈值/联锁是**场景级**配置（一份 document.logic），不属于某个画布元素；
+     塞进属性面板会让人以为"选中设备才配"，而规则实际对所有设备生效。
+     数据只写 document.logic（与 process/gis 同级兄弟键），确认导入时随场景发布。 -->
+<dialog id="seLogicDialog" class="runtime-workbench se-template-dialog field-compact-scope" aria-label="工艺逻辑配置" style="max-width:min(760px,94vw)">
+  <h3>工艺逻辑 · 台账 / 报警 / 联锁</h3>
+  <p class="muted">规则只驱动画面与演示，不写设备。真实写控制仍走开放平台白名单通道。</p>
+  <div class="row">
+    <button type="button" id="seLogicTabLedger" aria-pressed="true">设备台账</button>
+    <button type="button" id="seLogicTabAlarm" aria-pressed="false">报警阈值</button>
+    <button type="button" id="seLogicTabRule" aria-pressed="false">联锁规则</button>
+  </div>
+  <section id="seLogicLedger">
+    <p class="muted">位号来自现有机台 / 设备主数据，这里只引用，不复制。</p>
+    <div class="row"><select id="seLogicMachine" aria-label="选择现有设备"><option value="">读取设备中…</option></select><button type="button" id="seLogicLedgerAdd">加入台账</button></div>
+    <label>位号<input autocomplete="off" id="seLogicTag" maxlength="64" placeholder="例如 P101-A"></label>
+    <div id="seLogicLedgerList" class="se-logic-list"></div>
+  </section>
+  <section id="seLogicAlarm" hidden>
+    <p class="muted">四级阈值须满足 LL &lt; L &lt; H &lt; HH；越限生成报警事件并留痕。</p>
+    <label>所属设备<select id="seLogicAlarmRef"><option value="">先从台账加入设备</option></select></label>
+    <label>点位标识<input autocomplete="off" id="seLogicAlarmProp" maxlength="64" placeholder="例如 level"></label>
+    <div class="three">
+      <label>LL<input autocomplete="off" id="seLogicLL" type="number" step="any"></label>
+      <label>L<input autocomplete="off" id="seLogicL" type="number" step="any"></label>
+      <label>H<input autocomplete="off" id="seLogicH" type="number" step="any"></label>
+    </div>
+    <label>HH<input autocomplete="off" id="seLogicHH" type="number" step="any"></label>
+    <div class="row"><button type="button" id="seLogicAlarmAdd">添加报警</button><span id="seLogicAlarmCount" class="muted" role="status"></span></div>
+    <div id="seLogicAlarmList" class="se-logic-list"></div>
+  </section>
+  <section id="seLogicRule" hidden>
+    <p class="muted">联锁条件只接受数字 / 布尔，动作不含真实写控制；运行预览可临时禁用某条。</p>
+    <label>规则名称<input autocomplete="off" id="seLogicRuleName" maxlength="128" placeholder="例如 低液位停泵"></label>
+    <div class="three">
+      <label>条件设备<select id="seLogicRuleRef"><option value="">先从台账加入设备</option></select></label>
+      <label>点位<input autocomplete="off" id="seLogicRuleProp" maxlength="64" placeholder="level"></label>
+      <label>比较<select id="seLogicRuleOp"><option value="lt">小于</option><option value="lte">小于等于</option><option value="gt">大于</option><option value="gte">大于等于</option><option value="eq">等于</option></select></label>
+    </div>
+    <label>条件值<input autocomplete="off" id="seLogicRuleValue" type="number" step="any"></label>
+    <div class="three">
+      <label>动作设备<select id="seLogicRuleThenRef"><option value="">先从台账加入设备</option></select></label>
+      <label>动作<select id="seLogicRuleAction"><option value="stop">停机</option><option value="start">开机</option><option value="standby">备用投运</option><option value="alarm">报警</option><option value="clear">复位</option></select></label>
+    </div>
+    <div class="row"><button type="button" id="seLogicRuleAdd">添加联锁</button><span id="seLogicRuleCount" class="muted" role="status"></span></div>
+    <div id="seLogicRuleList" class="se-logic-list"></div>
+  </section>
+  <section id="seLogicSim">
+    <h4>仿真时钟（演示态）</h4>
+    <label class="check"><input autocomplete="off" type="checkbox" id="seLogicSimEnabled">启用仿真（演示值只驱动画面，不写设备）</label>
+    <label>倍率：1 秒真实 = 多少秒工艺时间<input autocomplete="off" id="seLogicSimSpeed" type="number" min="1" max="10000" value="120"></label>
+  </section>
+  <p id="seLogicStatus" class="muted" role="status"></p>
+  <div class="row"><button id="seLogicCancel" type="button">取消</button><button id="seLogicSave" type="button" class="primary">保存工艺逻辑</button></div>
+</dialog>
+<dialog id="seArrayDialog" class="runtime-workbench se-template-dialog field-compact-scope"><h3>阵列复制</h3><label>副本数量<input autocomplete="off" id="seArrayCount" type="number" min="1" max="100" value="3"></label><div class="two"><label>X 间距（米）<input autocomplete="off" id="seArrayX" type="number" value="3" step=".1"></label><label>Z 间距（米）<input autocomplete="off" id="seArrayZ" type="number" value="0" step=".1"></label></div><p>用于设备产线、成排货架；副本需另行关联数据。</p><button id="seArrayCancel" type="button">取消</button><button id="seArrayConfirm" type="button">创建阵列</button></dialog>
+<dialog id="seDeleteDialog" class="runtime-workbench se-template-dialog field-compact-scope" aria-label="删除当前画布"><h3>删除当前画布</h3><p>将删除「<strong id="seDeleteName"></strong>」及其模型版本、组件配置和转换记录。此操作不可恢复。</p><p>如果大屏或其他画布正在引用，系统会提示先解除关联。</p><p id="seDeleteError" role="alert"></p><button id="seDeleteCancel" type="button">取消</button><button id="seDeleteConfirm" type="button">确认删除</button></dialog>

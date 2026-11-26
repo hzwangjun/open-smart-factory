@@ -1,0 +1,302 @@
+{
+  "exported_at": null,
+  "models": [
+    {
+      "modelId": "TM-BAG-MACHINE",
+      "version": "v1.2",
+      "category": "制袋机",
+      "properties": [
+        {
+          "identifier": "controller",
+          "type": "struct",
+          "name": "控制器",
+          "specs": [
+            {
+              "identifier": "status",
+              "name": "运行状态",
+              "dataType": "enum",
+              "unit": "",
+              "access": "r",
+              "level": "L1",
+              "type": "enum",
+              "enum": {
+                "0": "停机",
+                "1": "运行",
+                "2": "故障"
+              }
+            },
+            {
+              "identifier": "alarm_code",
+              "name": "报警码",
+              "dataType": "string",
+              "unit": "",
+              "access": "r",
+              "level": "L2"
+            },
+            {
+              "identifier": "run_hours",
+              "name": "运行时长",
+              "dataType": "float",
+              "unit": "h",
+              "access": "r",
+              "level": "L2"
+            }
+          ]
+        },
+        {
+          "identifier": "drive",
+          "type": "struct",
+          "name": "主传动",
+          "specs": [
+            {
+              "identifier": "speed",
+              "name": "转速",
+              "dataType": "float",
+              "unit": "件/h",
+              "access": "r",
+              "level": "L1"
+            }
+          ]
+        },
+        {
+          "identifier": "heater",
+          "type": "struct",
+          "name": "加热/料筒",
+          "specs": [
+            {
+              "identifier": "temperature",
+              "name": "料筒温度",
+              "dataType": "float",
+              "unit": "℃",
+              "access": "r",
+              "level": "L1"
+            }
+          ]
+        },
+        {
+          "identifier": "counter",
+          "type": "struct",
+          "name": "计数",
+          "specs": [
+            {
+              "identifier": "output_count",
+              "name": "累计产量",
+              "dataType": "int",
+              "unit": "件",
+              "access": "r",
+              "level": "L2"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modelId": "TM-COATING-MACHINE",
+      "version": "v1.0",
+      "category": "淋膜机",
+      "properties": [
+        {
+          "identifier": "controller",
+          "type": "struct",
+          "name": "控制器",
+          "specs": [
+            {
+              "identifier": "status",
+              "name": "运行状态",
+              "dataType": "enum",
+              "unit": "",
+              "access": "r",
+              "level": "L1",
+              "type": "enum",
+              "enum": {
+                "0": "停机",
+                "1": "运行",
+                "2": "故障"
+              }
+            }
+          ]
+        },
+        {
+          "identifier": "extruder",
+          "type": "struct",
+          "name": "挤出",
+          "specs": [
+            {
+              "identifier": "melt_temp",
+              "name": "熔体温度",
+              "dataType": "float",
+              "unit": "℃",
+              "access": "r",
+              "level": "L2"
+            }
+          ]
+        },
+        {
+          "identifier": "roller",
+          "type": "struct",
+          "name": "压辊",
+          "specs": [
+            {
+              "identifier": "pressure",
+              "name": "压辊压力",
+              "dataType": "float",
+              "unit": "MPa",
+              "access": "r",
+              "level": "L2"
+            }
+          ]
+        },
+        {
+          "identifier": "line",
+          "type": "struct",
+          "name": "线速度/膜厚",
+          "specs": [
+            {
+              "identifier": "line_speed",
+              "name": "线速",
+              "dataType": "float",
+              "unit": "m/min",
+              "access": "r",
+              "level": "L1"
+            },
+            {
+              "identifier": "film_thickness",
+              "name": "膜厚",
+              "dataType": "float",
+              "unit": "μm",
+              "access": "r",
+              "level": "L2"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modelId": "TM-POWER-METER",
+      "version": "v2.0",
+      "category": "电表",
+      "properties": [
+        {
+          "identifier": "metering",
+          "type": "struct",
+          "name": "计量",
+          "specs": [
+            {
+              "identifier": "voltage",
+              "name": "电压",
+              "dataType": "float",
+              "unit": "V",
+              "access": "r",
+              "level": "L2"
+            },
+            {
+              "identifier": "current",
+              "name": "电流",
+              "dataType": "float",
+              "unit": "A",
+              "access": "r",
+              "level": "L2"
+            },
+            {
+              "identifier": "power",
+              "name": "有功功率",
+              "dataType": "float",
+              "unit": "kW",
+              "access": "r",
+              "level": "L2"
+            },
+            {
+              "identifier": "energy",
+              "name": "累计电量",
+              "dataType": "float",
+              "unit": "kWh",
+              "access": "r",
+              "level": "L2"
+            }
+          ]
+        },
+        {
+          "identifier": "quality",
+          "type": "struct",
+          "name": "电能质量",
+          "specs": [
+            {
+              "identifier": "power_factor",
+              "name": "功率因数",
+              "dataType": "float",
+              "unit": "",
+              "access": "r",
+              "level": "L2"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modelId": "TM-TEMP-CTRL",
+      "version": "v1.0",
+      "category": "温控器",
+      "properties": [
+        {
+          "identifier": "controller",
+          "type": "struct",
+          "name": "控制器",
+          "specs": [
+            {
+              "identifier": "mode",
+              "name": "控制模式",
+              "dataType": "enum",
+              "unit": "",
+              "access": "rw",
+              "level": "L2",
+              "type": "enum",
+              "enum": {
+                "0": "手动",
+                "1": "自动",
+                "2": "待机"
+              }
+            },
+            {
+              "identifier": "heating",
+              "name": "加热输出",
+              "dataType": "bool",
+              "unit": "",
+              "access": "r",
+              "level": "L1"
+            }
+          ]
+        },
+        {
+          "identifier": "measure",
+          "type": "struct",
+          "name": "实测",
+          "specs": [
+            {
+              "identifier": "temperature",
+              "name": "实测温度",
+              "dataType": "float",
+              "unit": "℃",
+              "access": "r",
+              "level": "L1"
+            }
+          ]
+        },
+        {
+          "identifier": "setpoint",
+          "type": "struct",
+          "name": "设定",
+          "specs": [
+            {
+              "identifier": "set_point",
+              "name": "设定温度",
+              "dataType": "float",
+              "unit": "℃",
+              "access": "rw",
+              "level": "L2"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

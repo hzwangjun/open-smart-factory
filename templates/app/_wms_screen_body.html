@@ -1,0 +1,234 @@
+{% comment %}
+  仓库大屏 —— **内容本体**（SPA 内嵌页与独立页共用这一份）
+  ==========================================================================
+  2026-10-19 改造（用户三条要求）：
+   1) 菜单归到「数据概览」；
+   2) 白天/夜间模式与系统**分开**，默认夜间，点按钮切白天；
+   3) 交互改成"正常嵌在网页里（带侧边栏）+ 右上角全屏按钮"，
+      不再整页跳转 —— 这样和系统其它页面 UI 一致。
+
+  ## 为什么内容单独抽一个文件
+  同一块屏有两个入口，但只能有**一份**内容：
+    · SPA 内嵌：base.html 的 `x-if="view==='wms_screen'"` 分支 include 它；
+    · 独立页 /app/wms-screen/：给"想直接拿地址打开/投屏"的场景用（include 同一份）。
+  两份内容必然走偏（改一处忘另一处），这是本项目反复踩过的坑。
+
+  ## 主题为什么独立于 html.dark
+  用户原话："白天模式/夜间模式 可以和系统的模式 分开吗？默认夜间模式，
+  点击后切换到白天模式。"
+  所以这里用 `#wmsScreen.is-dark` / `.is-light` 两个 class，
+  **不读 html.dark**：大屏要深色是高对比远看；作业台用浅色更方便录单，
+  同一台机器上两者可以不同。状态存 localStorage（`mesScreenTheme`），
+  默认 dark —— 大屏机常驻挂墙，深色省电且不刺眼。
+
+  ## 为什么按钮用 material symbol + aria-label
+  大屏上不放大段文字（远看看不清），但读屏/键盘用户必须知道按钮干什么。
+{% endcomment %}
+<div id="wmsScreen" class="is-dark">
+
+  <!-- ================= 顶栏 ================= -->
+  <div class="ws-top">
+    <h2>仓库大屏</h2>
+    <!-- 定位（2026-10-22 用户明确）：这一屏只看**立库设备与运行** + 库存/单据；
+         厂区、车间、生产设备的运行情况在「数字孪生」那一屏。 -->
+    <span class="ws-sub">立库设备与运行 · 库存 · 出入库</span>
+    <a class="ws-sub" href="/app/twin/" title="厂区 / 车间 / 生产设备运行情况"
+       style="text-decoration:none;border-bottom:1px dashed currentColor">厂区看「数字孪生」→</a>
+    {% comment %}
+      立库的两个**逐格视图**入口（2026-10-31）。这一屏画的是整座库的鸟瞰，
+      要看"第几层第几列那格到底有没有货、是什么料、哪张单进来的"，得进这两个页：
+        · 库位网格 —— 一页铺全部层，2D，能点中单个格口（找货位用这个）
+        · 立库 3D  —— 立体看整座库的分布（汇报/参观用这个）
+      为什么放顶栏而不是放页里：这屏是**常驻墙屏**，页内每个像素都给了指标；
+      跨页跳转属于"离开这一屏"的动作，和上面那个「厂区看数字孪生」同一类。
+    {% endcomment %}
+    <a class="ws-sub" href="/app/wms-grid/" title="逐格看库位状态 / 物料 / 来源单据"
+       style="text-decoration:none;border-bottom:1px dashed currentColor"
+       data-testid="ws-goto-grid">库位网格 →</a>
+    <a class="ws-sub" href="/app/asrs-3d/" title="立体看整座立库的分布"
+       style="text-decoration:none;border-bottom:1px dashed currentColor"
+       data-testid="ws-goto-3d">立库 3D →</a>
+    <span class="spacer"></span>
+
+    <span class="ws-conn">
+      <span class="ws-dot" id="wsDot"></span>
+      <span id="wsConnText">连接中…</span>
+    </span>
+    <span class="ws-sub" id="wsClock">—</span>
+
+    <!-- 主题切换：白天/夜间（**只影响这块屏**，不动系统主题） -->
+    <button type="button" class="ws-icon-btn" id="wsThemeBtn"
+            data-testid="ws-theme"
+            aria-label="切换白天 / 夜间模式"
+            title="切换白天 / 夜间模式（只影响本屏）">
+      <span class="material-symbols-outlined" id="wsThemeIcon">light_mode</span>
+    </button>
+
+    <!-- 全屏：作用于 #wmsScreen 本身（requestFullscreen），
+         不是浏览器 F11 —— F11 会把侧边栏也藏掉，而这里要的是"这块屏占满"。 -->
+    <button type="button" class="ws-icon-btn" id="wsFullBtn"
+            data-testid="ws-fullscreen"
+            aria-label="全屏查看"
+            title="全屏查看（Esc 退出）">
+      <span class="material-symbols-outlined" id="wsFullIcon">fullscreen</span>
+    </button>
+  </div>
+
+  <div class="ws-warn" id="wsWarn">
+    <span class="material-symbols-outlined">cloud_off</span>
+    <span id="wsWarnText">数据中断</span>
+  </div>
+
+  <!-- ================= KPI ================= -->
+  <div class="ws-kpis">
+    <div class="ws-kpi hero">
+      <p class="t">库存总量</p>
+      <div class="v"><span id="wsTotal">—</span><small id="wsUnit"></small></div>
+      <div class="hint" id="wsTotalHint">&nbsp;</div>
+    </div>
+    <div class="ws-kpi">
+      <p class="t">物料种类</p>
+      <div class="v"><span id="wsSku">—</span><small>种</small></div>
+      <div class="hint">按物料编码去重</div>
+    </div>
+    <!-- 库位占用率：**唯一真正适合环形的一张**（产品经理 P0-4）。
+         为什么它可以做环：分母是"库位总数"这个明确的整体，占用率就是
+         "整体被切掉的一块"，角度语义天然正确；远看一个环比读一个小数点快。
+         为什么用 CSS conic-gradient 而不是 ECharts：
+         只画一个环，为它单独起一个 ECharts 实例要多引 1MB 运行时和一套
+         resize 生命周期，而 conic-gradient 是纯 CSS、零依赖、天然跟随容器。
+         ⚠ 环旁边**必须**并排 7 仓占用率（就在下面那块"仓库占用"）：
+         全厂平均会掩盖单仓爆仓（立库常年在 80% 附近），只放一个大环
+         会让人以为"仓还很空"。这是"平均值骗人"的典型，产品经理专门点了这一条。
+         ⚠ 口径按公式记，别按数字记（这个口径 2026-10-22 一天改过四次）：
+         环 = **有货的库位数**（`Inventory.quantity` > 0）÷ 已建库位数；
+         "不可放货"（有货 + 在途预占 + 锁定空闲）不上环，它在 hint 的四段分解里。
+         四类互斥且相加 = 库位总数；正交 `location_locked` 只作括号附注、不参与相加。
+         带数字的注释在这个仓库活不过一小时 —— 要核对请看接口字段，别看这里。 -->
+    <div class="ws-kpi">
+      <!-- 名字里带"（已建库位）"不是啰嗦，是必须：
+           这个环的分母只是库里已建的库位数（今天 32 条），
+           而设备清单标称 27076 个货位。叫"库位占用率"会被读成"仓库容量占用"，
+           两者差约 800 倍 —— 名字比注释更容易被抄进汇报材料。 -->
+      <p class="t">库位占用（已建库位）</p>
+      <div class="ws-ring-wrap">
+        <div class="ws-ring" id="wsLocRing" data-testid="ws-loc-ring">
+          <span class="ws-ring-val">
+            <!-- 环中央显示**分数**，不显示百分比：分数是事实，百分比是解释。
+                 分子必须与弧长同一个（都是"有货"），否则一张卡里出现两个数。 -->
+            <b id="wsLocRate">—</b>
+          </span>
+        </div>
+        <div class="hint" id="wsLocHint">—</div>
+      </div>
+    </div>
+    <div class="ws-kpi in">
+      <p class="t">今日入库</p>
+      <div class="v"><span id="wsIn">—</span><small>单</small></div>
+      <div class="hint" id="wsInHint">&nbsp;</div>
+    </div>
+    <div class="ws-kpi out">
+      <p class="t">今日出库</p>
+      <div class="v"><span id="wsOut">—</span><small>单</small></div>
+      <div class="hint" id="wsOutHint">&nbsp;</div>
+    </div>
+    <div class="ws-kpi" id="wsKpiTask">
+      <p class="t">待执行任务</p>
+      <div class="v"><span id="wsTask">—</span><small>条</small></div>
+      <div class="hint" id="wsTaskHint">&nbsp;</div>
+    </div>
+  </div>
+
+  <!-- ================= 三栏 ================= -->
+  <!-- ============ 舞台（2026-10-21 用户要求重新布局）============
+       用户原话："把立库 2.5D 图做成大图放在最底部，中间空出来显示模型，
+       可视化图表作为浮层加透明度显示在上层。"
+       做法：模型**铺满整块舞台当背景**，三列面板与趋势图变成半透明浮层叠上去。
+       为什么不是"模型放底部、面板在上"那样上下分：那样模型只能拿到一条 300px 的
+       横条，21m 高的库在这么扁的区域里看不出体量；铺满之后模型是"背景大图"，
+       图表浮在上面还能透出轮廓，两层信息同时成立。
+       ⚠ 浮层面板必须半透明 + 毛玻璃，否则完全盖住模型，等于没放。 -->
+  <div class="ws-stage">
+    <div class="ws-scene-controls"><span id="wsSceneStatus">正在检查导入场景…</span><button id="wsSceneToggle" type="button" hidden>查看导入场景</button><button id="wsSceneLayers" type="button">模型层级</button></div>
+    <section class="ws-twin ws-twin-bg" data-testid="ws-twin">
+      {% comment %}
+        模型标签：三个圆点 = 轮播的三座库（A / B / 四向），当前那座高亮；
+        后面一行字说明"哪座库 · 多少格 · 四态计数 · 几秒后切下一座"。
+        为什么把"当前哪座库"放在这儿而不是另起一块：用户要求"顶部要能看出当前是哪座"，
+        而模型区左上角是唯一不会被两侧浮层面板盖住的位置（KPI 区在本屏顶部，
+        放那儿会跟"总库存"抢注意力）。
+        文本由 ws_asrs_scene.js 每秒钟改写一次（倒计时），所以模板里给的是初始值。
+      {% endcomment %}
+      <div class="ws-twin-label" id="wsTwinLabel">
+        <span class="ws-asrs-libs" id="wsAsrsChips" aria-hidden="true">
+          <i data-lib="stacker_a">A</i><i data-lib="stacker_b">B</i><i data-lib="multishuttle">四向</i>
+        </span>
+        <span id="wsAsrsLabelText">立库 3D · 正在读取格口状态…</span>
+      </div>
+      <div class="ws-twin-wrap">
+        <div id="wsImportedScene" hidden></div>
+        <!-- 两张画布而不是一张，是为了避开 canvas 的**上下文互斥**：
+             同一张 canvas 一旦拿过 2d context，再 getContext('webgl2') 会返回 null，
+             3D 就永远起不来。所以 2D 和 3D 各占一张，由 .ws-twin-wrap.use3d 决定谁可见。
+             默认：2D 可见（哪怕 JS 全挂，画布也还在原位）；3D 建成功后再切过去。 -->
+        <canvas id="wsTwinCanvas" aria-label="立库三维示意（WebGL 不可用时的降级视图）"></canvas>
+        {% comment %}
+          aria-label 按新模型写：现在的画面是**逐格状态**（实心大块 = 有货、
+          小片 = 空位、中片 = 未建档），不再是"货架排/巷道/堆垛机"那个示意。
+          读屏用户听到的应该是"这屏在说什么"，不是"这屏以前画过什么"。
+        {% endcomment %}
+        <canvas id="wsTwin3dCanvas"
+                aria-label="立库库位三维视图：实心大块为有货格、小片为空位、中片为未建档；每 15 秒轮换一座库"></canvas>
+      </div>
+    </section>
+    <aside id="wsSceneTree" class="ws-scene-tree" hidden></aside>
+
+    <!-- 2026-10-21 用户要求："上层的 4 个可视化图表，缩小，放在两侧，一边 2 个"。
+         所以浮层不再是"三列 + 底部趋势"，而是一个 3 列 × 2 行的网格：
+           左列 = 仓库占用 / 物料梳理      中间 = **完全留空，让模型露出来**
+           右列 = 最近单据 / 近 7 天出入库
+         中间一列空着是有意的：模型是这块屏的主角，图表只是两侧的注脚。 -->
+    <div class="ws-overlay">
+    <section class="ws-panel ws-cell-1">
+      <div class="ws-panel-hd">
+        <h3>仓库占用</h3>
+        <span class="ws-tag" id="wsWhTag">—</span>
+      </div>
+      <div class="ws-bd" id="wsWhList"></div>
+    </section>
+
+    <section class="ws-panel ws-cell-2">
+      <div class="ws-panel-hd">
+        <h3>库区热力图</h3>
+        <!-- 值 = 账面占用率：只看库存，不看库位锁定标记（后者是人手点的，
+             出库后没人改回来，用它算会永远接近 100%） -->
+        <span class="ws-tag">占用率</span>
+      </div>
+      <div class="ws-bd"><div id="wsZoneHeat"></div></div>
+    </section>
+
+    <section class="ws-panel ws-cell-3">
+      <div class="ws-panel-hd">
+        <h3>最近出入库单据</h3>
+        <span class="ws-tag" id="wsRecTag">—</span>
+      </div>
+      <!-- 三类单据完成度（2026-10-19，产品经理 P1-5）。
+           为什么这三个可以做环：每类的分母是"该类单据总单数"，是明确的整体，
+           done/total 就是"整体完成了多少"；三个环并排，远看能立刻比出
+           哪一类积压（这正是立库现场最关心的"哪边堵了"）。
+           ⚠ 禁止把三类合并成一个饼：入库/出库/移库是三种**流转方向**，
+           相加没有业务含义（产品经理专门否决了这一条）。 -->
+      <div class="ws-orders-rings" id="wsOrderRings"></div>
+      <div class="ws-bd"><div class="rec" id="wsRecList"></div></div>
+    </section>
+  <section class="ws-panel ws-trend ws-cell-4">
+    <div class="ws-panel-hd">
+      <h3>近 7 天出入库</h3>
+      <span class="ws-tag">入库 / 出库（按流水日期）</span>
+    </div>
+    <div class="ws-bd"><div id="wsChart"></div></div>
+  </section>
+    </div><!-- /ws-overlay -->
+  </div><!-- /ws-stage -->
+
+</div>

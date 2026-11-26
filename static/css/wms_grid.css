@@ -1,0 +1,267 @@
+/* 库位网格（/app/wms-grid/）—— 作用域 #wmsGridPage
+   ==========================================================================
+   颜色一律走 mes_theme.css 的 token（--ok / --warn / --err / --panel / --line /
+   --text / --text-2），不写裸色值：本页要在明暗两套主题下都能看。
+
+   ⚠ canvas 里的颜色**不能**用 CSS 变量直接画（canvas 不认 var()）——
+   由 wms_grid.js 在每次重绘前用 getComputedStyle 读一次 token 再传进 ctx。
+   所以这里只定义"页面"的颜色，格口颜色在 JS 里读同一批 token。
+*/
+#wmsGridPage {
+  --wg-cell-gap: 3px;
+  /* 撑满视口：header 与 hint 固定，main 吃掉剩余高度 —— 网格不再只占顶部一条。
+     用 flex 列 + min-height:0 是唯一能让子项"真的缩小"的写法
+     （只写 height:100% 在 flex 里会被内容撑开）。 */
+  display: flex; flex-direction: column;
+  height: 100vh; min-height: 100vh;
+  padding: 16px 20px 24px;
+  box-sizing: border-box;
+  background: var(--bg, #f6f7fb);
+  color: var(--text, #1f2937);
+  font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif);
+}
+
+#wmsGridPage .wg-hd {
+  flex: 0 0 auto;              /* 固定条不许被压扁 */
+  display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px;
+  padding-bottom: 10px; margin-bottom: 8px;
+  border-bottom: 1px solid var(--line, #e5e7eb);
+}
+#wmsGridPage .wg-hd h1 {
+  margin: 0; font-size: 18px; font-weight: 600; letter-spacing: .5px;
+}
+/* 返回作业台：独立页没有侧栏，这是唯一的"出口"。
+   做成和下拉同高（30px）的方块按钮，跟右侧控件对齐，不抢标题的位置。 */
+#wmsGridPage .wg-back {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px; flex: 0 0 auto;
+  border: 1px solid var(--line, #d1d5db); border-radius: 6px;
+  background: var(--panel, #fff); color: var(--text-2, #6b7280);
+  text-decoration: none;
+}
+#wmsGridPage .wg-back:hover {
+  background: var(--panel-2, #f3f4f6); color: var(--text, #111827);
+}
+#wmsGridPage .wg-back .material-symbols-outlined { font-size: 18px; }
+/* 键盘焦点框：只有 :hover 的话，纯键盘用户看不到焦点落在哪。
+   3D 页（asrs_3d.css 的 .a3-back）已经有这一条，两页对齐。 */
+#wmsGridPage .wg-back:focus-visible {
+  outline: 2px solid var(--accent, #2563eb); outline-offset: 2px;
+}
+#wmsGridPage .wg-ctl {
+  display: flex; align-items: center; gap: 12px; font-size: 13px;
+}
+#wmsGridPage .wg-ctl label {
+  display: inline-flex; align-items: center; gap: 6px;
+  color: var(--text-2, #6b7280);
+}
+#wmsGridPage .wg-ctl select {
+  height: 30px; padding: 0 8px;
+  border: 1px solid var(--line, #d1d5db); border-radius: 6px;
+  background: var(--panel, #fff); color: var(--text, #111827);
+  font-size: 13px;
+}
+#wmsGridPage .wg-btn {
+  height: 30px; padding: 0 12px; cursor: pointer;
+  border: 1px solid var(--line, #d1d5db); border-radius: 6px;
+  background: var(--panel, #fff); color: var(--text, #111827);
+  font-size: 13px;
+}
+#wmsGridPage .wg-btn:hover { background: var(--panel-2, #f3f4f6); }
+
+#wmsGridPage .wg-stat {
+  font-size: 13px; color: var(--text-2, #6b7280);
+  margin-left: auto; white-space: nowrap;
+}
+#wmsGridPage .wg-stat b { color: var(--text, #111827); font-weight: 600; }
+#wmsGridPage .wg-refresh-warning { color: var(--warning, #a16207); font-size: 12px; }
+#wmsGridPage .wg-refresh-warning[hidden] { display: none; }
+
+/* 预览横幅：中性信息色，与"刷新失败"的警告色分开 —— 两条同时出现时要能分清。 */
+#wmsGridPage .wg-preview {
+  margin: 0; padding: 6px 10px; border-radius: 6px;
+  background: var(--panel-2, #f3f4f6); color: var(--text-2, #6b7280);
+  border-left: 3px solid var(--info, #3b82f6); font-size: 12px;
+}
+#wmsGridPage .wg-preview[hidden] { display: none; }
+
+#wmsGridPage .wg-legend {
+  display: flex; gap: 14px; margin: 0; padding: 0; list-style: none;
+  font-size: 12px; color: var(--text-2, #6b7280);
+}
+#wmsGridPage .wg-legend li { display: inline-flex; align-items: center; gap: 6px; }
+#wmsGridPage .wg-legend .k {
+  width: 12px; height: 12px; border-radius: 3px; display: inline-block;
+  border: 1px solid rgba(0,0,0,.12);
+}
+/* 图例色与 canvas 里用同一批 token（这里只是"预览色块"） */
+#wmsGridPage .wg-legend .k.free {
+  background: var(--panel-2, #f3f4f6); border-color: var(--line, #d1d5db);
+}
+#wmsGridPage .wg-legend .k.used { background: var(--info, #3b82f6); }
+#wmsGridPage .wg-legend .k.locked { background: var(--error, #dc2626); }
+#wmsGridPage .wg-legend .k.unregistered {
+  background: repeating-linear-gradient(45deg, #d1d5db 0 4px, #f3f4f6 4px 8px);
+}
+
+#wmsGridPage .wg-hint {
+  flex: 0 0 auto;
+  margin: 8px 0 12px; font-size: 12px; color: var(--text-2, #6b7280);
+}
+
+#wmsGridPage .wg-main {
+  flex: 1 1 auto; min-height: 0;      /* 关键：让 grid 能真正收缩 */
+  display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 16px;
+  align-items: stretch;
+}
+
+/* ---- 楼层导航（"电梯"）—— 浮层，不占布局空间 ----
+   为什么改成浮层：立库最多 12 层，竖排一列要吃掉 56px 的整条页面宽度，
+   而这块屏 1366 上本来就紧。改成贴在网格面板左缘的浮层后：
+     · 网格区宽度全额给格子；
+     · 电梯跟着面板走（面板内部绝对定位），滚动时**不随内容滚走**，正是导航该有的行为。
+   仍然保留 44×44 的按钮（docs/report_touch_acceptance.md 的触摸下限），
+   所以整条宽 56：44 + 左右各 6 内边距。 */
+#wmsGridPage .wg-lift {
+  position: absolute; left: 16px; top: 50%; transform: translateY(-50%);
+  z-index: 3;
+  max-height: calc(100% - 24px); overflow-y: auto;
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 6px; border-radius: 10px;
+  background: var(--panel, #fff);
+  border: 1px solid var(--line, #e5e7eb);
+  /* 浮层得能看出"浮在上面"：一层柔和投影，不用 backdrop-filter（集显上很贵） */
+  box-shadow: 0 4px 16px rgb(0 0 0 / .12);
+  scrollbar-width: thin;
+  /* 半透明：默认压着内容不挡读（用户要求）。鼠标进来/键盘聚焦恢复到不透明，
+     不然"当前层"的高亮色会被背景色稀释掉，反而看不清在第几层。
+     ⚠ 不加 transition：动效规范只允许 token 内的时长曲线，
+     而这个 0.12 的透明度跳变本身不刺眼，没必要为它引一条动效。 */
+  opacity: .82;
+}
+#wmsGridPage .wg-lift:hover,
+#wmsGridPage .wg-lift:focus-within { opacity: 1; }
+#wmsGridPage .wg-lift-btn {
+  flex: 0 0 auto;
+  /* 横向排：「12层」一行写完，不再「12」在上「层」在下（用户截图指出） */
+  flex-direction: row; gap: 3px;
+  min-height: 44px; min-width: 44px; width: 50px;
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer;
+  border: 1px solid var(--line, #d1d5db); border-radius: 8px;
+  background: var(--panel, #fff); color: var(--text-2, #6b7280);
+  font-family: inherit; font-size: 13px; font-weight: 600; line-height: 1.1;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+#wmsGridPage .wg-lift-btn small { font-size: 10px; font-weight: 500; opacity: .85; }
+#wmsGridPage .wg-lift-btn:hover { background: var(--panel-2, #f3f4f6); }
+/* 当前层：强调色实心块。**不加过渡**——这排按钮跟着滚动频繁切换，
+   加 transition 会变成一串"追赶"的残影（动效规范也只允许 token 内使用）。 */
+#wmsGridPage .wg-lift-btn.is-on {
+  background: var(--accent, #2563eb); border-color: var(--accent, #2563eb);
+  color: var(--accent-ink, #fff);
+}
+#wmsGridPage .wg-lift-btn.is-on small { opacity: .9; }
+#wmsGridPage .wg-lift-btn:focus-visible {
+  outline: 2px solid var(--accent, #2563eb); outline-offset: 2px;
+}
+
+#wmsGridPage .wg-canvas-wrap {
+  position: relative; overflow: hidden;
+  height: 100%; box-sizing: border-box;
+  background: var(--panel, #fff);
+  border: 1px solid var(--line, #e5e7eb); border-radius: 10px;
+  min-height: 240px;
+}
+/* 层块容器：唯一的滚动区。
+   `overflow-y: scroll` 而不是 auto —— 让滚动条**常驻**，
+   否则内容一多出滚动条，clientWidth 骤减十几像素，按旧宽度算的格子
+   就会横向溢出，凭空多出一条横向滚动条（抖动一次，很像 bug）。 */
+#wmsGridPage .wg-layers {
+  height: 100%; box-sizing: border-box;
+  padding: 12px; overflow-y: scroll; overflow-x: auto;
+}
+/* 一个层块 = 标题 + 一块画布。宽度取内容宽度（画布多宽块就多宽），
+   居中排 —— 这样标题天然和画布左右对齐，不用算内边距。 */
+#wmsGridPage .wg-block {
+  width: max-content;
+  margin: 0 auto 18px;
+}
+#wmsGridPage .wg-block:last-child { margin-bottom: 4px; }
+#wmsGridPage .wg-block-hd {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px;
+  margin: 0 0 6px; padding-bottom: 4px;
+  border-bottom: 1px solid var(--line, #e5e7eb);
+}
+#wmsGridPage .wg-block-name {
+  font-size: 13px; font-weight: 600; color: var(--text, #111827);
+}
+#wmsGridPage .wg-block-stat {
+  font-size: 12px; color: var(--text-2, #6b7280);
+  font-variant-numeric: tabular-nums;
+}
+#wmsGridPage .wg-block-veh { font-size: 12px; color: var(--text-2, #6b7280); }
+#wmsGridPage canvas { display: block; }
+
+#wmsGridPage .wg-empty {
+  position: absolute; inset: 0; display: flex; align-items: center;
+  justify-content: center; font-size: 13px; color: var(--text-2, #6b7280);
+}
+/* ⚠ 必须有这条：`display:flex` 会**盖掉 hidden 属性**的 display:none，
+   于是这块空态遮罩在"有数据"时仍然铺在画布上、把所有点击吃掉 ——
+   表现是"格子画出来了但点不中"，不报错。本项目在抽屉遮罩上踩过同一个坑。 */
+#wmsGridPage .wg-empty[hidden] { display: none; }
+
+#wmsGridPage .wg-side {
+  height: 100%; box-sizing: border-box;
+  background: var(--panel, #fff);
+  border: 1px solid var(--line, #e5e7eb); border-radius: 10px;
+  padding: 14px; font-size: 13px; min-height: 180px;
+}
+#wmsGridPage .wg-side h2 {
+  margin: 0 0 10px; font-size: 14px; font-weight: 600;
+}
+#wmsGridPage .wg-side-hint { color: var(--text-2, #6b7280); margin: 0; }
+#wmsGridPage .wg-side dl { margin: 0; display: grid; grid-template-columns: 76px 1fr; gap: 6px 10px; }
+#wmsGridPage .wg-side dt { color: var(--text-2, #6b7280); }
+#wmsGridPage .wg-side dd { margin: 0; font-variant-numeric: tabular-nums; }
+#wmsGridPage .wg-side .tag {
+  display: inline-block; padding: 1px 8px; border-radius: 999px;
+  font-size: 12px; border: 1px solid rgba(0,0,0,.08);
+}
+#wmsGridPage .wg-side .tag.free { background: var(--ok-soft, #dcfce7); color: #166534; }
+#wmsGridPage .wg-side .tag.used { background: var(--info-soft, #dbeafe); color: #1e40af; }
+#wmsGridPage .wg-side .tag.locked { background: var(--warn-soft, #fef3c7); color: #92400e; }
+#wmsGridPage .wg-side .tag.unregistered { background: var(--panel-2, #f3f4f6); color: #4b5563; }
+
+/* 窄屏（工控机 1366 常见）侧栏缩到 240，再窄就上下排。
+   电梯是浮层，**不再随窄屏收起** —— 它不吃布局宽度，收掉反而没法跳层。 */
+@media (max-width: 900px) {
+  #wmsGridPage .wg-main { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* 打印/截图：去掉阴影与外框，只留网格（大屏截图常被拿去贴报告） */
+@media print {
+  #wmsGridPage { background: #fff; color: #000; }
+  #wmsGridPage .wg-canvas-wrap,
+  #wmsGridPage .wg-side { border-color: #ccc; }
+}
+
+/* 车辆"演示"标记：必须显眼但不用告警色（它不是错误，是"数据来源"）。
+   为什么专门给它样式：演示数据被当成实盘是这类系统最常见的事故。 */
+#wmsGridPage .wg-sim {
+  display: inline-block; padding: 0 6px; margin-left: 2px;
+  font-style: normal; font-size: 11px; line-height: 16px;
+  border-radius: 999px;
+  background: var(--warn-soft, #fef3c7);
+  color: #92400e;
+  border: 1px solid rgba(0,0,0,.06);
+}
+
+/* 路线图例：与画布里的路径同色（入库绿 / 出库橙） */
+#wmsGridPage .wg-legend .k.route-in { background: #22c55e; }
+#wmsGridPage .wg-legend .k.route-out { background: #f59e0b; }
+
+#wmsGridPage .wg-legend .k.absent { background: var(--text-3, #9ca3af); }
+
+#wmsGridPage .wg-legend .k.damaged { background: var(--error, #dc2626); }

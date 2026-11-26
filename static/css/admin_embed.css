@@ -1,0 +1,48 @@
+/* ============================================================
+   Unfold 后台「嵌入模式」样式补丁
+
+   生效条件：<html class="embedded">
+   由 static/js/admin_embed.js 在检测到自身处于 iframe（或 ?embed=1）时添加。
+
+   目的：/admin/ 被 /app/ 以 iframe 载入时，只保留内容区，
+   视觉上与 /app/ 外壳一致，避免出现"两套侧边栏 + 两套顶栏"的拼凑感。
+
+   ⚠️ 只做"减法"：隐藏与压缩，不重新设计 Unfold 的视觉。
+      这样 Unfold 升级时本文件大概率不需要跟着改，维护成本低。
+   ============================================================ */
+
+/* 1) 兜底隐藏：JS 还没执行完（首帧）时先靠 CSS 压住，避免侧栏闪一下 */
+html.embedded #nav-sidebar,
+html.embedded #nav-sidebar-inner {
+  display: none !important;
+}
+
+/* 2) 内容区铺满、去掉侧栏让出后的多余留白 */
+html.embedded #main {
+  min-width: 0;
+}
+
+/* 顶部工具栏被隐藏后（由 JS 处理），把它的下边距一并去掉 */
+html.embedded #main > div:first-child:empty,
+html.embedded #main > div.mb-4 {
+  margin-bottom: 0 !important;
+}
+
+/* 3) 内容容器在窄屏（iframe）下不要留大边距 */
+html.embedded .container,
+html.embedded #main .container {
+  max-width: 100% !important;
+  padding-left: 12px !important;
+  padding-right: 12px !important;
+}
+
+/* 4) 页面标题区在嵌入态下收紧上边距（外壳已有自己的顶栏） */
+html.embedded #main > .px-4:first-of-type {
+  padding-top: 8px !important;
+}
+
+/* 5) 隐藏 Unfold 的页脚（嵌入态下重复显示归属信息没有意义） */
+html.embedded footer,
+html.embedded #main footer {
+  display: none !important;
+}

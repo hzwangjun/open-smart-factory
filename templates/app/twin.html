@@ -1,0 +1,1273 @@
+{% load static %}
+{% comment %}
+  车间数字孪生 · 2D/2.5D 组态视图（demo）—— "工业大屏"皮肤
+  ==========================================================================
+  刻意**不 extends base.html**（理由见 dashboard/views.py::twin_page）：
+  1) 另有并行改动在改 base.html / app.js / app.css，extends 会把两边锁死；
+  2) 大屏要满屏无侧栏，走 base 的修饰类反而更脆。
+  只复用两样只读资产：mes_theme.css 的 token 与 Material Symbols 图标字体。
+
+  ## 这套皮肤的 4 个约定（改样式前先读）
+  1) **只用 CSS 光效，不引任何新依赖**：透视网格地面 / 玻璃面板 / 四角 L 角标 /
+     环形仪表全部是 CSS（repeating-linear-gradient + mask + conic-gradient + 伪元素）。
+     没有 three.js、没有 3D、没有 canvas 背景 —— 工控机显卡跑得动，只是不值当。
+  2) **发光是稀缺资源**：只有「故障 / 当前选中 / 主 KPI / 环形轨道」带外发光。
+     122 台待机如果全都发光，等于全场没有重点（这是第一版最难看的地方）。
+  3) **状态色语义锁死**（与全站 badge 对齐，只有 4 个值，没有"停机"）：
+     运行 --st-run #22c55e / 待机 --st-idle #eab308 / 故障 --st-fault #ef4444 /
+     保养 --st-mt 橙 / 未布点 灰。密集车间（制袋 80 台）用**低不透明度填充**降噪，
+     改的是明度不是色相 —— 不然"待机黄"会把整块屏刷成黄色。
+  4) **两个主题都要能读**：html.dark 是默认；html:not(.dark) 下换成浅底深字，
+     光效全部减到近乎无（白底上的发光等于糊）。
+
+  ## 数据
+  全部来自现有接口，不新建后端 API；坐标来自 mdm.Machine 的 pos_* 字段（mm，
+  相对各车间原点）。字段与接口清单见 static/js/twin.js 文件头。
+
+  ## 降级
+  ECharts 走 CDN。加载失败 → 右栏"车间达成率"变纯 CSS 条形图 + 一条提示，
+  **同一套深色皮肤**，不会白屏（平面图本来就不依赖 CDN）。
+{% endcomment %}
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+{% include "app/_theme_boot.html" with key="mesTwinTheme" %}
+<title>车间数字孪生 · 2D/2.5D 组态视图</title>
+<link rel="icon" href="{% static 'img/icon-mes.svg' %}?v={{ STATIC_VERSION }}">
+<link rel="stylesheet" href="{% static 'vendor/material-symbols/styles.css' %}?v={{ STATIC_VERSION }}">
+<link rel="stylesheet" href="{% static 'mes_theme.css' %}?v={{ STATIC_VERSION }}">
+<link rel="stylesheet" href="{% static 'css/fonts.css' %}?v={{ STATIC_VERSION }}-noto1">
+<style>
+/* ==========================================================================
+   0. 大屏调色板
+   --------------------------------------------------------------------------
+   在 mes_theme.css 的 token 之上**局部覆写**。
+   ⚠ 必须写在 html 上而不是 body 上：twin.js 的 cssVar() 读的是
+   getComputedStyle(document.documentElement)，ECharts 柱色等走这条路径；
+   写 body 的话 CSS 生效而 JS 读到旧值 —— 会出现"面板是青蓝、图表是紫"的色差（实测踩过）。
+   深色是本页的主场景：近黑深蓝底 + 霓虹青蓝主色。浅色仍走全站语义，只是压掉光效。
+   ========================================================================== */
+html.dark{
+  --bg:#05080f;
+  --panel:rgba(10,20,36,.55);
+  --panel-2:rgba(13,27,46,.62);
+  --panel-hover:color-mix(in srgb,var(--accent) 12%,transparent);
+  --line:rgba(56,189,248,.16);
+  --line-strong:rgba(56,189,248,.30);
+  --text:#dfeefc;
+  --text-2:#a2bfd8;
+  --text-3:#6e8aa6;
+  --accent:#22d3ee;
+  --ok:#22c55e; --warn:#eab308; --danger:#ef4444;
+  --ok-bg:rgba(34,197,94,.14); --warn-bg:rgba(234,179,8,.14); --err-bg:rgba(239,68,68,.14);
+  /* 状态色（语义锁死，见文件头第 3 条） */
+  --st-run:#22c55e; --st-idle:#eab308; --st-fault:#ef4444; --st-mt:#fb923c; --st-off:#5b7691;
+  --glass-hd:linear-gradient(180deg,rgba(22,45,72,.66),rgba(6,14,26,.72));
+  --glass:rgba(10,20,36,.55);
+  --cn:rgba(34,211,238,.55);            /* 四角角标 */
+  --grid:rgba(56,189,248,.07);         /* 绘图区蓝图网格 */
+  --glow:0 0 10px color-mix(in srgb,var(--accent) 55%,transparent);
+  /* 厂区 2.5D 的三面色。写死成变量而不是在 JS 里写色值：
+     明暗主题各一套，JS 只负责读，楼栋不会在浅色主题下变成 12 个黑块。 */
+  --site-top:#1a2a41; --site-side:#111b2c; --site-edge:rgba(150,200,255,.26);
+  --site-leader:rgba(150,200,255,.34);
+  --site-grid:rgba(150,200,255,.09); --site-bounds:rgba(150,200,255,.3);
+}
+html:not(.dark){
+  --bg:#eef3f8;
+  --panel:#ffffff;
+  --panel-2:#f6f9fc;
+  --panel-hover:#eaeff6;
+  --line:#dbe4ee;
+  --line-strong:#c3d1e0;
+  --text:#0f2033;
+  --text-2:#3f5872;
+  --text-3:#5d7794;
+  --accent:#0891b2;
+  --ok:#15803d; --warn:#a16207; --danger:#b91c1c;
+  --ok-bg:#e8f7ee; --warn-bg:#fdf6e3; --err-bg:#fdecec;
+  --st-run:#15803d; --st-idle:#a16207; --st-fault:#b91c1c; --st-mt:#c2410c; --st-off:#8aa0b6;
+  --glass-hd:linear-gradient(180deg,#ffffff,#f4f8fc);
+  --glass:#ffffff;
+  --cn:rgba(8,145,178,.55);
+  --grid:rgba(15,60,95,.05);
+  --glow:none;
+  --site-top:#e9eff7; --site-side:#cbd6e4; --site-edge:rgba(30,60,100,.3);
+  --site-leader:rgba(30,60,100,.32);
+  --site-grid:rgba(30,60,100,.07); --site-bounds:rgba(30,60,100,.28);
+}
+
+/* ==========================================================================
+   0b. 动效 token（本页补一份，值必须与 static/css/ui_components.css 一致）
+   --------------------------------------------------------------------------
+   本页**不加载** ui_components.css（它属于作业台那套壳），所以
+   `--ui-dur-*` / `--ui-ease-*` 在这里本来是未定义的。而未定义时
+   `transition: border-color var(--ui-dur-fast) ...` **整条声明会被浏览器丢掉** ——
+   表现不是"没有过渡"，而是"这行样式根本没生效"（本项目在 --ok-bg 上踩过同类坑：
+   面板背景突然变透明）。所以要么补 token，要么别写 transition；这里补 token，
+   因为同一套交互在大屏与作业台上快慢不一致本身就是问题。
+   ========================================================================== */
+:root{
+  --ui-dur-fast:100ms; --ui-dur-mid:200ms; --ui-dur-slow:300ms;
+  --ui-ease-out:cubic-bezier(0.215,0.61,0.355,1);
+  --ui-ease-in-out:cubic-bezier(0.645,0.045,0.355,1);
+}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  font-family:var(--font-ui,Inter,"Noto Sans SC","PingFang SC",sans-serif);
+  font-size:13px;color:var(--text);background:var(--bg);
+  -webkit-font-smoothing:antialiased;overflow:hidden;position:relative;
+}
+.num,[num]{font-variant-numeric:tabular-nums}
+.ms{font-family:"Material Symbols Outlined";font-size:16px;line-height:1;vertical-align:-3px}
+
+/* ==========================================================================
+   1. 背景：深蓝渐变 + 透视网格地面 + 远景光晕 + vignette
+   --------------------------------------------------------------------------
+   透视地面用 transform:perspective()+rotateX() 把一张 repeating-linear-gradient
+   压成地平线，越远越密是投影的自然结果 —— 不需要 three.js。
+   mask 让远端渐隐，边缘 vignette 把视线收到中间。
+   ========================================================================== */
+body::before{                     /* 地面网格（层 1，最底） */
+  content:"";position:fixed;left:-55%;right:-55%;bottom:-14vh;height:96vh;z-index:0;
+  background:
+    repeating-linear-gradient(to right,rgba(34,211,238,.30) 0 1px,transparent 1px 72px),
+    repeating-linear-gradient(to bottom,rgba(34,211,238,.30) 0 1px,transparent 1px 72px);
+  transform:perspective(56vh) rotateX(64deg);
+  transform-origin:50% 100%;
+  -webkit-mask-image:linear-gradient(to top,rgba(0,0,0,.95) 0%,rgba(0,0,0,.28) 40%,transparent 68%);
+  mask-image:linear-gradient(to top,rgba(0,0,0,.95) 0%,rgba(0,0,0,.28) 40%,transparent 68%);
+  opacity:.62;pointer-events:none;
+}
+body::after{                      /* 渐变底 + 光晕 + vignette（层 2，盖住网格远端） */
+  content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
+  background:
+    radial-gradient(120% 55% at 50% 104%,color-mix(in srgb,var(--accent) 16%,transparent),transparent 62%),
+    radial-gradient(90% 55% at 50% 40%,rgba(59,130,246,.10),transparent 72%),
+    radial-gradient(130% 110% at 50% 46%,transparent 42%,rgba(2,5,12,.55) 100%),
+    linear-gradient(180deg,#05080f 0%,#07101d 42%,#0a1424 100%);
+}
+html:not(.dark) body::before{opacity:.30;background:
+    repeating-linear-gradient(to right,rgba(8,145,178,.22) 0 1px,transparent 1px 76px),
+    repeating-linear-gradient(to bottom,rgba(8,145,178,.22) 0 1px,transparent 1px 76px)}
+html:not(.dark) body::after{background:
+    radial-gradient(120% 60% at 50% 100%,rgba(8,145,178,.10),transparent 60%),
+    linear-gradient(180deg,#eef3f8,#e6eef7)}
+
+#twin{position:relative;z-index:1;display:flex;flex-direction:column;height:100vh;min-height:0}
+
+/* ==========================================================================
+   2. 玻璃面板 + 四角 L 形角标（参考图里每个 panel 都有，最提"仪表盘"味）
+   --------------------------------------------------------------------------
+   角标用 2 个伪元素 + 1 个 .corners 子元素的 2 个伪元素实现（4 个角），
+   这样每个容器只需要多一个空 span，不用塞 4 个。
+   ========================================================================== */
+.glass{
+  position:relative;border:1px solid var(--line-strong);border-radius:10px;
+  background:var(--glass);
+  background-image:var(--glass-hd);
+  -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);
+  box-shadow:inset 0 1px 0 rgba(150,215,255,.08),0 14px 34px -24px rgba(0,0,0,.95);
+}
+html:not(.dark) .glass{box-shadow:0 1px 3px rgba(15,32,51,.07)}
+
+.glass::before,.glass::after,.glass>.corners::before,.glass>.corners::after,
+.panel::before,.panel::after,.panel>.corners::before,.panel>.corners::after,
+.card::before,.card::after,.card>.corners::before,.card>.corners::after{
+  content:"";position:absolute;width:16px;height:16px;pointer-events:none;z-index:4;
+  border:0 solid color-mix(in srgb,var(--accent) 78%,transparent);
+  filter:drop-shadow(0 0 4px color-mix(in srgb,var(--accent) 60%,transparent));
+}
+.glass::before,.panel::before,.card::before{
+  left:0;top:0;border-left-width:2px;border-top-width:2px;border-top-left-radius:3px}
+.glass::after,.panel::after,.card::after{
+  right:0;bottom:0;border-right-width:2px;border-bottom-width:2px;border-bottom-right-radius:3px}
+.glass>.corners,.panel>.corners,.card>.corners{position:absolute;inset:0;pointer-events:none;z-index:4}
+.glass>.corners::before,.panel>.corners::before,.card>.corners::before{
+  right:0;top:0;border-right-width:2px;border-top-width:2px;border-top-right-radius:3px}
+.glass>.corners::after,.panel>.corners::after,.card>.corners::after{
+  left:0;bottom:0;border-left-width:2px;border-bottom-width:2px;border-bottom-left-radius:3px}
+
+/* ==========================================================================
+   3. 顶部条：品牌 / 车间菜单 / 时钟 + 数据时间戳 / 工具
+   ========================================================================== */
+.top{
+  flex:0 0 auto;display:flex;align-items:center;gap:14px;padding:0 16px;height:56px;
+  border-bottom:1px solid var(--line);
+  background:linear-gradient(180deg,rgba(10,22,38,.92),rgba(6,13,24,.72));
+  -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);
+  position:relative;z-index:20;
+}
+html:not(.dark) .top{background:linear-gradient(180deg,#fff,#f4f8fc)}
+.top::after{                      /* 顶栏下缘的一道青色扫描线 */
+  content:"";position:absolute;left:0;right:0;bottom:-1px;height:1px;
+  background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--accent) 65%,transparent) 22%,
+    color-mix(in srgb,var(--accent) 65%,transparent) 78%,transparent);
+}
+.brand{display:flex;align-items:center;gap:9px;flex:0 0 auto}
+.brand i.logo{
+  width:26px;height:26px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;
+  border:1px solid color-mix(in srgb,var(--accent) 55%,transparent);
+  background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--accent);
+  box-shadow:0 0 14px -2px color-mix(in srgb,var(--accent) 70%,transparent);
+}
+.brand i.logo .ms{font-size:17px}
+.brand h1{font-size:15.5px;font-weight:700;letter-spacing:.06em;line-height:1.15;white-space:nowrap}
+.brand .sub{
+  display:block;font-size:9.5px;font-weight:500;letter-spacing:.22em;color:var(--text-3);
+  text-transform:uppercase;margin-top:1px;
+}
+
+.spacer{flex:1 1 auto;min-width:8px}
+
+/* 时钟 + 数据时间戳（常驻，不随数据刷新而消失） */
+.clockbox{display:flex;flex-direction:column;align-items:flex-end;line-height:1.1;flex:0 0 auto}
+.clockbox b{
+  font-size:19px;font-weight:700;letter-spacing:.08em;color:var(--text);
+  font-variant-numeric:tabular-nums;
+}
+.clockbox span{font-size:9.5px;letter-spacing:.14em;color:var(--text-3);margin-top:2px}
+
+.fresh{
+  display:flex;align-items:center;gap:7px;flex:0 1 auto;min-width:0;height:30px;
+  padding:0 11px;font-size:11.5px;color:var(--text-2);
+  border:1px solid var(--line);border-radius:8px;background:var(--panel-2);
+}
+.fresh b{color:var(--text);font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.02em}
+.fresh span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-3)}
+/* 时间戳拆成 <b>截至 HH:MM:SS</b><span> · 来源 MES …</span>：
+   textContent 与原来逐字相同，只是把时刻加大 —— 大屏上"几点的数"比什么都重要。 */
+#freshText{display:flex;align-items:center;min-width:0;overflow:hidden;color:var(--text-3)}
+#freshText>b{flex:0 0 auto;color:var(--text);font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+#freshText>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dot-live{
+  flex:0 0 auto;width:7px;height:7px;border-radius:50%;background:var(--ok);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 22%,transparent),0 0 10px var(--ok);
+  animation:breathe 2.4s ease-in-out infinite;
+}
+.dot-live.stale{background:var(--warn);box-shadow:0 0 0 3px color-mix(in srgb,var(--warn) 22%,transparent)}
+.dot-live.off{background:var(--danger);box-shadow:0 0 0 3px color-mix(in srgb,var(--danger) 22%,transparent);animation:none}
+@keyframes breathe{0%,100%{opacity:1}50%{opacity:.45}}
+
+.tbtn{
+  display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 10px;flex:0 0 auto;
+  border:1px solid var(--line);border-radius:8px;background:var(--panel-2);
+  color:var(--text-2);font:inherit;font-size:12px;cursor:pointer;text-decoration:none;
+  transition:border-color .12s,color .12s,background .12s;
+}
+.tbtn:hover{border-color:color-mix(in srgb,var(--accent) 55%,var(--line));color:var(--text);background:var(--panel-hover)}
+.tbtn.on{border-color:var(--accent);color:var(--accent);box-shadow:0 0 12px -4px var(--accent)}
+.tbtn .ms{font-size:15px}
+/* 「主应用」返回入口在顶栏**最左**（2026-10-19 从右上角移过来）。
+   用户原话："移到左上角来；在右上角操作不方便。"
+   与品牌之间留 6px 气口：两个都是左对齐的入口，贴太近会被读成同一组控件。
+   ⚠ 这条必须放在**全局**区 —— 我第一次写进了 @media(max-width:1440px)，
+   那样只在窄屏生效，而数字孪生大屏通常是 1920/1600，等于没加。 */
+.tbtn-back{margin-right:6px}
+
+/* 「去立库看」三个跨页入口（仓库大屏 / 库位网格 / 立库 3D）。
+   为什么比普通 tbtn 小一号：它们是**离开这一屏**的跳转，不是本页操作，
+   顶栏里不该和「刷新/主色/明暗」抢视觉权重；仍然保持 26px 高，
+   墙屏触摸也够点（可点区域由 padding 撑到 ~70×26，鼠标/触摸都稳）。 */
+.tbtn-sub{height:26px;padding:0 8px;font-size:11.5px;background:transparent}
+
+/* ==========================================================================
+   4. 主体：平面图 + 右栏
+   ========================================================================== */
+.body{flex:1 1 auto;display:flex;gap:12px;padding:12px 16px 8px;min-height:0}
+
+.stage-wrap{
+  position:relative;flex:1 1 auto;min-width:0;min-height:0;
+  display:flex;align-items:stretch;justify-content:stretch;overflow:hidden;
+}
+/* 有未布点托盘时给底部让出一条 */
+.stage-wrap:has(.tray:not([hidden])) .stage{padding-bottom:42px}
+
+.stage{
+  flex:1 1 auto;display:grid;gap:10px;padding:10px;min-width:0;min-height:0;
+  /* grid-auto-rows:1fr 是必需的：面板内机器是绝对定位，绝对子元素不参与行高计算，
+     不写这一行每个 panel 只剩标题那么高，绘图区高度=0（实测踩过）。 */
+  grid-auto-rows:1fr;
+}
+.stage.single{grid-template-columns:1fr}
+/* hidden 属性必须自己兜一层：.stage 上写了 display:grid，会盖掉 UA 的 [hidden]{display:none}，
+   于是"隐藏"的舞台照样占位（而且 clientWidth 还是 0，渲染会画歪）。 */
+.stage[hidden]{display:none}
+/* 面包屑在 L3 也显示（层级导航不属于画布）。它是绝对定位的浮层，会压住面板标题，
+   所以给 .stage 让出顶部一条；只在面包屑可见时生效（#plant 上面包屑是 hidden）。 */
+.stage-wrap:has(#siteCrumb:not([hidden])) .stage{padding-top:46px}
+
+/* ============ 厂区 2.5D（L1/L2）：canvas 画几何 + DOM 画文字 ============ */
+.site-view{position:absolute;inset:0}
+.site-view[hidden]{display:none}
+#siteCanvas{position:absolute;inset:0;width:100%;height:100%;display:block;
+  cursor:grab;touch-action:none}
+#siteCanvas.dragging{cursor:grabbing}
+.site-labels{position:absolute;inset:0;pointer-events:none}
+
+/* 面包屑：任意一段可点回退；最后一段是当前位置，不可点 */
+.site-crumb{position:absolute;left:12px;top:10px;z-index:2;display:flex;gap:6px;align-items:center;
+  font-size:13px;padding:4px 10px;border-radius:8px;border:1px solid var(--line-strong);
+  background:color-mix(in srgb,var(--panel) 84%,transparent)}
+.site-crumb[hidden]{display:none}
+.site-crumb button{font:inherit;color:var(--text-2);background:none;border:0;padding:1px 3px;
+  border-radius:4px;cursor:pointer}
+.site-crumb button:hover{color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,transparent)}
+.site-crumb .sep{color:var(--text-3);font-size:11px}
+.site-crumb .cur{color:var(--text);font-weight:600}
+
+.site-scalebar{position:absolute;left:14px;bottom:12px;display:flex;align-items:center;gap:7px;
+  font-size:11px;color:var(--text-3)}
+.site-scalebar[hidden]{display:none}
+.site-scalebar i{display:block;height:7px;width:80px;border:1px solid currentColor;border-top:0}
+/* 精度角标：常驻、不可做成 tooltip（"布局为示意"这件事必须一直看得见） */
+.site-note{position:absolute;right:14px;bottom:12px;max-width:52%;text-align:right;
+  font-size:12px;line-height:1.55;color:var(--text-3)}
+
+.site-banner{position:absolute;left:50%;top:10px;transform:translateX(-50%);z-index:4;
+  display:flex;gap:8px;align-items:center;font-size:12.5px;padding:6px 10px;border-radius:8px;
+  background:var(--st-mt);color:#211505;font-weight:600}
+.site-banner[hidden]{display:none}
+.site-banner button{font:inherit;font-size:12px;padding:2px 8px;border-radius:6px;cursor:pointer;
+  border:1px solid rgba(0,0,0,.25);background:rgba(255,255,255,.55);color:#211505}
+
+/* 楼栋卡：挂在顶面中心，靠 transform 定位（不参与布局，改动不引起重排） */
+.bcard{position:absolute;transform:translate(-50%,-100%);border-radius:8px;padding:4px 8px 5px;
+  border:1px solid var(--line-strong);background:color-mix(in srgb,var(--panel) 88%,transparent);
+  color:var(--text);pointer-events:auto;cursor:pointer;white-space:nowrap;
+  box-shadow:0 12px 26px -20px rgba(0,0,0,.95);transition:border-color .12s,transform .12s}
+.bcard:hover{border-color:var(--accent)}
+.bcard .bc-hd{display:flex;gap:5px;align-items:center;font-size:13px;font-weight:600;line-height:1.3}
+.bcard .bc-hd .dot{width:7px;height:7px;border-radius:50%;background:var(--st-off);flex:0 0 auto}
+.bcard .dot.run{background:var(--st-run)}
+.bcard .dot.idle{background:var(--st-idle)}
+.bcard .dot.fault{background:var(--st-fault);box-shadow:0 0 6px var(--st-fault)}
+.bcard .dot.mt{background:var(--st-mt)}
+.bcard .bc-bd{display:grid;gap:2px 10px;margin-top:3px;font-size:15px;font-weight:600;
+  font-variant-numeric:tabular-nums}
+.bcard.tier1 .bc-bd{grid-template-columns:auto auto}
+.bcard.tier2 .bc-bd{grid-template-columns:auto}
+.bcard .bc-bd small{display:block;font-size:10.5px;font-weight:400;color:var(--text-3);line-height:1.15}
+/* 锁 / 未录入 / 无此业务：三种"没有数字"必须长得不一样 */
+.bcard.lock{border-style:dashed;opacity:.8;cursor:not-allowed}
+.bcard.miss{border-style:dashed;border-color:var(--st-mt)}
+.bcard.miss .bc-hd{color:var(--st-mt)}
+.bcard.kind{border-color:var(--line)}
+/* partial 是**唯一允许挂在真数字上的角标**：partial 下的裸 0 会让车间主任判"这栋没活" */
+.bcard .bc-bd b.tx{font-size:11.5px;font-weight:600;letter-spacing:-.01em;white-space:nowrap}
+.bcard .bc-note{font-size:10.5px;color:var(--text-3);margin-top:3px;line-height:1.25;white-space:normal;max-width:132px}
+.bcard .bc-badge{position:absolute;right:-7px;top:-9px;font-size:10px;font-weight:600;
+  padding:1px 5px;border-radius:9px;background:var(--st-mt);color:#211505}
+.bcard.stale .bc-bd,.bcard.stale .bc-hd{opacity:.55}
+.bcard.stale{box-shadow:none}
+
+.panel{
+  position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;
+  border:1px solid var(--line-strong);border-radius:9px;overflow:hidden;cursor:pointer;
+  /* 半透明而不是不透明：让整屏的透视网格地面从面板后面透出来（这才是"站在车间里看"的纵深感）。
+     所以这里**故意不加 backdrop-filter** —— 7px 模糊会把 1px 网格糊成一片脏影。 */
+  background:linear-gradient(180deg,rgba(14,32,56,.58),rgba(4,10,20,.72));
+  box-shadow:inset 0 1px 0 rgba(150,215,255,.08),
+             inset 0 0 60px -26px color-mix(in srgb,var(--accent) 70%,transparent),
+             0 18px 40px -30px rgba(0,0,0,.9);
+  transition:border-color .15s,box-shadow .15s;
+}
+html:not(.dark) .panel{background:linear-gradient(180deg,#fff,#f6f9fc);box-shadow:0 1px 3px rgba(15,32,51,.06)}
+.panel:hover{border-color:color-mix(in srgb,var(--accent) 60%,var(--line-strong));
+  box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 30%,transparent),
+             inset 0 0 52px -18px color-mix(in srgb,var(--accent) 75%,transparent)}
+.stage.single .panel{cursor:default}
+
+/* 面板标题：左侧 3px 竖色条 + 宽字距 */
+.panel-hd{
+  flex:0 0 auto;display:flex;align-items:center;gap:9px;padding:7px 10px;
+  border-bottom:1px solid var(--line);
+  background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 7%,transparent),transparent);
+  font-size:10.5px;letter-spacing:.05em;color:var(--text-3);white-space:nowrap;overflow:hidden;
+}
+.panel-hd b{
+  position:relative;padding-left:9px;font-size:13px;font-weight:700;letter-spacing:.08em;color:var(--text);
+}
+.panel-hd b::before{
+  content:"";position:absolute;left:0;top:50%;width:3px;height:13px;margin-top:-6.5px;border-radius:1px;
+  background:var(--accent);box-shadow:0 0 9px 1px color-mix(in srgb,var(--accent) 70%,transparent);
+}
+.panel-hd .pdot{width:5px;height:5px;border-radius:50%;background:var(--st-run);box-shadow:0 0 7px var(--st-run)}
+.panel-hd .prep{margin-left:auto;font-size:11.5px;color:var(--text-3);letter-spacing:0}
+.panel-hd .pfault{color:var(--st-fault);font-weight:700;text-shadow:0 0 10px color-mix(in srgb,var(--st-fault) 60%,transparent)}
+.panel-hd .pzoom{
+  margin-left:auto;font-size:10px;letter-spacing:.06em;opacity:.55;
+  border:1px solid var(--line);border-radius:5px;padding:1px 6px;
+}
+
+/* 绘图区：机器按 mm×scale 绝对定位 */
+.plot{
+  position:relative;flex:1 1 auto;min-height:0;overflow:hidden;
+  background-image:
+    repeating-linear-gradient(to right,var(--grid) 0 1px,transparent 1px 26px),
+    repeating-linear-gradient(to bottom,var(--grid) 0 1px,transparent 1px 26px);
+}
+.panel-crosslink{
+  display:inline-flex;align-items:center;gap:6px;margin:10px 0 0;
+  padding:6px 12px;border-radius:8px;text-decoration:none;
+  font-size:13px;font-weight:600;
+  border:1px solid var(--line2, rgba(120,160,220,.5));
+  color:var(--accent, #6fb3ff);background:rgba(90,180,255,.10);
+}
+.panel-crosslink:hover{background:rgba(90,180,255,.18)}
+.panel-empty{
+  grid-column:1/-1;display:flex;align-items:center;justify-content:center;
+  padding:24px;text-align:center;font-size:12px;color:var(--text-3);
+}
+.scalebar{
+  position:absolute;left:8px;bottom:6px;display:flex;align-items:center;gap:5px;
+  font-size:9.5px;letter-spacing:.06em;color:var(--text-3);pointer-events:none;opacity:.75;
+}
+.scalebar i{display:block;height:5px;border-left:1px solid currentColor;
+  border-right:1px solid currentColor;border-bottom:1px solid currentColor}
+
+/* ---------------- 机台三档 ----------------
+   block：只上状态色（密集车间，如制袋 80 台）
+   tag  ：编号 + 状态色
+   card ：编号/状态/工单/本单累计/进度条（稀疏车间，如制布 10 台）
+   按**真实占地像素**自动选档 —— 装得下文字才显示文字。
+   填充不透明度分两档：普通状态压低（大面积待机不能刷成一片黄），
+   running/fault 才给满色 + 外发光（发光是稀缺资源）。 */
+.mc{
+  /* ⚠ 机台"卡片档"的类名是 .mcard，不是 .card ——
+     右栏面板用的是 .card（position:relative + 玻璃底），两个类名撞在一起时
+     .card 会覆盖掉这里的 position:absolute，机器就按"静态位置"逐台往下堆，
+     在屏上表现成**斜着一列**（制布 10 台、凹印 15 台都中招，制袋是 block 档所以看不出来）。
+     这个 bug 只在宽屏（机器档位为 card）复现，1366 窄屏掉到 tag 档就"好了"——极难发现。
+     改回 .card 之前先想清楚这一点。 */
+  position:absolute;padding:0;font:inherit;color:inherit;text-align:left;
+  border:1px solid color-mix(in srgb,var(--mc-c,var(--text-3)) 72%,transparent);
+  border-radius:3px;overflow:hidden;cursor:pointer;
+  background:color-mix(in srgb,var(--mc-c,var(--text-3)) 22%,transparent);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.10);
+  transition:box-shadow .12s,border-color .12s,background .12s;
+}
+.mc.block{border-radius:2px}
+.mc.tag{
+  display:flex;align-items:center;padding:0 4px;border-radius:4px;
+  background:color-mix(in srgb,var(--mc-c,var(--text-3)) 14%,var(--panel));
+  border-color:color-mix(in srgb,var(--mc-c,var(--text-3)) 62%,transparent);
+}
+.mc.tag::before,.mc.mcard::before{
+  content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--mc-c,var(--text-3));
+}
+.mc.tag .mc-code{
+  padding-left:4px;font-size:9.5px;font-weight:650;letter-spacing:.03em;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;   /* 绝不换行成两截 */
+}
+.mc.mcard{
+  display:flex;flex-direction:column;justify-content:center;padding:4px 5px 4px 8px;border-radius:6px;
+  /* 大卡片（制布 10 台这一档）面积是色块档的 15 倍，同样的 72% 描边在这里会变成
+     "满屏橙框"。这里压到 52%：色相不变（还是待机黄），只是别抢戏。 */
+  border-color:color-mix(in srgb,var(--mc-c,var(--text-3)) 52%,transparent);
+  background:color-mix(in srgb,var(--mc-c,var(--text-3)) 8%,var(--panel));
+  /* 卡片是按**真实占地**（约 2.4×2.0 m）画的，比文字内容高得多。
+     内容顶部对齐会让下半张卡空着像漏渲染，所以垂直居中 —— 观感上像"标签贴在机台上"。 */
+}
+.mc.mcard::before{width:3.5px}
+.mc.mcard .mc-code{font-size:10.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mc.mcard .mc-l1{
+  display:flex;align-items:center;gap:5px;margin-top:2px;
+  font-size:9.5px;white-space:nowrap;overflow:hidden;
+}
+.mc.mcard .mc-st{color:var(--mc-c,var(--text-2));font-weight:700}
+.mc.mcard .mc-wo{color:var(--text-3);overflow:hidden;text-overflow:ellipsis}
+.mc.mcard .mc-out{
+  margin-top:2px;font-size:9px;color:var(--text-2);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums;
+}
+.mc.mcard .mc-bar{
+  margin-top:3px;height:3px;border-radius:2px;overflow:hidden;
+  background:color-mix(in srgb,var(--text-3) 24%,transparent);
+}
+.mc.mcard .mc-bar i{
+  display:block;height:100%;background:var(--mc-c,var(--accent));border-radius:2px;
+  box-shadow:0 0 8px -1px currentColor;
+}
+
+/* 运行 / 故障：满色 + 发光（只有这两档值得抢注意力） */
+.mc.run{
+  background:color-mix(in srgb,var(--st-run) 62%,transparent);
+  border-color:color-mix(in srgb,var(--st-run) 85%,transparent);
+  box-shadow:0 0 10px -2px color-mix(in srgb,var(--st-run) 85%,transparent);
+}
+.mc.run.tag,.mc.run.mcard{background:color-mix(in srgb,var(--st-run) 16%,var(--panel))}
+.mc.fault{
+  background:color-mix(in srgb,var(--st-fault) 66%,transparent);
+  border-color:var(--st-fault);
+  animation:pulse 1.6s ease-in-out infinite;z-index:5;
+}
+.mc.fault.tag,.mc.fault.mcard{background:color-mix(in srgb,var(--st-fault) 18%,var(--panel))}
+@keyframes pulse{
+  0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--st-fault) 70%,transparent),0 0 10px -1px color-mix(in srgb,var(--st-fault) 80%,transparent)}
+  50%{box-shadow:0 0 0 5px color-mix(in srgb,var(--st-fault) 0%,transparent),0 0 16px 0 color-mix(in srgb,var(--st-fault) 55%,transparent)}
+}
+.mc:hover{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent),0 4px 16px -6px rgba(0,0,0,.7);z-index:9}
+.mc.sel{
+  border-color:var(--accent);z-index:10;
+  box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 70%,transparent),
+             0 0 18px -2px color-mix(in srgb,var(--accent) 85%,transparent);
+}
+
+/* ==========================================================================
+   5. 右栏
+   ========================================================================== */
+.rail{flex:0 0 340px;display:flex;flex-direction:column;gap:10px;min-height:0;overflow:hidden}
+@media (max-width:1500px){
+  .rail{flex-basis:298px}
+}
+/* 768/800 高的工控机：右栏 4 张卡按固定高度会撑出容器、压到底部 KPI 条上，
+   这里把图表/库存按高度收一档。不是缩小字号（近距离还要看清），只砍卡高。 */
+@media (max-height:850px){
+  .rail{gap:8px}
+  .card.chart{flex:0 0 148px}
+  .card.stock{flex:0 0 116px}
+  .card.alarms{min-height:96px}
+  .gauge-bd{padding:8px 10px 9px;gap:10px}
+  .card-hd{padding:5px 9px}
+  .body{padding:8px 12px 6px;gap:9px}
+  .kpibar{padding:0 12px 10px;gap:8px}
+  .kpi{padding:7px 10px 8px}
+  .kpi b{font-size:25px}
+}
+
+.card{
+  position:relative;border:1px solid var(--line);border-radius:10px;
+  background:var(--glass);background-image:var(--glass-hd);
+  -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);
+  display:flex;flex-direction:column;min-height:0;overflow:hidden;
+  box-shadow:inset 0 1px 0 rgba(150,215,255,.06),0 14px 30px -26px rgba(0,0,0,.95);
+}
+html:not(.dark) .card{background:#fff;background-image:linear-gradient(180deg,#fff,#f7fafd);box-shadow:0 1px 3px rgba(15,32,51,.07)}
+.card-hd{
+  flex:0 0 auto;display:flex;align-items:center;gap:7px;padding:7px 10px;
+  border-bottom:1px solid var(--line);font-size:12px;font-weight:650;letter-spacing:.05em;
+  background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 6%,transparent),transparent);
+}
+.card-hd>.ms{color:var(--accent);font-size:15px;opacity:.9;filter:drop-shadow(0 0 6px color-mix(in srgb,var(--accent) 60%,transparent))}
+.card-hd .tag{
+  margin-left:auto;font-size:10px;font-weight:600;letter-spacing:.03em;padding:2px 7px;border-radius:5px;
+  background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn);
+  border:1px solid color-mix(in srgb,var(--warn) 40%,transparent);
+}
+/* 「推导」角标常驻在标题行中间，条数角标靠右 —— 两个都要看得见 */
+.card-hd .tag.derived{
+  margin-left:auto;background:color-mix(in srgb,var(--warn) 18%,transparent);
+  border-style:dashed;cursor:help;
+}
+.card-hd .tag.cnt{margin-left:0;background:transparent;border-color:var(--line);color:var(--text-3);font-weight:500}
+.card-hd .hintline{margin-left:auto;font-size:10px;font-weight:500;letter-spacing:0;color:var(--text-3)}
+.card-bd{padding:8px 10px;overflow:auto;min-height:0;flex:1 1 auto}
+
+.card.alarms{flex:1 1 auto;min-height:130px}
+.alarm{
+  display:flex;gap:8px;align-items:flex-start;width:100%;
+  padding:6px 7px;border-radius:7px;border:1px solid transparent;
+  background:transparent;font:inherit;color:inherit;text-align:left;cursor:pointer;
+}
+.alarm:hover{background:var(--panel-hover);border-color:var(--line)}
+.alarm .sev{flex:0 0 auto;width:3px;align-self:stretch;border-radius:2px;background:var(--warn)}
+.alarm.s1 .sev{background:var(--st-fault);box-shadow:0 0 8px var(--st-fault)}
+.alarm.s2 .sev{background:var(--st-idle)}
+.alarm.s3 .sev{background:var(--text-3)}
+.alarm-t{font-size:12px;font-weight:600;line-height:1.35}
+.alarm-d{font-size:11px;color:var(--text-3);margin-top:1px;line-height:1.4}
+.pseudo-note{
+  margin-top:7px;padding:6px 8px;border-radius:7px;font-size:10.5px;line-height:1.45;
+  /* 文字用正文色 + 左竖条，而不是"黄底黄字"：浅色主题下 --warn 在白底上对比度不够 */
+  background:color-mix(in srgb,var(--warn) 10%,transparent);
+  border-left:2px solid var(--warn);
+  color:var(--text-2);
+}
+.empty{padding:14px 8px;text-align:center;font-size:11.5px;color:var(--text-3)}
+
+/* 环形仪表 */
+@property --pct{syntax:"<number>";inherits:false;initial-value:0}
+.card.gauge{flex:0 0 auto}
+.gauge-bd{display:flex;align-items:center;gap:14px;padding:12px 12px 13px}
+.donut{position:relative;flex:0 0 auto;width:104px;height:104px}
+.donut-ring{
+  position:absolute;inset:0;border-radius:50%;
+  background:conic-gradient(from -90deg,
+    var(--accent) calc(var(--pct,0) * 1%),
+    color-mix(in srgb,var(--accent) 15%,transparent) 0);
+  -webkit-mask-image:radial-gradient(circle at 50% 50%,transparent 0 40px,#000 41px);
+  mask-image:radial-gradient(circle at 50% 50%,transparent 0 40px,#000 41px);
+  filter:drop-shadow(0 0 7px color-mix(in srgb,var(--accent) 55%,transparent));
+  transition:--pct .4s;
+}
+.donut::after{                    /* 内圈极淡轨道，让空环也有存在感 */
+  content:"";position:absolute;inset:12px;border-radius:50%;
+  border:1px solid color-mix(in srgb,var(--accent) 14%,transparent);
+}
+.donut-core{
+  position:absolute;inset:0;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:1px;
+}
+.donut-core b{font-size:29px;font-weight:750;letter-spacing:-.6px;line-height:1;
+  text-shadow:0 0 18px color-mix(in srgb,var(--accent) 55%,transparent)}
+.donut-core span{font-size:9.5px;letter-spacing:.14em;color:var(--text-3)}
+.gauge-kv{display:flex;flex-direction:column;gap:7px;min-width:0;flex:1 1 auto}
+.gauge-kv>div{display:flex;align-items:baseline;gap:6px;min-width:0}
+.gauge-kv b{font-size:17px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.gauge-kv span{font-size:10.5px;color:var(--text-3);letter-spacing:.05em;white-space:nowrap}
+.gauge-kv b.ok{color:var(--st-run)} .gauge-kv b.idle{color:var(--st-idle)}
+.gauge-kv b.err{color:var(--st-fault);text-shadow:0 0 12px color-mix(in srgb,var(--st-fault) 60%,transparent)}
+.gauge-kv b.off{color:var(--text-3)}
+
+.card.chart{flex:0 0 196px}
+#rateChart{width:100%;height:100%;min-height:0}
+.rate-fb{padding:4px 2px}
+.rate-row{display:flex;align-items:center;gap:7px;margin-bottom:7px;font-size:11px}
+.rate-row .rn{flex:0 0 58px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rate-row .rb{flex:1 1 auto;height:8px;border-radius:4px;
+  background:color-mix(in srgb,var(--accent) 14%,transparent);overflow:hidden;
+  border:1px solid color-mix(in srgb,var(--accent) 16%,transparent)}
+.rate-row .rb i{display:block;height:100%;min-width:3px;border-radius:4px;
+  background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 60%,transparent),var(--accent));
+  box-shadow:0 0 10px -1px var(--accent)}
+.rate-row .rv{flex:0 0 42px;text-align:right;color:var(--text-2);font-variant-numeric:tabular-nums}
+
+.card.stock{flex:0 0 148px}
+.stk{display:flex;align-items:center;gap:6px;font-size:11.5px;padding:3px 0;
+  border-bottom:1px dashed color-mix(in srgb,var(--line) 90%,transparent)}
+.stk:last-child{border-bottom:0}
+.stk .sn{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stk .sv{color:var(--text-2);font-variant-numeric:tabular-nums}
+.stk .sc{flex:0 0 46px;text-align:right;color:var(--text-3);font-size:10.5px}
+/* 同一物料出现多个单位组时的显式标记：多单位不是错，但不标出来会以"这三行看着怪"的形式蒸发掉 */
+.stk .sunit{flex:0 0 auto;font-size:10px;padding:0 4px;border-radius:6px;
+  background:var(--warn-bg);color:var(--warn);
+  border:1px solid color-mix(in srgb,var(--warn) 40%,transparent)}
+
+/* ==========================================================================
+   6. 底部 KPI 条（总台数 / 运行 / 待机 / 故障 / 未布点 / 异常 / 工单 / 报工 / 达成率）
+   ========================================================================== */
+.kpibar{
+  /* 用 auto-fit 而不是写死 9 列：本轮加了两个角标就变成 11 格，
+     写死列数会让多出来的两格掉到第二行（左侧半行空白，看起来像坏了）。
+     以后再加格子也不用改这里。 */
+  flex:0 0 auto;display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:10px;
+  padding:0 16px 14px;box-shadow:inset 0 1px 0 var(--line);
+}
+.kpi{
+  position:relative;min-width:0;padding:9px 12px 10px;border-radius:9px;
+  border:1px solid var(--line);background:var(--glass);background-image:var(--glass-hd);
+  -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);
+  box-shadow:inset 0 1px 0 rgba(150,215,255,.06);
+}
+html:not(.dark) .kpi{background:#fff;background-image:none;box-shadow:0 1px 3px rgba(15,32,51,.06)}
+.kpi::before{                     /* 卡片左侧的 2px 语义色条 */
+  content:"";position:absolute;left:0;top:9px;bottom:9px;width:2px;border-radius:0 2px 2px 0;
+  background:var(--kc,var(--line-strong));opacity:.85;
+}
+.kpi .row{display:flex;align-items:baseline;gap:4px;min-width:0}
+.kpi b{font-size:31px;font-weight:750;letter-spacing:-1px;line-height:1;color:var(--kc,var(--text));
+  font-variant-numeric:tabular-nums}
+.kpi .u{font-size:10.5px;font-weight:500;color:var(--text-3);letter-spacing:.04em}
+.kpi .kl{display:block;margin-top:4px;font-size:10.5px;letter-spacing:.08em;color:var(--text-3);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kpi.ok{--kc:var(--st-run)} .kpi.idle{--kc:var(--st-idle)} .kpi.err{--kc:var(--st-fault)}
+.kpi.off{--kc:var(--text-3)} .kpi.acc{--kc:var(--accent)}
+.kpi.err b{text-shadow:0 0 16px color-mix(in srgb,var(--st-fault) 60%,transparent)}
+.kpi.acc b{text-shadow:0 0 16px color-mix(in srgb,var(--accent) 55%,transparent)}
+
+/* ==========================================================================
+   7. 机台详情抽屉
+   ========================================================================== */
+.drawer{
+  position:fixed;top:0;right:0;bottom:0;width:min(440px,92vw);z-index:200;
+  background:var(--bg);border-left:1px solid color-mix(in srgb,var(--accent) 32%,transparent);
+  -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+  box-shadow:-18px 0 52px -18px rgba(0,0,0,.7),-1px 0 0 color-mix(in srgb,var(--accent) 22%,transparent);
+  display:flex;flex-direction:column;
+  transform:translateX(101%);transition:transform .2s ease;
+}
+html.dark .drawer{background:linear-gradient(180deg,rgba(8,17,30,.97),rgba(5,10,18,.99))}
+.drawer.open{transform:translateX(0)}
+.dr-hd{display:flex;align-items:flex-start;gap:8px;padding:13px 15px;
+  border-bottom:1px solid var(--line);position:relative}
+.dr-hd::before{content:"";position:absolute;left:0;top:13px;bottom:13px;width:3px;border-radius:0 2px 2px 0;
+  background:var(--accent);box-shadow:0 0 12px 1px color-mix(in srgb,var(--accent) 70%,transparent)}
+.dr-hd h2{font-size:15px;font-weight:700;letter-spacing:.04em}
+.dr-hd .dcode{font-size:11.5px;color:var(--text-3);margin-top:3px;font-variant-numeric:tabular-nums;letter-spacing:.02em}
+.dr-x{margin-left:auto;flex:0 0 auto;width:27px;height:27px;border-radius:7px;
+  border:1px solid var(--line);background:var(--panel-2);color:var(--text-2);cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center}
+.dr-x:hover{border-color:var(--accent);color:var(--accent)}
+.dr-bd{overflow:auto;padding:11px 15px 44px;flex:1 1 auto}
+.sec{margin-bottom:15px}
+.sec-t{
+  display:flex;align-items:center;gap:6px;
+  font-size:10.5px;font-weight:700;letter-spacing:.14em;color:var(--text-3);
+  text-transform:uppercase;margin-bottom:7px;
+}
+.sec-t::before{content:"";width:3px;height:10px;border-radius:1px;background:var(--accent);opacity:.8}
+.kv{display:grid;grid-template-columns:96px 1fr;gap:5px 8px;font-size:12px}
+.kv dt{color:var(--text-3)}
+.kv dd{color:var(--text);min-width:0;overflow-wrap:anywhere}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:1px 8px;border-radius:5px;
+  font-size:11px;font-weight:650;letter-spacing:.02em}
+.pill.ok{background:var(--ok-bg);color:var(--st-run)}
+.pill.warn{background:var(--warn-bg);color:var(--st-idle)}
+.pill.err{background:var(--err-bg);color:var(--st-fault)}
+.pill.mt{background:color-mix(in srgb,var(--st-mt) 16%,transparent);color:var(--st-mt)}
+.pill.mute{background:var(--panel-2);color:var(--text-3)}
+.list-row{
+  border:1px solid var(--line);border-radius:8px;padding:7px 9px;margin-bottom:6px;
+  background:color-mix(in srgb,var(--accent) 4%,transparent);
+}
+.list-row .lr1{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:650}
+.list-row .lr1 .lr-no{font-variant-numeric:tabular-nums;letter-spacing:.02em}
+/* 派工单号：比工单号大一档，别让"派工"看起来像工单的附注 */
+.list-row .lr1 .lr-no.dn{font-size:13px;letter-spacing:.03em}
+.list-row .lr2{font-size:11px;color:var(--text-3);margin-top:2px;line-height:1.45}
+/* 跳工作台的出口：只读页面里的唯一动作，所以要显眼但别喧哗 */
+.wblink{
+  flex:0 0 auto;margin-left:auto;display:inline-flex;align-items:center;gap:3px;
+  height:20px;padding:0 7px;border-radius:5px;text-decoration:none;white-space:nowrap;
+  border:1px solid color-mix(in srgb,var(--accent) 45%,transparent);
+  background:color-mix(in srgb,var(--accent) 12%,transparent);
+  color:var(--accent);font-size:10.5px;font-weight:600;letter-spacing:.02em;
+}
+.wblink:hover{background:color-mix(in srgb,var(--accent) 24%,transparent);
+  box-shadow:0 0 12px -4px var(--accent)}
+.wblink .ms{font-size:12px;vertical-align:0}
+/* 派工进度条：数字之外给一眼可比的形状 */
+.dbar{margin-top:4px;height:4px;border-radius:2px;overflow:hidden;
+  background:color-mix(in srgb,var(--text-3) 22%,transparent)}
+.dbar i{display:block;height:100%;border-radius:2px;
+  background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 55%,transparent),var(--accent));
+  box-shadow:0 0 8px -1px var(--accent)}
+.mini-table{width:100%;border-collapse:collapse;font-size:11.5px}
+.mini-table th,.mini-table td{padding:4px 5px;text-align:left;
+  border-bottom:1px solid var(--line);white-space:nowrap}
+.mini-table th{color:var(--text-3);font-weight:600;font-size:10px;letter-spacing:.08em}
+.mini-table td.num{text-align:right;font-variant-numeric:tabular-nums}
+.note{font-size:10.5px;color:var(--text-3);line-height:1.5;margin-top:5px}
+
+.mask{position:fixed;inset:0;background:rgba(2,6,16,.55);z-index:190;display:none;
+  -webkit-backdrop-filter:blur(1.5px);backdrop-filter:blur(1.5px)}
+.mask.open{display:block}
+
+/* 提示条（接口降级 / CDN 失败） */
+.hint{
+  display:none;align-items:center;gap:7px;margin:8px 16px 0;padding:6px 10px;border-radius:8px;
+  font-size:11.5px;background:color-mix(in srgb,var(--warn) 12%,transparent);
+  border:1px solid color-mix(in srgb,var(--warn) 32%,transparent);
+  border-left:2px solid var(--warn);color:var(--text-2);
+}
+.hint.show{display:flex}
+
+/* 下钻返回按钮：挂在 stage-wrap 上，落在面板标题栏的**右端空白处**
+   （下钻时 panel-hd 里没有"点开看详情"那个 pzoom，位置正好空着）。
+   左上角会压住面板标题，左下角会压住最后一排机台 —— 只有这里是真空的。 */
+.drill-back{
+  position:absolute;right:18px;top:15px;z-index:20;
+  display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 10px;
+  border:1px solid color-mix(in srgb,var(--accent) 60%,transparent);border-radius:7px;
+  background:color-mix(in srgb,var(--accent) 16%,var(--panel));
+  color:var(--accent);font:inherit;font-size:11.5px;cursor:pointer;letter-spacing:.04em;
+  -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);
+  box-shadow:0 0 16px -6px var(--accent);
+}
+.drill-back:hover{background:color-mix(in srgb,var(--accent) 26%,var(--panel))}
+
+/* 未布点托盘（底部一条，横向滚动） */
+.tray{
+  position:absolute;left:0;right:0;bottom:0;z-index:15;
+  display:flex;align-items:center;gap:8px;padding:6px 10px;
+  background:linear-gradient(180deg,rgba(10,20,36,.9),rgba(8,16,28,.96));
+  border-top:1px solid color-mix(in srgb,var(--st-off) 45%,var(--line));
+  -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);
+}
+html:not(.dark) .tray{background:linear-gradient(180deg,#f7fafd,#eef3f8)}
+.tray[hidden]{display:none}
+.tray-hd{
+  flex:0 0 auto;font-size:10.5px;font-weight:650;letter-spacing:.06em;color:var(--text-2);
+  border-right:1px solid var(--line);padding-right:9px;white-space:nowrap;
+}
+.tray-bd{display:flex;gap:5px;overflow-x:auto;overflow-y:hidden;padding-bottom:2px;flex:1 1 auto}
+.chip{
+  flex:0 0 auto;display:inline-flex;align-items:center;gap:5px;height:23px;padding:0 8px;
+  border:1px solid var(--line);border-radius:5px;background:var(--panel-2);
+  font:inherit;font-size:10.5px;color:var(--text-2);cursor:pointer;white-space:nowrap;
+  letter-spacing:.02em;
+}
+.chip:hover{border-color:var(--accent);color:var(--text);box-shadow:0 0 12px -6px var(--accent)}
+.chip i{width:5px;height:5px;border-radius:50%;background:var(--c,var(--text-3));box-shadow:0 0 6px var(--c,transparent)}
+
+/* 拓扑打开期间的"让位"最终判据挂在**容器**上（不是子元素的 hidden）：
+   twin.js 每 30 秒刷新一次，会自己把 #siteView / #siteCrumb 的 hidden 改回 false。
+   子元素属性会被别人改，容器属性只有拓扑开关自己改 —— 与 twin_scene.css 里
+   `[data-imported-active="1"]` 同一套路。 */
+#stageWrap[data-topology-active="1"]>.site-view,
+#stageWrap[data-topology-active="1"]>.stage,
+#stageWrap[data-topology-active="1"]>.tray,
+#stageWrap[data-topology-active="1"]>.site-crumb,
+#stageWrap[data-topology-active="1"]>.site-banner{visibility:hidden}
+
+/* ==========================================================================
+   7b. 拓扑（只读）—— 组态图的第二种看法
+   --------------------------------------------------------------------------
+   为什么这层要 `z-index:30` 且**不透明**：`.twin-imported-container`（3D 场景）
+   是 z-index:8 且铺满整个 stage-wrap。半透明面板会让 3D 画面从字底下透出来，
+   一张讲"顺序"的图叠在建筑模型上，等于两张图互相毁掉。
+   拓扑是**换一种看法**，不是叠一层浮层 —— 所以它把舞台整个盖住。
+
+   颜色一律走 `var(--...)`：浅色主题下这张图也要能读，
+   写死深色描边的话，白底上会变成一片糊。
+   ========================================================================== */
+.topo-view{
+  position:absolute;inset:0;z-index:30;
+  display:flex;gap:10px;padding:10px;min-width:0;min-height:0;
+  background:var(--bg);border-radius:10px;
+}
+/* 自己兜一层 display:none：上面写了 display:flex，会盖掉 UA 的 [hidden] 规则 */
+.topo-view[hidden]{display:none}
+
+.topo-shell{display:flex;gap:10px;flex:1 1 auto;min-width:0;min-height:0}
+
+/* ---------------- 左栏：路线清单 ---------------- */
+.topo-side{
+  flex:0 0 232px;display:flex;flex-direction:column;min-height:0;
+  border:1px solid var(--line-strong);border-radius:9px;
+  background:var(--panel);overflow:hidden;
+}
+.topo-side-hd{
+  flex:0 0 auto;display:flex;align-items:center;gap:7px;
+  padding:9px 10px;border-bottom:1px solid var(--line);
+  font-size:13px;color:var(--text);
+}
+.topo-side-hd .ms{font-size:16px;color:var(--accent)}
+.topo-side-hd b{font-weight:700;letter-spacing:.03em}
+.topo-side-cnt{margin-left:auto;font-size:11.5px;font-weight:500;color:var(--text-3)}
+.topo-routes{
+  flex:1 1 auto;min-height:0;overflow:auto;
+  display:flex;flex-direction:column;gap:6px;padding:8px;
+}
+/* 44px 是触摸热区下限：墙屏/一体机现场是手指点，不是鼠标。
+   靠 hover 才出现的元素在触摸屏上等于不存在，所以选中态必须常驻可见。 */
+.topo-route{
+  display:flex;flex-direction:column;gap:3px;align-items:flex-start;
+  min-height:44px;padding:7px 9px;text-align:left;
+  border:1px solid var(--line);border-radius:7px;background:var(--panel-2);
+  color:var(--text-2);font:inherit;cursor:pointer;
+  transition:background-color var(--ui-dur-fast) var(--ui-ease-out),
+             border-color var(--ui-dur-fast) var(--ui-ease-out);
+}
+.topo-route:hover{border-color:color-mix(in srgb,var(--accent) 55%,var(--line));color:var(--text)}
+.topo-route[aria-selected="true"]{
+  border-color:var(--accent);color:var(--text);
+  background:color-mix(in srgb,var(--accent) 14%,var(--panel));
+}
+.topo-route:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+/* 灰掉的路线仍然留在清单里、也仍然可点（点它给出"为什么画不出来"）。
+   所以不用 not-allowed 光标 —— 那会让人以为点了没用，而它恰恰是查原因的入口。 */
+.topo-route.is-dead{opacity:.6;border-style:dashed}
+.topo-route-id{font-size:13px;font-weight:700;letter-spacing:.02em;color:var(--text);
+  overflow-wrap:anywhere}
+.topo-route-meta{font-size:11.5px;color:var(--text-3);font-variant-numeric:tabular-nums}
+.topo-route-warn{font-size:11px;color:var(--st-mt);line-height:1.35}
+.topo-side-note{
+  flex:0 0 auto;padding:7px 10px 9px;border-top:1px solid var(--line);
+  font-size:11px;line-height:1.5;color:var(--text-3);
+}
+.topo-empty-inline{padding:10px 4px;font-size:12px;line-height:1.6;color:var(--text-3)}
+
+/* ---------------- 右区：只读图 ---------------- */
+.topo-stage{
+  flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;
+  border:1px solid var(--line-strong);border-radius:9px;
+  background:var(--panel-2);overflow:hidden;
+}
+.topo-stage-hd{
+  flex:0 0 auto;display:flex;align-items:baseline;gap:10px;
+  padding:8px 12px;border-bottom:1px solid var(--line);
+  background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 6%,transparent),transparent);
+}
+.topo-stage-hd b{font-size:13px;font-weight:700;letter-spacing:.03em;color:var(--text);
+  overflow-wrap:anywhere}
+.topo-stage-meta{margin-left:auto;font-size:11.5px;color:var(--text-3);
+  font-variant-numeric:tabular-nums;white-space:nowrap}
+.topo-plot{position:relative;flex:1 1 auto;min-height:0}
+.topo-svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.topo-svg[hidden]{display:none}
+
+/* 空态/降级：14px 起 —— 远距离（3~5 米）读得清的最小字号 */
+.topo-empty{
+  position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  padding:28px;text-align:center;font-size:14px;line-height:1.7;color:var(--text-2);
+}
+.topo-empty[hidden]{display:none}
+
+/* 提示条做成**版面里的一行**，不是浮在图上的角标：
+   浮层会压住右下角那一片节点，而这张图上每个框都是信息。
+   这条在 200 节点的实测里就撞到过 —— 角标盖掉了 3 个工序框。 */
+.topo-notice{
+  flex:0 0 auto;display:flex;flex-direction:column;gap:2px;
+  padding:6px 12px 8px;border-top:1px solid color-mix(in srgb,var(--warn) 32%,var(--line));
+  font-size:11.5px;line-height:1.5;color:var(--text-2);
+  background:color-mix(in srgb,var(--warn) 8%,transparent);
+}
+.topo-notice[hidden]{display:none}
+
+/* ---------------- SVG 图元（全部走 token） ---------------- */
+.topo-lane-band{fill:color-mix(in srgb,var(--accent) 5%,transparent);
+  stroke:color-mix(in srgb,var(--line-strong) 70%,transparent);stroke-width:1}
+.topo-lane-name{fill:var(--text-3);font-weight:650;letter-spacing:.02em}
+.topo-node rect{fill:var(--panel);stroke:var(--line-strong);stroke-width:1.2}
+.topo-node.type-step rect{
+  fill:color-mix(in srgb,var(--accent) 10%,var(--panel));
+  stroke:color-mix(in srgb,var(--accent) 55%,transparent);
+}
+/* 机台池用虚线描边：它是"一组机台"，与"一道工序"不是同类东西，
+   光靠文字标"池"在远距离看不清（3 米外 12px 的字只剩色块）。 */
+.topo-node.type-machine_pool rect{
+  fill:color-mix(in srgb,var(--st-idle) 8%,var(--panel));
+  stroke:color-mix(in srgb,var(--st-idle) 55%,transparent);
+  stroke-dasharray:6 3;
+}
+.topo-node.type-machine rect{fill:var(--panel-2)}
+.topo-node-label{fill:var(--text);font-weight:600}
+.topo-node-count{fill:var(--text-2);font-variant-numeric:tabular-nums}
+.topo-edge{fill:none;stroke-width:1.4}
+/* 物料流 = 实线；分派 = 虚线。线型本身就是语义，别只靠颜色（色弱 + 投影仪偏色） */
+.topo-edge.material{stroke:color-mix(in srgb,var(--accent) 85%,transparent)}
+.topo-edge.assign{stroke:var(--text-3);stroke-dasharray:5 4}
+.topo-arrow-material path{fill:color-mix(in srgb,var(--accent) 85%,transparent)}
+.topo-arrow-assign path{fill:var(--text-3)}
+
+@media (prefers-reduced-motion: reduce){
+  .topo-route{transition:none}
+  /* 2026-11-11 B6：两个 infinite 动画必须显式关掉。
+     ⚠ 只写 transition:none 对 animation 完全无效 —— 开「减少动效」后
+       breathe / pulse 照样一直跳。.dot-live.off{animation:none} 是离线态
+       样式（本文件上方），不是 reduce 兜底，别拿它当已修。 */
+  .dot-live{animation:none}
+  .mc.fault{animation:none}
+}
+@media (max-width:1440px){
+  .topo-side{flex-basis:200px}
+}
+
+/* ==========================================================================
+   8. 密度自适应（工控机近距离看，字号不缩，只收间距）
+   ========================================================================== */
+@media (max-width:1600px){
+  .kpibar{gap:8px}
+  .kpi b{font-size:27px}
+}
+@media (max-width:1440px){
+  .kpibar{grid-template-columns:repeat(9,minmax(0,1fr));gap:6px;padding:0 12px 10px}
+  .kpi{padding:7px 9px 8px}
+  .kpi b{font-size:23px;letter-spacing:-.6px}
+  .kpi .kl{font-size:10px;letter-spacing:.04em}
+  .body{padding:10px 12px 6px;gap:9px}
+  .rail{flex-basis:286px}
+  .top{padding:0 12px;gap:10px}
+  .clockbox b{font-size:17px}
+  .brand .sub{display:none}
+  .donut{width:88px;height:88px}
+  .donut-ring{-webkit-mask-image:radial-gradient(circle at 50% 50%,transparent 0 34px,#000 35px);
+    mask-image:radial-gradient(circle at 50% 50%,transparent 0 34px,#000 35px)}
+  .donut-core b{font-size:24px}
+}
+</style>
+<link rel="stylesheet" href="{% static 'css/twin_scene.css' %}?v={{ STATIC_VERSION }}">
+</head>
+<body>
+<div id="twin">
+
+  <!-- ============ 顶栏 ============ -->
+  <header class="top">
+    <!-- 「主应用」返回入口（2026-10-19 从右上角移到左上角）。
+         用户原话："移到左上角来；在右上角操作不方便。"
+         位置理由：① "返回"类控件在左上角是通用习惯（浏览器、手机都一样），
+         手不用横穿整个屏幕；② 右上角原本挤着 时钟/刷新/主色/明暗 四个按钮，
+         再把返回塞在最右边，它是**离开这一页**的动作却排在一堆"页内操作"后面，
+         误点风险和找的时间都更高。
+         ⚠ 它是 <a href> 而不是 button：这是一个**整页跳转**，
+         用链接才能中键新开、才能被浏览器识别为导航（右上角那四个是页内动作）。 -->
+    <a class="tbtn tbtn-back" href="/app/" title="回到主应用（作业台）">
+      <span class="ms" aria-hidden="true">arrow_back</span>主应用
+    </a>
+
+    <div class="brand">
+      <i class="logo" aria-hidden="true"><span class="ms">factory</span></i>
+      <!-- 定位（2026-10-22 用户明确）：这一屏只覆盖「厂区 → 车间 → 生产设备」的运行情况。
+           立库设备与运行属于「仓库大屏」—— 标题里就说清，避免用户在这屏找立库。 -->
+      <h1>数字孪生 · 厂区运行<span class="sub">厂区 / 车间 / 生产设备　·　立库请看「仓库大屏」</span></h1>
+      <a class="tbtn tbtn-sub" href="/app/wms-screen/" data-testid="twin-goto-wms"
+         title="仓库大屏：立库设备与运行、库存、出入库">仓库大屏</a>
+    </div>
+
+    <!-- 这里原来是一排**空间导航菜单**（全厂 / 厂区 / 各车间，由 twin.js 生成）。
+         用户要求去掉：**物理空间的切换一律从中间 2.5D 图上点进来**。
+         退路不是菜单 —— 是浮在图上的面包屑（#siteCrumb）与「返回全厂视图」按钮，
+         两者在任何层级都可用。删入口可以，删退路不行（墙屏无人值守，卡住没人救）。 -->
+    <div class="spacer"></div>
+
+    <div class="clockbox" aria-label="当前时间">
+      <b id="clockNow">--:--:--</b>
+      <span id="clockDate">——</span>
+    </div>
+
+    <div class="fresh" id="freshBox" title="数据最后一次成功刷新的时间与来源">
+      <i class="dot-live" id="liveDot"></i>
+      <span id="freshText">正在加载…</span>
+    </div>
+
+    <button class="tbtn" id="btnDensity"
+      title="明细：按真实占地自动选档（编号/工单/本单累计）；色块：只上状态色，看密集车间用">
+      <span class="ms" aria-hidden="true">view_agenda</span><span id="densityText">明细</span>
+    </button>
+    <!-- 拓扑：同一份数据、换一种看法（顺序 / 归属），与空间位置无关。
+         为什么和「明细/色块」并列而不是塞进右栏：它切换的是**整个舞台**，
+         属于"这一屏在看什么"，和"机台画多细"是同一层级的开关。
+         aria-pressed 由 twin_topology.js 维护（屏幕阅读器不必靠颜色判断状态）。 -->
+    <button class="tbtn" id="btnTopology" aria-pressed="false"
+      title="拓扑：只看工艺路线的顺序与归属（只读，不看位置）">
+      <span class="ms" aria-hidden="true">account_tree</span>拓扑
+    </button>
+    <button class="tbtn" id="btnNow" title="立即刷新">
+      <span class="ms" aria-hidden="true">refresh</span>刷新
+    </button>
+    <button class="tbtn" id="btnPalette" title="切换主色（与主应用共用 unfoldPalette 偏好）">
+      <span class="ms" aria-hidden="true">palette</span>
+    </button>
+    <button class="tbtn" id="btnTheme" title="切换明暗">
+      <span class="ms" aria-hidden="true">dark_mode</span>
+    </button>
+  </header>
+
+  <div class="machine-lookup">
+    <label for="machineLookup">设备查找</label>
+    <input id="machineLookup" list="machineLookupOptions" placeholder="输入机台编码或名称" autocomplete="off">
+    <datalist id="machineLookupOptions"></datalist>
+    <button class="tbtn" id="machineLookupOpen" type="button">查看模型与详情</button>
+    <span>选择机台可直接查看已发布模型与运行数据</span>
+  </div>
+  <div class="hint" id="hint"></div>
+
+  <!-- ============ 主体 ============ -->
+  <div class="body">
+    <div class="stage-wrap glass" id="stageWrap">
+      {% include "app/_twin_scene.html" %}
+      <span class="corners" aria-hidden="true"></span>
+      <!-- data-layout 用 static 标签取地址，换 STATIC_URL / 上 CDN 时这里自动跟随
+           （注意：别在 HTML 注释里写裸的模板标签，Django 照样会解析它并报语法错） -->
+      <!-- ============ 厂区 2.5D（L1/L2） ============
+           分工写死：**canvas 只画几何**（三面体、色块、边界、网格），
+           **文字一律走 DOM**（楼栋卡、面包屑、比例尺、精度标记）。
+           理由：canvas 里的文字读屏读不到、缩放时随 DPR 抖、也没法被验收脚本
+           用 textContent 断言；而这屏恰恰是"给人读字"的。 -->
+      <div class="site-view" id="siteView" hidden>
+        <canvas id="siteCanvas" role="img" aria-label="厂区 2.5D 布局图"></canvas>
+        <div class="site-labels" id="siteLabels"></div>
+        <div class="site-scalebar" id="siteScalebar" hidden></div>
+        <div class="site-note" id="siteNote"></div>
+      </div>
+      <!-- 面包屑放在 #siteView **外面**：L3 用的是 #stage（DOM 平面图），
+           而 #siteView 只在 canvas 级显示。它放里面时，一进 L3 就被 hidden 吞掉 ——
+           结果 L3 上只剩一个返回按钮，触摸屏用户没有第二条出路。
+           归属规则：**面包屑属于"层级导航"，不属于"画布"**。 -->
+      <nav class="site-crumb" id="siteCrumb" aria-label="层级导航" hidden></nav>
+      <!-- 结构接口不可用时的常驻横幅：**绝不自动改 hash**，只有人点按钮才换视图 -->
+      <div class="site-banner" id="siteBanner" hidden>
+        <span id="siteBannerText"></span>
+        <button type="button" id="siteRetry">重试</button>
+        <button type="button" id="siteToPlant">回全厂视图</button>
+      </div>
+
+      <div class="stage" id="stage" role="img" aria-label="车间平面布局组态图"
+           data-layout="{% static 'data/factory_layout.json' %}?v=demo1"></div>
+
+      <!-- 拓扑视图（只读）：容器常驻、内部结构由 static/js/twin_topology.js 建。
+           常驻而不是点开才创建 —— 开关只切 hidden，不重复建 DOM；
+           墙屏上"点一次建一次"会在第 20 次切换时开始变慢（未回收的监听）。 -->
+      <div class="topo-view" id="topoView" hidden
+           aria-label="工艺路线拓扑（只读）"></div>
+
+      <!-- 未布点托盘：主数据里没有 pos_x/pos_y 的设备放这里。
+           宁可占一条边也不能"悄悄不显示" —— 屏上写 130 台、画面上少了 5 台，
+           不解释就是数据事故。 -->
+      <div class="tray" id="tray" hidden>
+        <span class="tray-hd" id="trayHd">未布点设备</span>
+        <div class="tray-bd" id="trayBd"></div>
+      </div>
+    </div>
+
+    <aside class="rail">
+      <!-- 环形仪表：**已标运行**（台数分数），不是"设备运行率"。
+           为什么改名字：run 来自 `Machine.status`，而那个字段**没有任何采集在写**
+           （全仓只有 admin 批量 action 与造数脚本写它）。所以 8/130 是
+           "有 8 台被标成运行"，**不是效率**、也不是 OEE 的一部分。
+           名字改对了才敢显示：现场截图与汇报材料只会抄名字，hint 抄不走。 -->
+      <section class="card gauge">
+        <span class="corners" aria-hidden="true"></span>
+        <div class="card-hd">
+          <span class="ms" aria-hidden="true">donut_large</span>已标运行
+          <span class="hintline">运行 / 总台数 · 按手工维护状态，非设备采集</span>
+        </div>
+        <div class="gauge-bd">
+          <div class="donut" id="donut" style="--pct:0">
+            <div class="donut-ring" id="donutRing"></div>
+            <div class="donut-core"><b class="num" id="donutVal">–</b><span>运行 / 总台数</span></div>
+          </div>
+          <div class="gauge-kv">
+            <div><b class="ok num" id="gRun">–</b><span>运行</span></div>
+            <div><b class="idle num" id="gIdle">–</b><span>待机</span></div>
+            <div><b class="err num" id="gFault">–</b><span>故障</span></div>
+            <div><b class="off num" id="gOff">–</b><span>未布点</span></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card alarms">
+        <span class="corners" aria-hidden="true"></span>
+        <div class="card-hd">
+          <span class="ms" aria-hidden="true">notification_important</span>报警 / 异常
+          <!-- 「推导」是**常驻**角标，不随条数变化：没有 AlarmEvent 模型，
+               这一栏是按 Machine.status / 工单进度推导出来的伪报警。
+               原来的写法把这块角标交给 JS 覆写成"N 严重 / M 条"，屏上就只剩数字、
+               看不到"推导"两个字了 —— 那正是最容易被误读成"系统已有报警机制"的地方。 -->
+          <span class="tag derived" title="没有 AlarmEvent 模型：本栏是按机台状态与工单进度推导的，不是设备报警流">推导</span>
+          <span class="tag cnt" id="alarmTag">–</span>
+        </div>
+        <div class="card-bd" id="alarmBox">
+          <div class="empty">加载中…</div>
+        </div>
+      </section>
+
+      <section class="card chart">
+        <span class="corners" aria-hidden="true"></span>
+        <div class="card-hd"><span class="ms" aria-hidden="true">bar_chart</span>车间达成率
+          <span class="hintline">良品 / 计划</span>
+        </div>
+        <div class="card-bd" style="padding:6px 8px">
+          <div id="rateChart"></div>
+        </div>
+      </section>
+
+      <section class="card stock">
+        <span class="corners" aria-hidden="true"></span>
+        <div class="card-hd"><span class="ms" aria-hidden="true">inventory_2</span>原料库存
+          <span class="hintline">按批次</span>
+        </div>
+        <div class="card-bd" id="stockBox"><div class="empty">加载中…</div></div>
+      </section>
+    </aside>
+  </div>
+
+  <!-- ============ 底部 KPI 条 ============ -->
+  <section class="kpibar" id="kpis">
+    <div class="kpi"><div class="row"><b class="num" id="kTotal">–</b><span class="u">台</span></div>
+      <span class="kl">机台总数</span></div>
+    <div class="kpi ok"><div class="row"><b class="num" id="kRunning">–</b><span class="u">台</span></div>
+      <span class="kl">运行</span></div>
+    <div class="kpi idle"><div class="row"><b class="num" id="kStandby">–</b><span class="u">台</span></div>
+      <span class="kl">待机</span></div>
+    <div class="kpi err"><div class="row"><b class="num" id="kFault">–</b><span class="u">台</span></div>
+      <span class="kl">故障</span></div>
+    <div class="kpi off"><div class="row"><b class="num" id="kUnplaced">–</b><span class="u">台</span></div>
+      <span class="kl">未布点</span></div>
+    <div class="kpi err"><div class="row"><b class="num" id="kAlarm">–</b><span class="u">条</span></div>
+      <span class="kl">异常（推导）</span></div>
+    <div class="kpi"><div class="row"><b class="num" id="kWo">–</b><span class="u">单</span></div>
+      <span class="kl">在制工单</span></div>
+    <!-- 这一格**故意显示 —**：接口的 achievement_rate 是
+         Sum(good_qty) / Sum(plan_qty)，把万个/个/米/卷四种单位加在一起再相除。
+         数字能算出来，但它不是一个"率"。等 B03 把接口改成分单位再上。
+         留格子是因为布局按格数排，删掉会让后面几格错位。 -->
+    <div class="kpi acc"><div class="row"><b class="num" id="kRate">—</b></div>
+      <span class="kl">工单达成率（跨单位，暂不可读）</span></div>
+    <!-- 这两个是**独立**角标，永不合并：前者是工单（张），后者是报工（按计量单位分组）。
+         把它们加在一起是本项目明令禁止的一类错误（米 + 万个）。 -->
+    <div class="kpi" id="kpiUnattr"><div class="row"><b class="num" id="kUnattr">–</b><span class="u">张</span></div>
+      <span class="kl">未归属单</span></div>
+    <div class="kpi" id="kpiRep"><div class="row"><b class="num" id="kRepVal">–</b><span class="u" id="kRepUnit">按单位</span></div>
+      <span class="kl">今日报工</span></div>
+  </section>
+</div>
+
+<!-- ============ 机台详情抽屉 ============ -->
+<div class="mask" id="mask"></div>
+<aside class="drawer" id="drawer" aria-hidden="true">
+  <div class="dr-hd">
+    <div>
+      <h2 id="drName">–</h2>
+      <div class="dcode" id="drCode">–</div>
+    </div>
+    <button class="dr-x" id="drClose" aria-label="关闭">
+      <span class="ms" aria-hidden="true">close</span>
+    </button>
+  </div>
+  <div class="dr-bd" id="drBody"></div>
+</aside>
+<style>
+.twin-model-viewport{height:240px;background:var(--panel-2);border:1px solid var(--line);border-radius:6px;margin:10px 0;overflow:hidden}
+.twin-model-viewport canvas{width:100%;height:100%;display:block;touch-action:none}
+/* 数据质量角标（2026-10-26）：贴在 3D 视口右上角。
+   GOOD 不显示；STALE 显示"数据延迟 Ns"；BAD 显示"数据源离线"且**不显示数值**；
+   UNCERTAIN 显示"尚未采集"。为什么要有这个角标：
+   第三方 API 超时后属性会**保持上次的值**，不标出来，大屏就是在演戏。 */
+.twin-model-viewport{position:relative}
+.twin-quality{position:absolute;top:8px;right:8px;z-index:2;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;backdrop-filter:blur(2px)}
+.twin-quality.is-stale{background:rgba(180,83,9,.16);color:#b45309}
+.twin-quality.is-bad{background:rgba(185,28,28,.16);color:#b91c1c}
+.twin-quality.is-uncertain{background:rgba(107,114,128,.18);color:#4b5563}
+.twin-model-properties{font:11px/1.6 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;color:var(--text-2)}
+.machine-lookup{display:flex;align-items:center;gap:10px;padding:8px 20px;border-bottom:1px solid var(--line);background:var(--panel);font-size:12px;flex-wrap:wrap}
+.machine-lookup label{color:var(--text-2)}
+.machine-lookup input{width:220px;max-width:100%;height:30px;padding:4px 9px;border:1px solid var(--line);border-radius:6px;background:var(--panel-2);color:var(--text);font:inherit}
+.machine-lookup input:focus{outline:2px solid var(--accent);outline-offset:1px}
+.machine-lookup span{color:var(--text-3)}
+</style>
+<script type="importmap">{"imports":{"three":"/static/vendor/three/three.module.min.js","/static/js/scene_hierarchy.js":"/static/js/scene_hierarchy.js?v={{ STATIC_VERSION }}","/static/js/asrs_slots_overlay.js":"/static/js/asrs_slots_overlay.js?v={{ STATIC_VERSION }}-slots2","/static/js/level_navigator.js":"/static/js/level_navigator.js?v={{ STATIC_VERSION }}","/static/js/model_hierarchy.js":"/static/js/model_hierarchy.js?v={{ STATIC_VERSION }}","/static/js/scene_gis_shared.js":"/static/js/scene_gis_shared.js?v={{ STATIC_VERSION }}","/static/js/scene_gis_editor.js":"/static/js/scene_gis_editor.js?v={{ STATIC_VERSION }}","/static/js/scene_gis_map.js":"/static/js/scene_gis_map.js?v={{ STATIC_VERSION }}","/static/js/scene_gis_three.js":"/static/js/scene_gis_three.js?v={{ STATIC_VERSION }}","/static/js/scene_gis_runtime.js":"/static/js/scene_gis_runtime.js?v={{ STATIC_VERSION }}","/static/js/scene_library_ui.js":"/static/js/scene_library_ui.js?v={{ STATIC_VERSION }}","/static/js/device_control_panel.js":"/static/js/device_control_panel.js?v={{ STATIC_VERSION }}"}}</script>
+
+<noscript>
+  <div style="padding:16px">此页面需要启用 JavaScript 才能显示车间组态图。</div>
+</noscript>
+
+<!-- ECharts：与 base.html **同一个本地 vendor 文件**（不走 CDN，理由见 base.html 注释）。
+     加载失败不影响平面图（纯 CSS 绘制），只是右栏"车间达成率"降级成 CSS 条形图并给出一条提示。 -->
+<script defer src="{% static 'vendor/echarts/echarts.min.js' %}?v={{ STATIC_VERSION }}"
+        onerror="window.__echartsFailed=true"></script>
+<!-- 厂区 2.5D 的投影数学 + 场景绘制（纯函数，不碰业务状态、不发请求）。
+     必须排在 twin.js 之前：twin.js 渲染 L1/L2 时要调 window.TwinSite。
+     它是本项目**唯一**允许的第二个全局，且只放纯函数（状态仍全在 twin.js 的 S 里）。 -->
+<script src="{% static 'js/twin_site.js' %}?v={{ STATIC_VERSION }}-demo2"></script>
+<!-- 立库几何参数唯一来源：twin_zone.js 的默认参数从它派生 -->
+<script src="{% static 'js/asrs_params.js' %}?v={{ STATIC_VERSION }}"></script>
+<!-- 第三级（区域平面）渲染：纯计算层，必须在 twin.js 之前加载 -->
+<script src="{% static 'js/twin_zone.js' %}?v={{ STATIC_VERSION }}"></script>
+<!-- 实时通道（SSE）：必须在 twin.js 之前，twin.js 的 startRealtime() 会读它。
+     缺失时 twin.js 静默退回 30 秒轮询，不会报错。 -->
+<script src="{% static 'js/realtime.js' %}?v={{ STATIC_VERSION }}"></script>
+<script src="{% static 'js/twin.js' %}?v={{ STATIC_VERSION }}-demo1"></script>
+  <script src="{% static 'js/fonts_ready.js' %}?v={{ STATIC_VERSION }}"></script>
+<script type="module">
+import {mount} from '/static/js/warehouse_scene.js?v={{ STATIC_VERSION }}-relative9';
+import {mountTopology} from '/static/js/twin_topology.js?v={{ STATIC_VERSION }}';
+const root=document.getElementById('stageWrap');
+if(root){const dispose=mount(root,{target:'twin'});window.addEventListener('pagehide',dispose,{once:true});}
+/* 拓扑视图的接线放在这里（而不是模板里另起一段内联 script）：
+   它和上面那段共用同一次模块加载，页面卸载时一起释放；
+   散成两段的话，第二段拿不到 STATIC_VERSION，静态资源更新后会读到旧模块。 */
+const topoHost=document.getElementById('topoView');
+const topoButton=document.getElementById('btnTopology');
+if(topoHost){const topology=mountTopology(topoHost,{button:topoButton});window.addEventListener('pagehide',()=>topology.dispose(),{once:true});}
+</script>
+</body>
+</html>

@@ -1,0 +1,184 @@
+{% load form_field %}
+{% comment %}
+  AI 接入 —— 内容片段（开放平台下的二级菜单页）
+  ==========================================================================
+  2026-10-22 新增。用户原话：「开放平台 增加二级菜单【AI 接入】和对应的功能，
+  比如 MCP 配置、AI 密钥等基础配置功能；为这个系统接入 AI 应用做准备的必要功能」。
+
+  这里只解决两件事：
+    1) AI 服务 —— 调哪个模型、用哪把钥匙（密钥**只写不读**，页面只显示掩码）
+    2) MCP 服务器 —— 能挂哪些工具（stdio 本地进程 / sse / http）
+
+  三条刻意的做法：
+    · **不使用 Alpine**：与 open.js 同一套写法（IIFE + window.openAiInit()），
+      SPA 每次切页重建 DOM 都会再调一次，函数必须幂等。
+    · **密钥永远不回显**：列表里只显示 `***cd12` 与「已配/未配」。
+      想换就先填新的，想清空就点「清除密钥」——没有"看回来"这条路径。
+    · **接口未就绪时如实说"未就绪"**，不渲染成空列表：
+      那会把"功能没上线"伪装成"你还没配过"，两种状态必须能分开。
+{% endcomment %}
+<div id="openAiPage">
+  <div class="ai-hd">
+    <div>
+      <h3>AI 接入</h3>
+      <p class="ai-sub">配置大模型、3D 生成服务及 MCP 工具；模型生成在「孪生配置 → 模型资产」发起。</p>
+    </div>
+    <div class="ai-hd-tools">
+      <button class="btn" id="aiRefresh" type="button">刷新</button>
+    </div>
+  </div>
+
+  <!-- ==================== 一、AI 服务 ==================== -->
+  <div class="panel">
+    <div class="panel-hd">
+      <h3>AI 服务</h3>
+      <div class="tools">
+        <button class="btn primary" id="aiAdd" type="button">新增 AI 服务</button>
+      </div>
+    </div>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th>名称</th><th>协议</th><th>接口地址</th><th>默认模型</th>
+            <th>密钥</th><th>默认</th><th>启用</th><th>更新时间</th><th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="aiRows">
+          <tr><td colspan="9" class="ai-empty">加载中…</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="ai-tip" id="aiTip" hidden></div>
+  </div>
+
+  <!-- ==================== 二、MCP 服务器 ==================== -->
+  <div class="panel">
+    <div class="panel-hd">
+      <h3>MCP 服务器</h3>
+      <div class="tools">
+        <button class="btn primary" id="mcpAdd" type="button">新增 MCP 服务器</button>
+      </div>
+    </div>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th>名称</th><th>传输方式</th><th>命令 / 地址</th><th>启用</th>
+            <th>更新时间</th><th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="mcpRows">
+          <tr><td colspan="6" class="ai-empty">加载中…</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="ai-tip" id="mcpTip" hidden></div>
+  </div>
+
+  <!-- ==================== 三、对外 MCP 服务 ====================
+       ⚠ 方向与上面两块**相反**：
+         上面「MCP 服务器」= 我们去连别人的 MCP（客户端）
+         这里「对外服务」= 别人来连我们（服务端），把 MES/WMS 的能力给 AI 用
+       两个都叫 MCP，但一个填"命令/地址"，一个填"令牌/工具"。别配到对方那一栏。 -->
+  <div class="panel">
+    <div class="panel-hd">
+      <h3>对外 MCP 服务 <span class="ai-muted" style="font-weight:400;font-size:12px">（本系统作为服务端）</span></h3>
+      <div class="tools">
+        <button class="btn" id="expRotate" type="button">生成新令牌</button>
+        <button class="btn primary" id="expSave" type="button">保存</button>
+      </div>
+    </div>
+    <div class="ai-form-wrap">
+      <div class="ai-f-row">
+        {% field "启用对外服务" id="expEnabled" kind="check" %}
+        {% field "只读模式（写工具不暴露）" id="expReadonly" kind="check" checked=True %}
+        {% field "每分钟上限" id="expRate" type="number" min=0 max=100000 step=1 cls="narrow" hint="0 = 不限" %}
+      </div>
+
+      <div class="ai-kv">
+        <span>服务地址</span>
+        <code id="expUrl">—</code>
+        <button class="btn" id="expCopyUrl" type="button">复制</button>
+      </div>
+      <div class="ai-kv">
+        <span>访问令牌</span>
+        <code id="expToken">未生成</code>
+        <button class="btn" id="expClear" type="button">清除令牌</button>
+      </div>
+
+      <!-- ai-f-block：标签+说明占整行，控件在下。说明有 30 多字，
+           挤进 132px 的标签列会变成一条竖缝（见 open_ai.css 的同名规则） -->
+      <div class="ai-f ai-f-block">
+        <span>暴露的工具 <em class="ai-hint">（不勾＝按只读模式自动给全部；勾了就只给勾中的）</em></span>
+        <div id="expTools" class="ai-tools">加载中…</div>
+      </div>
+
+      <div class="ai-f ai-f-block">
+        <span>客户端配置片段 <em class="ai-hint">（生成令牌后自动填入；令牌只显示这一次）</em></span>
+        <textarea autocomplete="off" id="expSnippet" rows="8" readonly></textarea>
+        <button class="btn" id="expCopySnippet" type="button">复制配置</button>
+      </div>
+
+      {% field "备注" id="expRemark" ph="可选，例如：给 XX 助手用" %}
+    </div>
+    <div class="ai-tip" id="expTip" hidden></div>
+  </div>
+
+
+  <div class="ai-fonts-notice">字体：Noto Sans SC（SIL OFL 1.1），<a href="/licenses/fonts/">查看许可全文</a>。</div>
+
+  <!-- ==================== 编辑表单（两用） ==================== -->
+  <div class="ai-mask" id="aiMask" hidden>
+    <div class="ai-dlg" role="dialog" aria-modal="true" aria-labelledby="aiDlgTitle">
+      <div class="ai-dlg-hd">
+        <h3 id="aiDlgTitle">新增</h3>
+        <button class="ai-x" id="aiClose" type="button" aria-label="关闭">×</button>
+      </div>
+      <div class="ai-dlg-bd">
+        <!-- AI 服务表单（字段由 {% field %} 渲染，见 common/templatetags/form_field.py） -->
+        <div id="aiForm" hidden>
+          {% field "名称" id="fName" required=True maxlength=64 ph="例如 云端主力 / 本地 Ollama" %}
+          {% field "模型生成方式" id="fGeneration" kind="select" choices=":不启用模型生成|skill:大模型 + 内置建模 Skill（3D / 2.5D）|meshy:Meshy · 文本生成3D|tripo:Tripo · 文本生成3D|custom:自建生成服务 · 通用任务协议" hint="普通聊天服务也可通过内置建模工具生成组件模型。" hint_id="fGenerationHint" %}
+          <div id="fKindWrap">{% field "调用协议" id="fKind" kind="select" choices="openai:OpenAI 兼容|azure:Azure OpenAI|anthropic:Anthropic|ollama:本地 Ollama|custom:其他 / 自建" %}</div>
+          {% field "接口地址" id="fBaseUrl" ph="https://api.openai.com/v1" %}
+          {% field "默认模型" id="fModel" ph="gpt-4o-mini" %}
+          {% field "API 密钥" id="fKey" type="password" ph="留空＝不修改（已配的不会被覆盖）" hint="密钥只写不读：保存后只能看到掩码。" hint_id="fKeyHint" %}
+          <div id="fGenerationConfig" hidden>
+            {% field "模型下载域名" id="fDownloadHosts" ph="逗号分隔，例如 assets.meshy.ai" hint="仅允许这些域名的 HTTPS 模型文件；不填写密钥。" %}
+            <div id="fCustomGeneration" hidden>
+              {% field "提交任务路径" id="fSubmitPath" ph="/generate" %}
+              {% field "查询任务路径" id="fStatusPath" ph="/tasks/{task_id}" hint="提交返回 task_id；查询返回 status、progress，成功时返回 model_url（GLB）。" %}
+            </div>
+          </div>
+          <div class="ai-f-row">
+            {% field "设为默认" id="fDefault" kind="check" %}
+            {% field "启用" id="fEnabled" kind="check" checked=True %}
+          </div>
+          {% field "备注" id="fRemark" ph="可选" %}
+        </div>
+
+        <!-- MCP 表单 -->
+        <div id="mcpForm" hidden>
+          {% field "名称" id="mName" required=True maxlength=64 ph="例如 文件系统工具" %}
+          {% field "传输方式" id="mTransport" kind="select" choices="stdio:stdio（本地进程）|sse:SSE（远程）|http:Streamable HTTP" %}
+          <div id="mCommandWrap">{% field "启动命令" id="mCommand" ph="npx" %}</div>
+          {% field "启动参数（JSON 数组）" id="mArgs" kind="textarea" rows=3 ph='["-y","@modelcontextprotocol/server-filesystem","D:/data"]' %}
+          <div id="mUrlWrap" hidden>{% field "服务地址" id="mUrl" ph="http://127.0.0.1:3001/sse" %}</div>
+          {% field "环境变量（JSON 对象）" id="mEnv" kind="textarea" rows=3 ph='{"TOKEN":"***"}' %}
+          <div class="ai-f-row">
+            {% field "启用" id="mEnabled" kind="check" checked=True %}
+          </div>
+          {% field "备注" id="mRemark" ph="可选" %}
+        </div>
+
+        <div class="ai-err" id="aiErr" hidden></div>
+      </div>
+      <div class="ai-dlg-ft">
+        <button class="btn" id="aiCancel" type="button">取消</button>
+        <button class="btn primary" id="aiSave" type="button">保存</button>
+      </div>
+    </div>
+  </div>
+  {% include "app/_open_runtime_body.html" with runtime_mode="ai" %}
+</div>

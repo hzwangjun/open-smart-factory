@@ -1,0 +1,419 @@
+/* 开放平台 / AI 接入 —— 共用 UI 规范（2026-10-22）
+ * ============================================================================
+ * 目的：这两个页面是同一组菜单（开放平台 → 开放平台 / AI 接入），但原来是两套
+ *      各自长出来的样式：开放平台那页字更小更密（tab 12.5px、角标 11.5px），
+ *      AI 接入那页用的是通用 .panel/.tbl（13px）。并排放着像两个系统。
+ *
+ * 依据：**unfold 的后台规范**（本项目后台皮肤）。取它四条可量的一致性：
+ *   ① 正文 14px / 行高 1.55     ② 控件高 32px、圆角 6px
+ *   ③ 卡片圆角 8px、1px 边框、无重阴影
+ *   ④ 表格 13px + 表头 12.5px、行悬停浅底
+ *   颜色一律走 mes_theme.css 的 unfold 令牌（--color-base-* / --color-primary-*），
+ *   不新造十六进制 —— 否则日间/夜间要改两处，且和后台对不上。
+ *
+ * 加载顺序：必须排 open.css / open_ai.css 之后（本文件做"归一"，靠后覆盖）。
+ * ========================================================================== */
+
+:root {
+  /* ==================================================================
+     设计 token —— 全产品唯一出口（2026-10-24，方案 C：antd 设计语言落地）
+
+     ## 为什么放在这个文件
+
+     作业台（templates/app/base.html）加载 app.css + open.css + 本文件；
+     开放平台（templates/app/open.html）**不加载 app.css**，只加载 open.css + 本文件。
+     本文件是两者唯一共用的样式表 ⇒ 变量定义在这里，两边都能用。
+
+     ⚠ 自定义属性是按**元素**解析的，与样式表先后无关：
+       app.css 里的 var(--ui-fs-sm) 能读到本文件的定义，虽然本文件排在它后面。
+       但反过来不成立 —— 若本文件没被加载，这些 var() 会退化成 fallback。
+       所以**每一处使用都写了 fallback**（var(--ui-fs-sm, 13px)），
+       单文件加载也不会塌成继承字号。
+
+     ## 刻度是怎么定的
+
+     不是照抄 antd 的 12/14/16/20/24/30/38，而是**取 antd 的密度与圆角，
+     落到作业台真实存在的 7 个用途上**（工业现场 1366×768、要大屏远看）：
+
+       11  角标 / 微标签（只在徽标、序号的数字上用，全站不超过 20 处）
+       12  表头、说明、次要信息
+       13  表格正文、按钮、输入框（作业台密度基准，也是数量最多的一档）
+       14  正文、卡片标题、导航
+       16  区块标题、空态标题
+       20  页面级小标题、KPI 小数字
+       28  KPI 主数字（唯一的主角）
+
+     为什么保留 13 而不是并到 14：全站 40 处用它，13→14 会让 34 张宽表的
+     中文表头（"达成率""计划数量"）多占 3~4px，把本来就要横向滚动的表
+     再挤一列出去 —— 密度在这套系统里比"字阶纯净"更重要。
+
+     为什么不留 11.5 / 12.5 / 13.5 这种半档：**半像素在屏幕上看不出差别**
+     （亚像素渲染会把它吸附到整数），实测全站有 62 处半档，除了让文件显得
+     没规矩之外没有任何作用。全部吸附到整数档。
+
+     ## 单位说明
+
+     --ui-sp-* 是 8px 栅格 + 4px 半步，只允许这 6 档；
+     --ui-ctrl-h-* 是控件高度三档（antd 的中/小/大号控件）。
+     ================================================================== */
+  --ui-fs-2xs: 11px;      /* 角标、微标签 */
+  --ui-fs-xs: 12px;       /* 表头、说明、次要信息 */
+  --ui-fs-sm: 13px;       /* 表格正文、按钮、输入框 */
+  --ui-fs-base: 14px;     /* 正文、卡片标题 */
+  --ui-fs-lg: 16px;       /* 区块标题、空态标题 */
+  --ui-fs-xl: 20px;       /* 页面级小标题、KPI 小数字 */
+  --ui-fs-2xl: 28px;      /* KPI 主数字 */
+  /* 等宽字族：技术提示、设备令牌、编码、坐标这类"逐字符对齐才有意义"的内容。
+     2026-10-29 补：runtime_workbench 的 .notice-tech 用了 `var(--ui-font-mono, monospace)`，
+     而全站没有定义过它 —— 门禁 `check_ui_tokens.py` 会当场判红（"引用了全站都没有定义的变量"）。
+     为什么不在引用处依赖 fallback：fallback 只是兜底，值一旦不存在，就没人能统一改它，
+     那不叫统一（app.css 里 --radius-default 的注释记过同类教训："假统一"）。
+     字族不需要分主题，所以放这里一处即可。 */
+  --ui-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --ui-lh: 1.55;
+
+  --ui-radius-sm: 4px;    /* 徽标 / 行内 chip（antd borderRadiusSM） */
+  --ui-radius: 6px;       /* 控件：按钮、输入框、下拉（antd borderRadius） */
+  --ui-radius-card: 8px;  /* 卡片 / 面板（antd borderRadiusLG） */
+  --ui-radius-pill: 999px;/* 只给真正的胶囊用（toast、圆点按钮） */
+
+  --ui-ctrl-h-sm: 24px;   /* 工具条里的迷你按钮 */
+  --ui-ctrl-h: 32px;      /* 按钮 / 输入框 / 下拉（antd 中号控件） */
+  --ui-ctrl-h-lg: 40px;   /* 主操作按钮、登录框 */
+
+  --ui-sp-1: 4px;
+  --ui-sp-2: 8px;
+  --ui-sp-3: 12px;
+  --ui-sp-4: 16px;
+  --ui-sp-5: 20px;
+  --ui-sp-6: 24px;
+
+  --ui-gap: 12px;
+  /* 分隔线 / 浅底也必须走**语义**令牌，理由同下面的文字色：
+     `--color-base-200` 深色下仍是近白色（实测 oklch 92.8%），
+     于是 `.toolbar` 在深色主题里画出一条白边框 —— 就是"深色页面上的白带"。
+     `--line` / `--panel-2` 明暗两套都定义，浅色下与原值等价。 */
+  --ui-line: var(--line, #e5e7eb);
+  --ui-bg-soft: var(--panel-2, #f8fafc);
+  /* ⚠ 文字色必须映射到**语义**令牌（--text / --text-2 / --text-3），
+     不能映射到固定的调色板（--color-base-800 这类）。
+     原因（2026-10-26 实测）：`--color-base-*` 只在 mes_theme.css 的 `:root`
+     里定义一次，`html.dark` **不覆盖**它 —— 于是 base-800 永远是那个深板岩色。
+     深色主题下 深字压深底，实测：
+       开放平台 SPA 正文   1.14:1
+       开放平台 独立页正文 1.43:1
+       AI 接入页正文       1.14:1
+     而 `--text*` 明暗两套都定义（浅=base-900/600/500，深=base-100/300/400），
+     随 `html.dark` 自动翻转，且浅色下的取值与原来等价或更好。
+     守卫：`tools/check_color_tokens.py` 的「语义令牌」一节。 */
+  --ui-text: var(--text, #1f2937);
+  --ui-text-2: var(--text-2, #4b5563);
+  --ui-text-3: var(--text-3, #6b7280);
+  --ui-primary: var(--color-primary-600, #7c3aed);
+  --ui-primary-strong: var(--color-primary-700, #6d28d9);
+}
+
+/* ==================== 一、两个页面的公共底座 ==================== */
+#openPage,
+#openAiPage {
+  font-family: var(--font-ui);
+  font-size: var(--ui-fs-base);
+  line-height: var(--ui-lh);
+  color: var(--ui-text);
+}
+
+/* ==================== 二、标题层级（统一一套字号） ==================== */
+/* 页面主标题 16px / 区块标题 14px / 说明 12px —— 三档，不再出现 14.5 / 13.5 这种半档 */
+#openPage .brand h1,
+#openAiPage .ai-hd h3 {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0;
+}
+#openPage .brand .sub {
+  font-size: 11px;
+  letter-spacing: .08em;
+  color: var(--ui-text-3);
+}
+#openPage .card h3,
+#openPage .list-hd,
+#openAiPage .panel-hd h3 {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+/* 次级文字用 --ui-text-2，不用 --ui-text-3（2026-10-26 实测）：
+   用 ui-text-3 时 **深浅两套都不达标** ——
+     浅色 3.66:1（开放平台）/ 3.89:1（AI 接入）
+     深色 4.29:1（AI 接入卡片，卡片底色比页面底色亮一档）
+   而 spec §4 写的是「对比度 ≥4.5 不可协商」，12px 小字更没有豁免。
+   换成 ui-text-2 后实测：浅 6.x / 深 7.8~13.7，层级仍然分得开
+   （正文 base-900/base-100，次级 base-600/base-300）。 */
+#openAiPage .ai-sub,
+#openPage .muted,
+#openAiPage .muted,
+#openAiPage .ai-muted {
+  font-size: var(--ui-fs-xs);
+  color: var(--ui-text-2);
+}
+
+/* ==================== 三、页签（开放平台）：从 12.5 提到 13，高度对齐 32 ==================== */
+#openPage .tab {
+  font-size: var(--ui-fs-sm);
+  color: var(--ui-text-3);
+  padding: 0 10px;
+  height: 40px;                 /* 页签比控件高一点，方便点 */
+}
+#openPage .tab.on { color: var(--ui-primary); font-weight: 600; }
+#openPage .tab b {
+  font-size: 11.5px;
+  font-weight: 600;
+  opacity: .75;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==================== 四、按钮：两个页面同一套 ==================== */
+#openPage .btn,
+#openAiPage .btn {
+  height: var(--ui-ctrl-h);
+  padding: 0 12px;
+  font-size: var(--ui-fs-sm);
+  font-family: var(--font-ui);
+  border-radius: var(--ui-radius);
+  border: 1px solid var(--ui-line);
+  /* 背景必须走 --panel：写死 #fff 会在深色主题里留下白按钮/白面板
+     （2026-10-26 实测：AI 接入页深色下前 3 个 .panel 是纯白 rgb(255,255,255)）。 */
+  background: var(--panel, #fff);
+  color: var(--ui-text-2);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background .12s ease, border-color .12s ease, color .12s ease;
+}
+#openPage .btn:hover,
+#openAiPage .btn:hover {
+  border-color: var(--ui-primary);
+  color: var(--ui-primary);
+  background: color-mix(in oklab, var(--ui-primary) 6%, var(--panel, #fff));
+}
+#openPage .btn.primary,
+#openAiPage .btn.primary {
+  background: var(--ui-primary);
+  border-color: var(--ui-primary);
+  color: #fff;
+}
+#openPage .btn.primary:hover,
+#openAiPage .btn.primary:hover {
+  background: var(--ui-primary-strong);
+  border-color: var(--ui-primary-strong);
+  color: #fff;
+}
+#openPage .btn:disabled,
+#openAiPage .btn:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+/* 圆角小按钮（开放平台工具栏上的图标按钮）：同样 32 高、6 圆角 */
+#openPage .icon-btn {
+  width: var(--ui-ctrl-h);
+  height: var(--ui-ctrl-h);
+  border-radius: var(--ui-radius);
+}
+
+/* ==================== 五、表单控件：高度/字号/圆角统一 ==================== */
+#openPage input:not([type="checkbox"]):not([type="radio"]),
+#openPage select,
+#openPage textarea,
+#openAiPage input:not([type="checkbox"]):not([type="radio"]),
+#openAiPage select,
+#openAiPage textarea {
+  font-family: var(--font-ui);
+  font-size: var(--ui-fs-sm);
+  border-radius: var(--ui-radius);
+  border: 1px solid var(--ui-line);
+  background: var(--panel, #fff);
+  color: var(--ui-text);
+}
+#openPage input:not([type="checkbox"]):not([type="radio"]),
+#openPage select,
+#openAiPage input:not([type="checkbox"]):not([type="radio"]),
+#openAiPage select {
+  height: var(--ui-ctrl-h);
+  padding: 0 10px;
+}
+#openAiPage textarea { padding: 8px 10px; line-height: 1.5; }
+#openPage input:focus,
+#openPage select:focus,
+#openPage textarea:focus,
+#openAiPage input:focus,
+#openAiPage select:focus,
+#openAiPage textarea:focus {
+  outline: none;
+  border-color: var(--ui-primary);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--ui-primary) 14%, transparent);
+}
+
+/* ==================== 六、表格：13px + 表头 12.5px + 行悬停 ==================== */
+#openPage .tbl,
+#openAiPage .tbl {
+  font-size: var(--ui-fs-sm);
+}
+#openPage .tbl th,
+#openAiPage .tbl th {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ui-text-2);
+  background: var(--ui-bg-soft);
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--ui-line);
+  text-align: left;
+}
+#openPage .tbl td,
+#openAiPage .tbl td {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--ui-line);
+  vertical-align: middle;
+}
+#openPage .tbl tbody tr:hover,
+#openAiPage .tbl tbody tr:hover {
+  background: var(--ui-bg-soft);
+}
+
+/* ==================== 七、卡片 / 面板：8px 圆角、1px 边框、无重阴影 ==================== */
+#openPage .card,
+#openPage .panel,
+#openAiPage .panel {
+  border-radius: var(--ui-radius-card);
+  border: 1px solid var(--ui-line);
+  background: var(--panel, #fff);
+  box-shadow: none;
+}
+#openAiPage .panel-hd,
+#openPage .panel-hd {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--ui-line);
+}
+#openAiPage .panel .tools,
+#openPage .panel-hd .tools { display: flex; gap: 8px; align-items: center; }
+
+/* ==================== 八、弹窗：统一到同一条规范 ==================== */
+#openAiPage .ai-mask { background: rgba(16, 24, 40, .45); }
+#openAiPage .ai-dlg {
+  width: min(640px, 100%);
+  border-radius: 12px;
+  border: 1px solid var(--ui-line);
+  box-shadow: 0 16px 48px rgba(16, 24, 40, .18);
+}
+#openAiPage .ai-dlg-hd {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--ui-line);
+}
+#openAiPage .ai-dlg-hd h3 { font-size: 15px; font-weight: 600; }
+#openAiPage .ai-dlg-bd { padding: 16px; }
+#openAiPage .ai-dlg-ft {
+  padding: 12px 16px;
+  border-top: 1px solid var(--ui-line);
+  gap: 8px;
+}
+#openAiPage .ai-f > span { font-size: var(--ui-fs-sm); color: var(--ui-text-2); }
+#openAiPage .ai-hint { font-size: var(--ui-fs-xs); }
+
+/* ==================== 九、角标 / 提示条 ==================== */
+#openPage .pill,
+#openAiPage .ai-badge {
+  font-size: var(--ui-fs-xs);
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  align-items: center;
+}
+#openAiPage .ai-badge { display: inline-flex; }
+#openAiPage .ai-tip,
+#openPage .hint {
+  font-size: var(--ui-fs-sm);
+  border-radius: var(--ui-radius);
+}
+
+/* ============================================================================
+   色彩地基（2026-10-26，借鉴 Ant Design 色彩规范 · 见 docs/color_spec.md）
+   ----------------------------------------------------------------------------
+   ## 为什么单独加一层，而不是改掉现有的 --text / --line
+
+   现有那 16 个语义变量（--text/--panel/--line…）由 **DaisyUI 主题**驱动
+   （见 daisy_bridge.css），换品牌色时它们会跟着变 —— 这是"皮肤"该有的行为。
+   但 Ant Design 的规范里有一条我们之前**没有**的东西：
+
+     中性色（文字/边框/分割线）用**透明度**定义，与品牌色解耦。
+
+   好处是同一套文字色在任何品牌色、任何底色上都成立；而"跟着主题算出来的"次级灰
+   会在某些主题上掉到 4.5:1 以下 —— 实测：深色主题下中性徽标文字只有 **3.96:1**
+   （12px 需要 4.5），浅色下 3.66:1。所以这一层不是风格偏好，是**可读性修复**。
+
+   ## 命名与取值
+
+   · `--ui-fg-*`：文字四档，取 antd 的 rgba 口径（黑/白 + 透明度）
+   · `--ui-border` / `--ui-split` / `--ui-bg-layout`：边框、分割线、布局底
+   · `--ui-c-gray-0..9` / `--ui-c-blue-0..9`：antd 10 阶色板（主色是第 6 阶 = 索引 5）
+   只登记**真的会用到**的色系：色板是基础设施，但把 12 色 × 10 阶全抄进来
+   而没人用，等于给下一个人留一堆"这是干嘛的"。
+
+   ## 使用规则（写死在这里，防止各页面自己发挥）
+
+   · 正文/标题用 `--ui-fg-1`；标签、次要列、表头排序提示用 `--ui-fg-2`；
+   · `--ui-fg-3` **只能**给"看不清也不影响判断"的信息（占位、水印、装饰）；
+   · 品牌色（按钮、激活项）继续用 `--accent`，**不要**用 `--ui-c-blue-*` ——
+     蓝阶是**中性基座**，不是品牌色；品牌色一换蓝阶不跟着换才对。
+   ============================================================================ */
+
+:root {
+  /* 文字四档（浅色底） */
+  --ui-fg-1: rgba(0, 0, 0, 0.88);
+  --ui-fg-2: rgba(0, 0, 0, 0.65);
+  --ui-fg-3: rgba(0, 0, 0, 0.45);
+  --ui-fg-disabled: rgba(0, 0, 0, 0.25);
+  /* 边框 / 分割线 / 布局底 */
+  --ui-border: #d9d9d9;
+  --ui-split: rgba(5, 5, 5, 0.06);
+  --ui-bg-layout: #f5f5f5;
+
+  /* 中性 10 阶（antd gray-0..9） */
+  --ui-c-gray-0: #ffffff;
+  --ui-c-gray-1: #fafafa;
+  --ui-c-gray-2: #f5f5f5;
+  --ui-c-gray-3: #f0f0f0;
+  --ui-c-gray-4: #d9d9d9;
+  --ui-c-gray-5: #bfbfbf;
+  --ui-c-gray-6: #8c8c8c;
+  --ui-c-gray-7: #595959;
+  --ui-c-gray-8: #434343;
+  --ui-c-gray-9: #262626;
+
+  /* 蓝色 10 阶（antd blue-0..9；第 6 阶 blue-5 #1677ff 是 antd 的品牌蓝，
+     我们只把它当**中性基座**里的"信息蓝"，不替代本项目品牌色 --accent） */
+  --ui-c-blue-0: #e6f4ff;
+  --ui-c-blue-1: #bae0ff;
+  --ui-c-blue-2: #91caff;
+  --ui-c-blue-3: #69b1ff;
+  --ui-c-blue-4: #4096ff;
+  --ui-c-blue-5: #1677ff;
+  --ui-c-blue-6: #0958d9;
+  --ui-c-blue-7: #003eb3;
+  --ui-c-blue-8: #002c8c;
+  --ui-c-blue-9: #001d66;
+}
+
+/* 深色：antd 的口径是"同样的透明度，底色反转"。
+   不用 oklch 手调 —— 那种"算出来的深灰"在某些主题上会掉到 4:1 以下（实测）。 */
+html.dark {
+  --ui-fg-1: rgba(255, 255, 255, 0.85);
+  --ui-fg-2: rgba(255, 255, 255, 0.65);
+  --ui-fg-3: rgba(255, 255, 255, 0.45);
+  --ui-fg-disabled: rgba(255, 255, 255, 0.25);
+  --ui-border: #424242;
+  --ui-split: rgba(253, 253, 253, 0.12);
+  --ui-bg-layout: #000000;
+}

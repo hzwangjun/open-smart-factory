@@ -1,0 +1,18 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const source = fs.readFileSync('static/js/scene_editor.js', 'utf8');
+const match = source.match(/export function showEmptyVersionHint\([^\n]+/);
+assert.ok(match, 'missing hint predicate');
+const check = vm.runInNewContext('(' + match[0].replace('export ', '') + ')');
+assert.equal(check({nodes: []}, true), true);
+assert.equal(check({nodes: []}, false), false);
+assert.equal(check({nodes: [{}]}, true), false);
+assert.equal(check({nodes: [], gis: {basemaps: [{}]}}, true), false);
+assert.equal(check(null, true), false);
+const template = fs.readFileSync('templates/app/_scene_editor.html', 'utf8');
+assert.match(template, /id="seEmptyVersionHint"[^>]*hidden/);
+assert.match(template, /版本与发布/);
+assert.match(source, /hasCompiledVersion=!!data\.compiled_version_id/);
+assert.match(source, /if\(hint\)hint\.hidden=!showEmptyVersionHint/);
+console.log('scene empty-version hint tests passed');

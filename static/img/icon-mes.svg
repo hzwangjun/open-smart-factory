@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-label="Open Smart-Factory">
+  <defs>
+    <linearGradient id="icGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#6366f1"/>
+      <stop offset="100%" stop-color="#06b6d4"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="44" height="44" rx="11" fill="url(#icGrad)"/>
+  <path d="M24 11 L37 19 V37 H11 V19 Z" fill="#fff" opacity=".95"/>
+  <rect x="16" y="25" width="5" height="12" rx="1" fill="#6366f1"/>
+  <rect x="23" y="25" width="5" height="12" rx="1" fill="#4f46e5" opacity=".8"/>
+  <rect x="30" y="25" width="3" height="12" rx="1" fill="#06b6d4" opacity=".75"/>
+</svg>

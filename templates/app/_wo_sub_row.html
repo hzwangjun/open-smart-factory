@@ -1,0 +1,138 @@
+{% comment %} 工单 → 派工单 的展开子行（抽成片段，2026-10-19）
+
+   为什么抽出来：这张子表原来只长在「生产工单」页里。用户要求「自动排产」
+   的待排工单也能展开看派工单，并且**复用生产工单的功能** ——
+   复制一份 120 行的子表意味着从此有两处需要同步维护，
+   而两边一旦漂移（一边有报工按钮、一边只有只读列），界面上看不出谁对。
+
+   约定（调用方必须满足）：
+     · 作用域里必须有 row（至少带 id 与 wo_no）
+     · 外层由调用方决定要不要渲染（生产工单用 x-if="hasSubRows"，
+       待排工单表恒有子行，直接 include）
+     · colspan 走 subColspan（页面可以用 PAGES[x].subColspan 覆盖列数）
+{% endcomment %}
+                        <tr class="sub-row" x-show="isWoExpanded(row)">
+                          <td class="sub-cell" :colspan="subColspan">
+                            <div class="sub-wrap" tabindex="0" role="region" :aria-label="'工单 ' + row.wo_no + ' 的派工明细，可横向滚动'">
+                              <div class="sub-hd">
+                                <span class="material-symbols-outlined">subdirectory_arrow_right</span>
+                                <b x-text="'派工 ' + woSubTotal(row) + ' 张'"></b>
+                                <!-- 计划 / 已派 / 差额：三者必须一起出现，
+                                     只显示"已派"看不出还剩多少可派；
+                                     超派（已派 > 计划）标红 —— 后端会拒，
+                                     但界面上先让人看见，不用等报错。 -->
+                                <span class="sub-qty" x-show="woDispatchedQty(row) !== null"
+                                      :class="{'is-over': woOver(row)}"
+                                      x-text="woQtyText(row)"></span>
+                                <small class="sub-note"
+                                       x-text="'工单 ' + (row.wo_no||'')
+                                               + ' 的执行单元：派工单号 = 工单号 + 序号'"></small>
+                                <button class="lnk" x-show="!woSubLoading(row)"
+                                        @click="reloadWoSub(row)"
+                                        title="重新拉取这张工单的派工单">刷新</button>
+                              </div>
+
+                              <div class="sub-note" x-show="row.execution_route">
+                                <span>派工时工艺：</span>
+                                <span x-text="row.execution_route ? (row.execution_route.name + ' · ' + row.execution_route.version) : ''"></span>
+                                <span x-text="row.execution_route ? row.execution_route.steps.map(s => s.name).join(' → ') : ''"></span>
+                              </div>
+
+                              <div class="sub-state" x-show="woSubLoading(row)">
+                                <span class="material-symbols-outlined spin">progress_activity</span>
+                                正在加载派工单…
+                              </div>
+
+                              <!-- 报错原文 + 重试：子资源接口挂掉不能只留一块空白 -->
+                              <div class="sub-state err" x-show="!woSubLoading(row) && woSubErr(row)">
+                                <span class="material-symbols-outlined">error</span>
+                                <span x-text="woSubErr(row)"></span>
+                                <button class="lnk" @click="reloadWoSub(row)">重试</button>
+                              </div>
+
+                              <!-- 只读角色提示：子行操作按钮在这里整列不出现，
+                                   不给一句说明的话，用户会以为"派工单就是不能改"。 -->
+                              <div class="note ro-note sub-ro"
+                                   x-show="!woSubLoading(row) && !woSubErr(row)
+                                            && woSubItems(row).length && !canWrite">
+                                <span class="material-symbols-outlined">lock</span>
+                                <span>当前角色为只读，可查看派工结构，但不能开工 / 完工 / 编辑 / 删除。</span>
+                              </div>
+
+                              <table class="tbl sub-tbl"
+                                     x-show="!woSubLoading(row) && !woSubErr(row)
+                                              && woSubItems(row).length">
+                                <thead>
+                                  <tr>
+                                    <!-- 派工车间：父行的「派工车间」列已经换成「派工状态」
+                                         （一单跨 4 个车间会把那列撑爆），所以车间明细落到
+                                         每一张派工单上 —— 它本来就是派工单的属性。 -->
+                                    <th>派工单号</th><th>工序</th><th>派工车间</th><th>机台</th>
+                                    <th>班组</th><th>操作工</th>
+                                    <th class="r">计划</th><th class="r">完工</th>
+                                    <th>进度</th><th>状态</th>
+                                    <th class="r" x-show="canWrite">操作</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  <template x-for="d in woSubItems(row)" :key="d.id">
+                                    <tr>
+                                      <td class="sub-no" x-text="d.dispatch_no"></td>
+                                      <td x-text="d.step_name || '—'"></td>
+                                      <!-- 派工车间：workshop_display 由后端 choices 带出，
+                                           前端不维护 code→中文 的映射（那份表一定会不同步） -->
+                                      <td x-text="d.workshop_display || '—'"></td>
+                                      <td x-text="d.machine_name || '—'"></td>
+                                      <!-- 班组 / 操作工：在「派工单」页可改，
+                                           这里只读展示 —— 就地改在子行里做会
+                                           和"编辑"弹窗两套入口打架，且子行不是
+                                           列表页（没有 WRITABLE_CELLS 的列定义）。 -->
+                                      <td x-text="d.team || '—'"></td>
+                                      <td x-text="d.operator_name || '—'"></td>
+                                      <td class="r num" x-text="num(d.plan_qty)"></td>
+                                      <td class="r num" x-text="num(d.done_qty)"></td>
+                                      <td>
+                                        <div class="prog sub-prog">
+                                          <i :style="'width:'+(d.progress_pct||0)+'%'"></i>
+                                          <em x-text="(d.progress_pct||0)+'%'"></em>
+                                        </div>
+                                      </td>
+                                      <td><span class="badge" :class="badgeCls(d.status_display)"
+                                                x-text="d.status_display"></span>
+                                          <small x-show="d.report_block_reason && d.status !== 'done'" x-text="d.report_block_reason"></small></td>
+                                      <td class="r acts" x-show="canWrite">
+                                        <template x-for="a in subDispatchActions(d)" :key="a.key">
+                                          <button class="lnk"
+                                                  @click="subDispatchAct(a.key, d, row)"
+                                                  :title="a.label + ' · ' + d.dispatch_no"
+                                                  x-text="a.label"></button>
+                                        </template>
+                                      </td>
+                                    </tr>
+                                  </template>
+                                </tbody>
+                              </table>
+
+                              <!-- 空态：不是错误，是"还没拆"。给出下一步该点哪里 -->
+                              <div class="sub-state empty"
+                                   x-show="!woSubLoading(row) && !woSubErr(row)
+                                            && !woSubItems(row).length">
+                                <span class="material-symbols-outlined">playlist_add</span>
+                                <div>
+                                  <b>该工单还没有派工单</b>
+                                  <p>派工是"计划 → 执行"的断点：先在操作列点
+                                     「派工」把计划数量拆到机台 / 班组，这里才会出现派工单。</p>
+                                </div>
+                              </div>
+
+                              <!-- 只显示第一页（后端 PAGE_SIZE=20）时如实说明，
+                                   不能让用户以为这张单一共只有 20 张 -->
+                              <div class="sub-more" x-show="woSubTotal(row) > woSubItems(row).length">
+                                <span class="material-symbols-outlined">info</span>
+                                <span x-text="'共 ' + woSubTotal(row) + ' 张，这里显示最新的 '
+                                              + woSubItems(row).length
+                                              + ' 张；完整清单请到「派工单」页按工单号筛选。'"></span>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>

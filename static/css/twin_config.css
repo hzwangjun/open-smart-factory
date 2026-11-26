@@ -1,0 +1,676 @@
+/* 孪生配置（M1，只读）—— 作用域 #twinCfgPage
+   ==========================================================================
+   三栏：左树 240 / 中画布 1fr / 右属性 300。颜色一律走 mes_theme.css token
+   （--bg / --panel / --line / --text / --text-2），明暗两套都要成立。
+   canvas 里的颜色由 twin_config.js 用 getComputedStyle 现读（canvas 不认 var()）。
+*/
+#twinCfgPage {
+  display: flex; flex-direction: column;
+  height: 100vh; box-sizing: border-box;
+  padding: 12px 16px 16px;
+  background: var(--bg, #f6f7fb);
+  color: var(--text, #1f2937);
+  font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif);
+}
+
+#twinCfgPage .tc-hd {
+  flex: 0 0 auto;              /* 固定条必须不参与伸缩，否则会被下面压扁 */
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding-bottom: 10px; margin-bottom: 10px;
+  border-bottom: 1px solid var(--line, #e5e7eb);
+}
+#twinCfgPage .tc-hd h1 { margin: 0; font-size: 17px; font-weight: 600; }
+#twinCfgPage .tc-badge {
+  font-size: 11px; padding: 1px 8px; border-radius: 999px;
+  background: var(--warn-soft, #fef3c7); color: #92400e;
+}
+#twinCfgPage .tc-tools { display: flex; gap: 8px; }
+#twinCfgPage .tc-btn {
+  height: 28px; padding: 0 12px; display: inline-flex; align-items: center;
+  border: 1px solid var(--line, #d1d5db); border-radius: 6px;
+  background: var(--panel, #fff); color: var(--text, #111827);
+  font-size: 13px; text-decoration: none; cursor: pointer;
+}
+#twinCfgPage .tc-btn:hover { background: var(--panel-2, #f3f4f6); }
+#twinCfgPage .tc-btn:disabled { cursor: progress; opacity: .6; }
+#twinCfgPage .tc-btn:focus-visible { outline: 2px solid var(--accent, #2563eb); outline-offset: 1px; }
+#twinCfgPage .tc-stat { margin-left: auto; font-size: 12px; color: var(--text-2, #6b7280); }
+
+/* M5：发布区（顶栏）
+   --------------------------------------------------------------------------
+   位置：`.tc-tools` 右侧、`.tc-stat` 之前。左侧加一条竖分隔线 —— 让"刷新/去看大屏"
+   （只影响本页）与"发布"（会改大屏显示）在视觉上分开，避免误点。
+   状态行与提示行上下两排：状态是**常驻事实**，提示是**本次操作的结果**，
+   合成一行会让"内容未变化"这种提示看起来像状态的一部分。 */
+#twinCfgPage .tc-pub {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding-left: 12px; border-left: 1px solid var(--line, #e5e7eb);
+}
+#twinCfgPage .tc-pub-f {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 12px; color: var(--text-2, #6b7280);
+}
+#twinCfgPage .tc-pub select {
+  height: 28px; max-width: 190px; padding: 0 6px;
+  font-size: 12px; font-family: inherit;
+  border: 1px solid var(--line, #d1d5db); border-radius: 6px;
+  background: var(--panel, #fff); color: var(--text, #111827);
+}
+#twinCfgPage .tc-pub select:focus-visible { outline: 2px solid var(--accent, #2563eb); outline-offset: 1px; }
+/* 发布是这一片里唯一的写动作，用实底主色把它和周围灰底按钮分开。
+   ----------------------------------------------------------------------------
+   为什么底色取 `--color-primary-600` 而不是语义色 `--accent`（实测，不是口味）：
+   暗色主题里 `--accent` = primary-500（亮紫），白字压上去只有 **4.12**，
+   低于 WCAG AA 正文 4.5 —— 13px 字既不够大也不够粗，套不上"大字号"豁免。
+   （`static/css/app.css:283` 的主按钮正是这种写法，属平台级既有问题，不该在这一页复制。）
+   换成 primary-600 后实测：亮色 **5.54**、暗色 **5.57**，两套主题都过 AA。
+   注：先试过"淡底 + accent 文字"，暗色下只有 3.28（accent 在深紫面板上本来就偏亮），
+   所以还是实底，只是把底色下沉一档。 */
+#twinCfgPage .tc-pub-go {
+  white-space: nowrap; font-weight: 600; min-width: 92px; justify-content: center;
+  border-color: var(--color-primary-600, #2563eb);
+  background: var(--color-primary-600, #2563eb);
+  color: var(--accent-ink, #fff);
+}
+#twinCfgPage .tc-pub-go:hover:not(:disabled) {
+  background: var(--color-primary-700, #1d4ed8);
+  border-color: var(--color-primary-700, #1d4ed8);
+}
+#twinCfgPage .tc-pub-out { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+#twinCfgPage .tc-pub-state {
+  font-size: 12px; color: var(--text-2, #6b7280);
+  font-variant-numeric: tabular-nums;     /* 编号 R0003 → R0010 时数字不跳位 */
+}
+#twinCfgPage .tc-pub-state.is-err { color: var(--danger, #dc2626); }
+/* 12px 而不是 11px：这一行放的是后端 detail 原文（"未转换/未确认导入/无权限"）
+   和"入口组件已重置"这类变更告知，是用户唯一能照着处置的那句话，比状态行更该看得清。
+   max-width 560 而不是 460：最长的组合句（编号 + 重置说明）实测约 500px，
+   460 会把「需重新指定）」折到第二行，把顶栏撑高一行却没多给任何信息。 */
+#twinCfgPage .tc-pub-msg { font-size: 12px; line-height: 1.45; max-width: 560px; word-break: break-word; }
+/* ⚠ 必须写：同 .tc-empty 那条教训 —— 任何给元素设了 display 的地方，
+   `hidden` 属性都会被盖掉。这里[hidden]必须真的消失，否则空提示会一直占位。 */
+#twinCfgPage .tc-pub-msg[hidden] { display: none; }
+#twinCfgPage .tc-pub-msg.k-ok { color: var(--ok, #059669); }
+#twinCfgPage .tc-pub-msg.k-warn { color: var(--warn, #d97706); }
+#twinCfgPage .tc-pub-msg.k-err { color: var(--danger, #dc2626); }
+
+#twinCfgPage .tc-main {
+  flex: 1 1 auto; min-height: 0;
+  /* 右栏 300 → 320：本轮右栏多了"可编辑表单"（名称/类型/车间 + 4 个数字两列排）。
+     300px 下两列数字框各只有 128px，填 40000 这类五位数会顶到边、看不到末位；
+     320 是"填得下 + 画布不被挤没"的折中（1440 屏下画布仍有 ~800px）。 */
+  display: grid; grid-template-columns: 240px minmax(0, 1fr) 320px; gap: 12px;
+}
+
+/* 左：树 */
+#twinCfgPage .tc-tree {
+  background: var(--panel, #fff); border: 1px solid var(--line, #e5e7eb);
+  border-radius: 10px; overflow: hidden; display: flex; flex-direction: column;
+}
+#twinCfgPage .tc-tree-hd {
+  padding: 8px 12px; font-size: 12px; color: var(--text-2, #6b7280);
+  border-bottom: 1px solid var(--line, #e5e7eb);
+}
+#twinCfgPage .tc-tree-body { overflow: auto; padding: 6px 0; flex: 1 1 auto; }
+#twinCfgPage .tc-node {
+  display: flex; align-items: center; gap: 6px;
+  padding: 5px 12px; font-size: 13px; cursor: pointer;
+  border-left: 3px solid transparent;
+}
+#twinCfgPage .tc-node:hover { background: var(--panel-2, #f3f4f6); }
+#twinCfgPage .tc-node .material-symbols-outlined { font-size: 16px; color: var(--text-2, #9ca3af); }
+#twinCfgPage .tc-nm { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#twinCfgPage .tc-cnt { font-size: 11px; color: var(--text-2, #9ca3af); }
+#twinCfgPage .tc-b { font-weight: 600; }
+#twinCfgPage .tc-f { padding-left: 24px; }
+#twinCfgPage .tc-z { padding-left: 40px; font-size: 12px; }
+
+/* 中：画布 */
+#twinCfgPage .tc-canvas-wrap {
+  position: relative; min-width: 0;
+  background: var(--panel, #fff); border: 1px solid var(--line, #e5e7eb);
+  border-radius: 10px; padding: 12px; overflow: hidden;
+}
+#twinCfgPage canvas { display: block; }
+#twinCfgPage .tc-empty {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font-size: 13px; color: var(--text-2, #6b7280);
+}
+/* ⚠ 必须写：display:flex 会盖掉 hidden 属性的 display:none → 空态遮罩
+   会铺在 canvas 上吃掉所有点击（wms_grid 那页踩过一模一样的坑）。 */
+#twinCfgPage .tc-empty[hidden] { display: none; }
+
+#twinCfgPage .tc-legend {
+  position: absolute; left: 20px; bottom: 18px;
+  display: flex; gap: 12px; font-size: 11px; color: var(--text-2, #6b7280);
+}
+#twinCfgPage .tc-legend i {
+  display: inline-block; width: 10px; height: 10px; border-radius: 2px;
+  margin-right: 4px; vertical-align: -1px;
+}
+#twinCfgPage .tc-legend .k.zone { background: var(--panel-2, #f3f4f6); border: 1px solid var(--line, #d1d5db); }
+#twinCfgPage .tc-legend .k.m-running { background: var(--ok, #22c55e); }
+#twinCfgPage .tc-legend .k.m-standby { background: var(--text-2, #9ca3af); }
+#twinCfgPage .tc-legend .k.m-other { background: var(--warn, #f59e0b); }
+
+/* 右：属性 */
+#twinCfgPage .tc-side {
+  background: var(--panel, #fff); border: 1px solid var(--line, #e5e7eb);
+  border-radius: 10px; padding: 12px 14px; overflow: auto; font-size: 13px;
+}
+#twinCfgPage .tc-side h2 { margin: 0 0 10px; font-size: 14px; font-weight: 600; }
+#twinCfgPage .tc-hint { margin: 0; color: var(--text-2, #6b7280); font-size: 12px; }
+#twinCfgPage .tc-side dl { margin: 0; display: grid; grid-template-columns: 76px 1fr; gap: 6px 10px; }
+#twinCfgPage .tc-side dt { color: var(--text-2, #6b7280); }
+#twinCfgPage .tc-side dd { margin: 0; font-variant-numeric: tabular-nums; word-break: break-all; }
+
+@media (max-width: 1100px) {
+  #twinCfgPage .tc-main { grid-template-columns: 200px minmax(0, 1fr); }
+  #twinCfgPage .tc-side { grid-column: 1 / -1; max-height: 200px; }
+}
+
+/* M2：拖动提示与保存结果 */
+#twinCfgPage .tc-tip {
+  margin: 12px 0 0; font-size: 12px; color: var(--text-2, #6b7280);
+}
+#twinCfgPage .tc-notice {
+  margin: 8px 0 0; font-size: 12px; padding: 6px 8px; border-radius: 6px;
+  background: var(--panel-2, #f3f4f6); color: var(--text, #111827);
+}
+#twinCfgPage canvas { cursor: default; }
+
+/* M3：右栏「数据绑定」块 */
+#twinCfgPage .tc-bind {
+  margin-top: 14px; padding-top: 12px;
+  border-top: 1px solid var(--line, #e5e7eb);
+}
+#twinCfgPage .tc-bind h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
+#twinCfgPage .tc-bind label {
+  display: flex; align-items: center; gap: 8px; margin-bottom: 6px;
+  font-size: 12px; color: var(--text-2, #6b7280);
+}
+#twinCfgPage .tc-bind select {
+  flex: 1 1 auto; min-width: 0; height: 28px; font-size: 12px;
+  border: 1px solid var(--line, #d1d5db); border-radius: 6px;
+  background: var(--panel, #fff); color: var(--text, #111827);
+}
+#twinCfgPage .tc-bind-btns { display: flex; gap: 8px; margin-top: 8px; }
+#twinCfgPage .tc-bind-btns button {
+  height: 28px; padding: 0 12px; font-size: 12px; cursor: pointer;
+  border: 1px solid var(--line, #d1d5db); border-radius: 6px;
+  background: var(--panel, #fff); color: var(--text, #111827);
+}
+#twinCfgPage .tc-bind-btns button:hover { background: var(--panel-2, #f3f4f6); }
+
+/* ==========================================================================
+   右栏「区」操作面板（2026-11）：可编辑表单 / 只读事实 / 警告 / 设备分配
+   ==========================================================================
+   三条取值原则（不是为了好看）：
+   1. **只读项必须看起来不可编辑**：`.tc-ro` 用灰底 + `.tc-lock` 小字说明原因。
+      看起来像输入框的只读值，会被用户点十次（"为什么点不动"）。
+   2. **警告与失败的色不同**：`k-warn` 用 warn、`k-err` 用 danger。
+      "已保存但有 2 处几何警告" 如果用红色，用户会以为没保存成功、再点一次。
+   3. **禁用态必须自带解释**：`.tc-guard` 就放在表单上方，写清"为什么不能改"。
+      只把按钮置灰不解释，等于让人去问别人。
+   字号 13/12 的依据：这块是**近距离操作区**（不是远看的大屏），
+   与页面既有 12–13px 一致；关键数字（设备数、坐标）用等宽数字对齐。
+   ========================================================================== */
+
+/* 顶栏：视图切换（平面 / 2.5D-disabled） */
+#twinCfgPage .tc-view {
+  display: inline-flex; gap: 0; border: 1px solid var(--line, #d1d5db);
+  border-radius: 6px; overflow: hidden;
+}
+#twinCfgPage .tc-view-btn {
+  height: 26px; padding: 0 12px; font-size: 12px; cursor: pointer;
+  border: 0; background: var(--panel, #fff); color: var(--text-2, #6b7280);
+  font-family: inherit;
+}
+#twinCfgPage .tc-view-btn + .tc-view-btn { border-left: 1px solid var(--line, #e5e7eb); }
+#twinCfgPage .tc-view-btn:hover:not(:disabled) { background: var(--panel-2, #f3f4f6); }
+#twinCfgPage .tc-view-btn.is-on {
+  background: var(--color-primary-600, #2563eb); color: var(--accent-ink, #fff);
+  font-weight: 600;
+}
+/* 2.5D 待做：置灰 + 鼠标显示 not-allowed，配合 title 说明 */
+#twinCfgPage .tc-view-btn:disabled { cursor: not-allowed; opacity: .45; }
+
+/* 只读事实（编码 / 楼层 / 设备数） */
+#twinCfgPage .tc-ro { margin-bottom: 12px; }
+#twinCfgPage .tc-code {
+  font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px;
+  background: var(--panel-2, #f3f4f6); padding: 1px 5px; border-radius: 4px;
+}
+#twinCfgPage .tc-lock {
+  margin-left: 6px; font-size: 10px; color: var(--text-2, #9ca3af);
+  border: 1px solid var(--line, #e5e7eb); border-radius: 3px; padding: 0 3px;
+}
+
+/* 「不能改」的原因说明：放在表单上方，先解释再禁用 */
+#twinCfgPage .tc-guard {
+  margin: 0 0 10px; padding: 8px 10px; font-size: 12px; line-height: 1.5;
+  border-radius: 6px; border-left: 3px solid var(--warn, #f59e0b);
+  background: var(--warn-bg, #fef3c7); color: var(--text, #111827);
+}
+
+/* 表单 */
+#twinCfgPage .tc-zf { display: block; }
+#twinCfgPage .tc-f { display: block; margin-bottom: 8px; }
+#twinCfgPage .tc-f-l {
+  display: block; margin-bottom: 3px;
+  font-size: 11px; color: var(--text-2, #6b7280);
+}
+#twinCfgPage .tc-f input,
+#twinCfgPage .tc-f select {
+  width: 100%; box-sizing: border-box; height: 30px; padding: 0 7px;
+  font-size: 13px; font-family: inherit; font-variant-numeric: tabular-nums;
+  border: 1px solid var(--line, #d1d5db); border-radius: 6px;
+  background: var(--panel, #fff); color: var(--text, #111827);
+}
+#twinCfgPage .tc-f input:focus-visible,
+#twinCfgPage .tc-f select:focus-visible {
+  outline: 2px solid var(--accent, #2563eb); outline-offset: 1px;
+}
+#twinCfgPage .tc-f input:disabled,
+#twinCfgPage .tc-f select:disabled {
+  background: var(--panel-2, #f3f4f6); color: var(--text-2, #6b7280);
+  cursor: not-allowed;
+}
+#twinCfgPage .tc-2col {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px;
+}
+
+/* 按钮组 */
+#twinCfgPage .tc-act-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; }
+#twinCfgPage .tc-act-primary {
+  border-color: var(--color-primary-600, #2563eb);
+  background: var(--color-primary-600, #2563eb);
+  color: var(--accent-ink, #fff); font-weight: 600;
+}
+#twinCfgPage .tc-act-primary:hover:not(:disabled) {
+  background: var(--color-primary-700, #1d4ed8);
+  border-color: var(--color-primary-700, #1d4ed8);
+}
+/* 删除用"描边 + 危险色文字"，不用实底红：实底红在这一页会和"发布到大屏"抢注意力，
+   而删除是低频、且已有页内二次确认的动作。 */
+#twinCfgPage .tc-act-danger {
+  color: var(--danger, #dc2626); border-color: var(--danger, #dc2626);
+}
+#twinCfgPage .tc-act-danger:hover:not(:disabled) { background: var(--err-bg, #fee2e2); }
+#twinCfgPage .tc-btn:disabled { cursor: not-allowed; opacity: .5; }
+#twinCfgPage .tc-btn-xs { height: 24px; padding: 0 8px; font-size: 11px; }
+
+/* 脏标记：常驻一行小字（不是弹窗），输入时只改这一行的文字 */
+#twinCfgPage .tc-dirty {
+  margin: 6px 0 0; font-size: 11px; line-height: 1.45; color: var(--text-2, #6b7280);
+}
+
+/* 结果 / 警告 / 错误 */
+#twinCfgPage .tc-msg {
+  margin: 10px 0 0; padding: 8px 10px; border-radius: 6px;
+  font-size: 12px; line-height: 1.5; border-left: 3px solid var(--line, #e5e7eb);
+  background: var(--panel-2, #f3f4f6);
+}
+#twinCfgPage .tc-msg.k-ok { border-left-color: var(--ok, #059669); }
+#twinCfgPage .tc-msg.k-warn { border-left-color: var(--warn, #d97706); background: var(--warn-bg, #fef3c7); }
+#twinCfgPage .tc-msg.k-err { border-left-color: var(--danger, #dc2626); background: var(--err-bg, #fee2e2); }
+#twinCfgPage .tc-msg-act { margin-top: 6px; display: block; }
+
+/* 页内二次确认（不用 window.confirm：它会冻结 JS，连"保存中…"都渲染不出来） */
+#twinCfgPage .tc-confirm {
+  margin-top: 10px; padding: 10px; border-radius: 6px;
+  border: 1px solid var(--danger, #dc2626); background: var(--err-bg, #fee2e2);
+}
+#twinCfgPage .tc-confirm p { margin: 0 0 6px; font-size: 12px; line-height: 1.5; }
+
+/* 未保存改动的拦截条（离开前问一句） */
+#twinCfgPage .tc-pending {
+  margin-bottom: 12px; padding: 10px; border-radius: 6px;
+  border: 1px solid var(--warn, #f59e0b); background: var(--warn-bg, #fef3c7);
+}
+#twinCfgPage .tc-pending p { margin: 0; font-size: 12px; line-height: 1.5; }
+
+/* 分块（设备 / 新建区 / 分配） */
+#twinCfgPage .tc-blk {
+  margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line, #e5e7eb);
+}
+#twinCfgPage .tc-blk h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
+
+/* 本区设备列表：编号 / 名称 / 状态 / 操作 一行一个 */
+#twinCfgPage .tc-mlist { list-style: none; margin: 0; padding: 0; }
+#twinCfgPage .tc-mlist li {
+  display: flex; align-items: center; gap: 6px;
+  padding: 4px 0; border-bottom: 1px dashed var(--line, #eef1f5); font-size: 12px;
+}
+#twinCfgPage .tc-mcode {
+  font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px;
+  white-space: nowrap;
+}
+#twinCfgPage .tc-mnm {
+  flex: 1 1 auto; min-width: 0; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; color: var(--text-2, #6b7280);
+}
+#twinCfgPage .tc-mst { font-size: 11px; color: var(--text-2, #9ca3af); white-space: nowrap; }
+
+/* 分配候选：搜索 + 可滚列表（避免 130 台把右栏撑成几屏） */
+#twinCfgPage .tc-search {
+  width: 100%; box-sizing: border-box; height: 30px; padding: 0 8px; margin-bottom: 6px;
+  font-size: 12px; font-family: inherit;
+  border: 1px solid var(--line, #d1d5db); border-radius: 6px;
+  background: var(--panel, #fff); color: var(--text, #111827);
+}
+#twinCfgPage .tc-cands {
+  list-style: none; margin: 0; padding: 0;
+  max-height: 240px; overflow: auto;
+  border: 1px solid var(--line, #e5e7eb); border-radius: 6px;
+}
+#twinCfgPage .tc-cand label {
+  display: flex; align-items: center; gap: 6px;
+  padding: 5px 8px; font-size: 12px; cursor: pointer;
+}
+#twinCfgPage .tc-cand label:hover { background: var(--panel-2, #f3f4f6); }
+/* 触摸屏没有 hover：复选框本身要有 ≥16px 的可点面积，别指望"悬停才看得出能选" */
+#twinCfgPage .tc-cand input[type="checkbox"] { width: 16px; height: 16px; flex: 0 0 auto; }
+
+/* ==========================================================================
+   素材抽屉（浮层，右侧停靠，**非模态**）
+   ==========================================================================
+   ## 为什么是浮层而不是右栏里的一块
+   实测（Chromium，真实 CSS）：把「版本 / 状态 / 输入输出面数 / 操作」这张表
+   按原样放进右栏，自然宽 **610px**，而右栏内容宽只有 **290px**（320 − 28 padding
+   − 2 边框）—— 横向要滚 320px，看"操作"列每次都得横拖。改成"精简行"能塞进
+   275px，但操作只剩 1 个按钮，确认导入/审核发布/重试/取消就无处可放，
+   而这几步正是这个抽屉存在的理由（把发布候选补出来）。
+   浮层给到 720px 时这张表**不滚**（可用 682 ≥ 610，实测见 tmp/asset-drawer/）。
+
+   ## 为什么**没有**遮罩（这条是刻意的，不是漏做）
+   本页的主工作区是中画布，抽屉开着时用户仍要看画布（对着车间核对是哪一版）。
+   全屏遮罩会把画布的 pointerdown 全吃掉 —— 那不是"看不见"，是"点了没反应"，
+   而这类故障在验收里最难归因。所以：
+     · 不做全屏遮罩，抽屉只占右侧自己的宽度；
+     · 关法三条：Esc / 右上「关闭」/ 点抽屉以外的**非画布**区域；
+     · 点画布**不关**抽屉 —— 画布上的点选、拖区、拖设备照常生效。
+
+   ## 关闭态的三重保证（照 runtime_workbench.css:342 那套抽屉语义）
+   看不见（visibility:hidden，同时移出无障碍树与命中测试）+ 点不到
+   （pointer-events:none）+ 移出屏外（translateX(100%)）。
+   不用 `hidden` 属性：本文件踩过"给元素设了 display 之后 hidden 被盖掉"的坑
+   （见上面 .tc-empty / .tc-pub-msg 两条注释），这里改用 data-open 单一开关。
+   ========================================================================== */
+#twinCfgPage .tc-dw {
+  position: fixed; top: 0; right: 0; bottom: 0; left: auto;
+  width: min(var(--tc-drawer-width, 720px), 95vw); max-width: 100vw;
+  z-index: 120;                       /* 高于顶栏 20 / 侧栏 60，与资产抽屉同层 */
+  display: flex; flex-direction: column;
+  background: var(--panel, #fff); color: var(--text, #111827);
+  border-left: 1px solid var(--line-strong, #d1d5db);
+  box-shadow: -8px 0 24px rgba(15, 23, 42, .12);
+  /* 关闭态：三者缺一就会出现"看不见但吃点击"或"看得见但移出屏外" */
+  visibility: hidden; pointer-events: none; transform: translateX(100%);
+  transition: transform .18s ease;
+}
+#twinCfgPage .tc-dw[data-open="1"] {
+  visibility: visible; pointer-events: auto; transform: translateX(0);
+}
+@media (prefers-reduced-motion: reduce) {
+  #twinCfgPage .tc-dw { transition: none; }
+}
+/* 调宽手柄：10px 热区贴左边（鼠标好抓，触摸屏也能按）
+   —— 双击复位 720、方向键 ±40，语义与模型资产抽屉（app.js:6532-6540）一致，
+   两处抽屉行为不同是最糟的结果。 */
+#twinCfgPage .tc-dw-grip {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 10px;
+  cursor: ew-resize; touch-action: none; z-index: 2;
+}
+#twinCfgPage .tc-dw-grip:hover,
+#twinCfgPage .tc-dw-grip:focus-visible {
+  background: var(--accent-glow, rgba(37, 99, 235, .12));
+  outline: 1px solid var(--accent, #2563eb);
+}
+/* ⚠ 面板必须是 flex 容器：`.tc-dw` 的 `display:flex;flex-direction:column` 作用在
+   **面板这一层**（grip 与 panel 是兄弟），而 header/body 在 panel 里面。
+   少了这几行，`.tc-dw-body{flex:1;overflow:auto}` 完全不起作用 ——
+   内容不再滚动、直接顶出固定高度的抽屉底边（实测症状：上传区滚不进来，
+   Playwright 报 "element is outside of the viewport"）。 */
+#twinCfgPage .tc-dw-panel {
+  position: relative; display: flex; flex-direction: column;
+  flex: 1 1 auto; min-height: 0; height: 100%; overflow: hidden;
+}
+#twinCfgPage .tc-dw-hd {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 10px 14px 10px 20px; margin: 0;
+  border-bottom: 1px solid var(--line, #e5e7eb); background: var(--panel-2, #f9fafb);
+}
+#twinCfgPage .tc-dw-hd h2 { margin: 0; font-size: 15px; font-weight: 600; }
+#twinCfgPage .tc-dw-sub { font-size: 12px; color: var(--text-2, #6b7280); }
+#twinCfgPage .tc-dw-tools { margin-left: auto; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+/* 复选框热区 16px：触摸屏没有 hover，"能不能点"只能靠面积说 */
+#twinCfgPage .tc-dw-chk {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 12px; color: var(--text-2, #6b7280); cursor: pointer;
+}
+#twinCfgPage .tc-dw-chk input[type="checkbox"] { width: 16px; height: 16px; margin: 0; }
+#twinCfgPage .tc-dw-body {
+  flex: 1 1 auto; min-height: 0; overflow: auto; padding: 12px 14px 20px 20px;
+}
+/* 摘要条：先给数，再给表。用户在早会/验收时先看的就是这一行。 */
+#twinCfgPage .tc-dw-sum {
+  display: flex; gap: 10px; flex-wrap: wrap; align-items: baseline;
+  padding: 9px 12px; margin: 0 0 10px; border-radius: 6px;
+  background: var(--panel-2, #f3f4f6); border-left: 3px solid var(--line, #e5e7eb);
+  font-size: 12px; line-height: 1.6;
+}
+#twinCfgPage .tc-dw-sum b { font-variant-numeric: tabular-nums; }
+/* 口径说明折进 details：它常驻会把摘要条压成 4 行、把表挤下屏。
+   summary 用"链接色 + 虚下划线"，因为它是**可点开**的，不能长得像普通文字。 */
+#twinCfgPage .tc-dw-why { flex-basis: 100%; margin: 2px 0 0; font-size: 11px; line-height: 1.6; color: var(--text-2, #6b7280); }
+#twinCfgPage .tc-dw-why > summary {
+  cursor: pointer; color: var(--accent, #2563eb); width: fit-content;
+  border-bottom: 1px dashed currentColor;
+}
+#twinCfgPage .tc-dw-why[open] > summary { margin-bottom: 4px; }
+#twinCfgPage .tc-dw-sum.k-ok { border-left-color: var(--ok, #059669); }
+#twinCfgPage .tc-dw-sum.k-warn { border-left-color: var(--warn, #d97706); }
+#twinCfgPage .tc-dw-sum.k-err { border-left-color: var(--danger, #dc2626); }
+#twinCfgPage .tc-dw-note { margin: 0 0 10px; font-size: 12px; line-height: 1.55; color: var(--text-2, #6b7280); }
+/* 提示行按语义分色：警告与失败必须是两种颜色。
+   把"已保存但有 2 处几何警告"涂成红色，用户会以为没成功、再点一次（同一页右栏的教训）。 */
+#twinCfgPage .tc-dw-note.k-ok { color: var(--ok, #059669); }
+#twinCfgPage .tc-dw-note.k-warn { color: var(--warn, #b45309); }
+#twinCfgPage .tc-dw-note.k-err { color: var(--danger, #b91c1c); }
+#twinCfgPage .tc-dw-note.k-info { color: var(--text-2, #6b7280); }
+/* .tc-dw-note 全文没有设 display —— 所以 `hidden` 属性真的能生效。
+   ⚠ 将来谁给它加 display:flex/block，就必须同时补 [hidden]{display:none}，
+   否则空提示会一直占位（本文件 .tc-empty / .tc-pub-msg 两处都踩过）。 */
+
+/* 表：table-layout:fixed + 百分比列宽 —— 结构上就不可能横向滚。
+   为什么不用 auto：auto 下最长的 cell（"转换未成功（当前：排队中）"）会把表撑过 720，
+   于是"能不能放下"变成内容依赖，界面随数据变宽变窄。 */
+#twinCfgPage .tc-dw-tbl { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12px; }
+#twinCfgPage .tc-dw-tbl th {
+  text-align: left; font-weight: 600; font-size: 11px; color: var(--text-2, #6b7280);
+  padding: 6px 8px; border-bottom: 1px solid var(--line, #e5e7eb);
+  background: var(--panel, #fff); position: sticky; top: 0; z-index: 1;
+}
+#twinCfgPage .tc-dw-tbl td {
+  padding: 7px 8px; border-bottom: 1px solid var(--line, #eef1f5);
+  vertical-align: top; word-break: break-word;
+}
+#twinCfgPage .tc-dw-tbl tbody tr:hover td { background: var(--panel-2, #f9fafb); }
+#twinCfgPage .tc-dw-tbl col.c-asset { width: 27%; }
+#twinCfgPage .tc-dw-tbl col.c-ver { width: 8%; }
+#twinCfgPage .tc-dw-tbl col.c-state { width: 11%; }
+#twinCfgPage .tc-dw-tbl col.c-block { width: 31%; }
+#twinCfgPage .tc-dw-tbl col.c-act { width: 23%; }
+#twinCfgPage .tc-dw-asset { display: block; font-weight: 600; }
+#twinCfgPage .tc-dw-code {
+  display: block; margin-top: 2px; font-size: 11px;
+  color: var(--text-2, #9ca3af); font-family: var(--font-mono, ui-monospace, monospace);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+#twinCfgPage .tc-dw-ver { font-variant-numeric: tabular-nums; }
+#twinCfgPage .tc-dw-tri { display: block; font-size: 11px; color: var(--text-2, #9ca3af); }
+/* 状态徽标：颜色语义走项目既有三档（成功绿 / 进行中黄 / 异常红），不自造色阶 */
+#twinCfgPage .tc-dw-tag {
+  display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 11px;
+  border: 1px solid var(--line, #e5e7eb); background: var(--panel-2, #f3f4f6);
+  color: var(--text-2, #6b7280); white-space: nowrap;
+}
+#twinCfgPage .tc-dw-tag.k-ok { color: #065f46; background: var(--ok-bg, #d1fae5); border-color: #a7f3d0; }
+#twinCfgPage .tc-dw-tag.k-warn { color: #92400e; background: var(--warn-bg, #fef3c7); border-color: #fde68a; }
+#twinCfgPage .tc-dw-tag.k-err { color: #991b1b; background: var(--err-bg, #fee2e2); border-color: #fecaca; }
+/* 阻塞项：label 是后端原话（唯一权威），fix 是下一步动作，字号更小但同色系
+   —— fix 用 --text-2 而不是更淡：它是用户唯一能照着做的那一句。 */
+#twinCfgPage .tc-dw-blk { list-style: none; margin: 0; padding: 0; }
+#twinCfgPage .tc-dw-blk li + li { margin-top: 4px; }
+#twinCfgPage .tc-dw-blk .lb { display: block; color: var(--danger, #b91c1c); }
+#twinCfgPage .tc-dw-blk .fix { display: block; font-size: 11px; line-height: 1.45; color: var(--text-2, #6b7280); }
+#twinCfgPage .tc-dw-ok { color: var(--ok, #059669); font-weight: 600; }
+#twinCfgPage .tc-dw-act { display: flex; flex-wrap: wrap; gap: 4px; }
+#twinCfgPage .tc-dw-act .tc-btn { height: 24px; padding: 0 8px; font-size: 11px; }
+#twinCfgPage .tc-dw-act a.tc-btn { text-decoration: none; }
+/* 行动号召：诊断说"缺确认导入"，那么这一行唯一的下一步就必须比别的按钮亮 */
+#twinCfgPage .tc-dw-act .tc-act-primary {
+  border-color: var(--color-primary-600, #2563eb);
+  background: var(--color-primary-600, #2563eb); color: var(--accent-ink, #fff);
+}
+#twinCfgPage .tc-dw-empty {
+  margin: 14px 0 0; padding: 12px; border: 1px dashed var(--line, #d1d5db);
+  border-radius: 6px; font-size: 12px; line-height: 1.6; color: var(--text-2, #6b7280);
+}
+/* 上传区：用 <details> 收起（低频动作），但摘要行必须说清支持什么格式 */
+#twinCfgPage .tc-dw-up {
+  margin: 14px 0 0; padding: 10px 12px; border-radius: 6px;
+  border: 1px solid var(--line, #e5e7eb); background: var(--panel, #fff);
+}
+#twinCfgPage .tc-dw-up > summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+#twinCfgPage .tc-dw-form { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; margin-top: 10px; }
+#twinCfgPage .tc-dw-form .full { grid-column: 1 / -1; }
+#twinCfgPage .tc-dw-f { display: block; margin-bottom: 8px; min-width: 0; }
+#twinCfgPage .tc-dw-f > span { display: block; margin-bottom: 3px; font-size: 11px; color: var(--text-2, #6b7280); }
+#twinCfgPage .tc-dw-f input, #twinCfgPage .tc-dw-f select {
+  width: 100%; box-sizing: border-box; height: 30px; padding: 0 7px;
+  font-size: 13px; font-family: inherit;
+  border: 1px solid var(--line, #d1d5db); border-radius: 6px;
+  background: var(--panel, #fff); color: var(--text, #111827);
+}
+#twinCfgPage .tc-dw-f input[type="file"] { height: auto; padding: 5px 7px; font-size: 12px; }
+#twinCfgPage .tc-dw-up-note { grid-column: 1 / -1; margin: 0 0 8px; font-size: 11px; line-height: 1.55; color: var(--text-2, #6b7280); }
+/* 跟踪条：刚上传那一版的状态。常驻一行，不是弹窗 —— 用户可能已经切去看别的了。 */
+#twinCfgPage .tc-dw-track {
+  margin: 10px 0 0; padding: 9px 12px; border-radius: 6px;
+  border-left: 3px solid var(--line, #e5e7eb); background: var(--panel-2, #f3f4f6);
+  font-size: 12px; line-height: 1.6;
+}
+#twinCfgPage .tc-dw-track.k-ok { border-left-color: var(--ok, #059669); }
+#twinCfgPage .tc-dw-track.k-warn { border-left-color: var(--warn, #d97706); }
+#twinCfgPage .tc-dw-track.k-err { border-left-color: var(--danger, #dc2626); }
+#twinCfgPage .tc-dw-track .tech {
+  display: block; margin-top: 3px; font-size: 11px;
+  font-family: var(--font-mono, ui-monospace, monospace); color: var(--text-2, #9ca3af);
+}
+/* 指路行：明确写清"哪些还搬不了"，避免用户以为功能缺失 */
+#twinCfgPage .tc-dw-ref {
+  margin: 14px 0 0; padding: 10px 12px; border-radius: 6px;
+  border: 1px solid var(--line, #e5e7eb); background: var(--panel-2, #f9fafb);
+  font-size: 11px; line-height: 1.65; color: var(--text-2, #6b7280);
+}
+#twinCfgPage .tc-dw-ref a { color: var(--accent, #2563eb); }
+/* 窄屏：抽屉铺满，表格列宽按比例仍成立（col 百分比 + fixed 布局） */
+@media (max-width: 760px) {
+  #twinCfgPage .tc-dw { width: 100vw; }
+  #twinCfgPage .tc-dw-form { grid-template-columns: 1fr; }
+}
+
+/* ==========================================================================
+   右栏「物料流 · 全链路」
+   ==========================================================================
+   290px 里只有一种排法：**一行一个环节**（左标签 44px + 右数字 + 可选的操作/
+   高亮标记）。不做表格 —— 实测一张 4 列表的自然宽是 610px，在右栏里要横滚
+   320px，拖起来没人愿意用。
+   字号 12/11 的依据：这一块是**近距离操作区**（不是远看的大屏），与右栏其它
+   12–13px 保持一致；数字用等宽数字对齐，扫一眼能比大小。
+   高亮（`.is-on`）**不只靠颜色**：还加一个带字的小标「本区」+ aria-current，
+   色弱用户和读屏用户都拿得到。
+   ========================================================================== */
+#twinCfgPage .tc-flow { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line, #e5e7eb); }
+#twinCfgPage .tc-flow h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
+
+/* scope_note：必须常驻显示（后端按账号算的两句话之一，前端不许改写）。
+   11px 但**不置灰到看不清**：它是这一块唯一解释"数字是谁的"那句话。 */
+#twinCfgPage .tc-flow-note {
+  margin: 0 0 8px; font-size: 11px; line-height: 1.55;
+  color: var(--text-2, #6b7280);
+}
+#twinCfgPage .tc-flow-hint { margin: 6px 0; font-size: 11px; line-height: 1.55; color: var(--text-2, #9ca3af); }
+/* 失败态：**不许用空面板**（空白会被读成"这个环节没数据"）。
+   给 warn 色描边 + 原因 + 重试，让人知道是接口的问题、不是没数据。 */
+#twinCfgPage .tc-flow-err {
+  margin: 6px 0; padding: 8px 10px; border-radius: 6px; font-size: 12px; line-height: 1.55;
+  border-left: 3px solid var(--danger, #dc2626); background: var(--err-bg, #fee2e2);
+  color: var(--text, #111827);
+}
+
+/* 一行一个环节 */
+#twinCfgPage .tc-flow-row {
+  display: flex; align-items: baseline; gap: 6px;
+  padding: 5px 0 5px 7px; border-left: 3px solid transparent;
+  border-bottom: 1px dashed var(--line, #eef1f5); font-size: 12px;
+}
+#twinCfgPage .tc-flow-row:last-of-type { border-bottom: 0; }
+#twinCfgPage .tc-flow-k {
+  flex: 0 0 auto; width: 40px; color: var(--text-2, #6b7280);
+  display: inline-flex; align-items: baseline; gap: 4px;
+}
+#twinCfgPage .tc-flow-v {
+  flex: 1 1 auto; min-width: 0; font-variant-numeric: tabular-nums;
+  word-break: break-word;
+}
+#twinCfgPage .tc-flow-p { margin-left: 6px; font-size: 11px; color: var(--text-2, #9ca3af); }
+/* 高亮：左竖线 + 淡底 + 字标（三者一起，不靠单一颜色）。
+   底色用 `--accent-glow`（主色的半透明染色）而不是 `--panel-2`：
+   暗色主题下 panel-2 与 panel 只差一档，实测截图里几乎看不出被高亮的是哪一行。 */
+#twinCfgPage .tc-flow-row.is-on {
+  border-left-color: var(--color-primary-600, #2563eb);
+  background: var(--accent-glow, rgba(37, 99, 235, .12)); border-radius: 0 4px 4px 0;
+}
+#twinCfgPage .tc-flow-row.is-on .tc-flow-k { color: var(--text, #111827); font-weight: 600; }
+#twinCfgPage .tc-flow-on {
+  flex: 0 0 auto; align-self: center;
+  font-size: 10px; font-weight: 600; padding: 0 4px; border-radius: 3px;
+  background: var(--color-primary-600, #2563eb); color: var(--accent-ink, #fff);
+  white-space: nowrap;
+}
+#twinCfgPage .tc-flow-more { flex: 0 0 auto; }
+
+/* 展开存储明细时，另外四个环节压成一行 —— 右栏是整块滚动容器，
+   让"设备分配""数据点绑定"被推到两屏外，用户会以为它们没了。 */
+#twinCfgPage .tc-flow-compact {
+  margin: 0 0 8px; padding: 6px 8px; border-radius: 6px;
+  background: var(--panel-2, #f3f4f6); font-size: 11px; line-height: 1.6;
+  color: var(--text-2, #6b7280); font-variant-numeric: tabular-nums;
+}
+#twinCfgPage .tc-flow-detail {
+  margin: 0 0 8px; padding: 8px 10px; border-radius: 6px;
+  border: 1px solid var(--line, #e5e7eb); background: var(--panel, #fff);
+}
+/* 分单位明细：左单位右数量，右对齐才比得出大小；**不给合计行** ——
+   跨单位合计在业务上不存在（见 twin_config.js 判据 2）。 */
+#twinCfgPage .tc-flow-units { list-style: none; margin: 0 0 6px; padding: 0; }
+#twinCfgPage .tc-flow-units li {
+  display: flex; justify-content: space-between; gap: 8px;
+  padding: 3px 0; font-size: 12px; border-bottom: 1px dashed var(--line, #eef1f5);
+}
+#twinCfgPage .tc-flow-units li:last-child { border-bottom: 0; }
+#twinCfgPage .tc-flow-units span { color: var(--text-2, #6b7280); }
+#twinCfgPage .tc-flow-units b { font-variant-numeric: tabular-nums; font-weight: 600; }
+
+/* 口径（每个数字怎么来的）：折进 details。
+   不用 title 属性 —— 触摸屏没有 hover，悬停才出的信息等于不存在。 */
+#twinCfgPage .tc-flow-why { margin: 8px 0 0; font-size: 11px; line-height: 1.6; color: var(--text-2, #6b7280); }
+#twinCfgPage .tc-flow-why > summary {
+  cursor: pointer; width: fit-content; color: var(--accent, #2563eb);
+  border-bottom: 1px dashed currentColor;
+}
+#twinCfgPage .tc-flow-why p { margin: 6px 0 0; }
+#twinCfgPage .tc-flow-why b { color: var(--text, #111827); }

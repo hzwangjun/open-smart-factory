@@ -1,0 +1,97 @@
+{% comment %}
+开源字体许可声明页（/licenses/fonts/）。
+
+不 extends base.html：这一页的读者是"任何拿到分发包的人"，不该依赖登录态、
+侧边栏和 SPA 的脚本 —— 许可声明被登录墙挡住或依赖前端库都是不合规的。
+许可证全文由视图从 static/vendor/fonts/ 下的 LICENSE 文件直接读出后塞进
+{{ item.text }}，模板里不抄正文（抄一份必然与真实文件漂移）。
+{% endcomment %}<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>开源字体许可声明 · {{ site.brand_name }}{% if site.brand_subtitle %} {{ site.brand_subtitle }}{% endif %}</title>
+<style>
+  /* 独立页：不引任何外部 CSS/JS（这一页要能在断网的厂区里正常阅读）。
+     字体用系统栈：许可页自己反而不该依赖被声明的那两套字体。 */
+  :root {
+    --bg: #f6f7fb; --panel: #ffffff; --text: #1e2230; --text-2: #5b6478;
+    --line: #e2e5ee; --accent: #4f46e5; --code-bg: #f3f4f9;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14161d; --panel: #1b1e27; --text: #e7e9f0; --text-2: #9aa3b6;
+      --line: #2a2e3a; --accent: #8b8cf7; --code-bg: #12141a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC",
+                 "Noto Sans SC", sans-serif;
+    font-size: 14px; line-height: 1.7;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 40px 20px 60px; }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  .intro { color: var(--text-2); margin: 0 0 26px; }
+  .lic {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    padding: 20px 22px; margin: 0 0 22px;
+  }
+  .lic h2 { font-size: 16px; margin: 0 0 12px; }
+  dl {
+    display: grid; grid-template-columns: 84px 1fr; gap: 6px 14px;
+    margin: 0 0 16px; font-size: 13px;
+  }
+  dt { color: var(--text-2); }
+  dd { margin: 0; }
+  a { color: var(--accent); text-underline-offset: 2px; }
+  pre {
+    margin: 0; padding: 16px; background: var(--code-bg);
+    border: 1px solid var(--line); border-radius: 8px;
+    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    font-size: 12px; line-height: 1.6;
+    white-space: pre-wrap; word-break: break-word;
+    max-height: 460px; overflow: auto;
+  }
+  .miss {
+    margin: 0; padding: 12px 14px; border-radius: 8px;
+    border: 1px solid #d97706; background: rgba(217, 119, 6, .1); font-size: 13px;
+  }
+  .foot { margin-top: 28px; font-size: 13px; color: var(--text-2); }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <h1>开源字体许可声明</h1>
+  <p class="intro">
+    本系统在本地打包了两套开源字体（不依赖外网加载），其许可证要求随分发
+    提供版权声明与许可全文。以下为各自的许可证原文。
+  </p>
+
+  {% for it in items %}
+  <section class="lic">
+    <h2>{{ it.name }}</h2>
+    <dl>
+      <dt>许可证</dt><dd>{{ it.license_name }}</dd>
+      <dt>版权方</dt><dd>{{ it.copyright }}</dd>
+      <dt>用途</dt><dd>{{ it.usage }}</dd>
+      <dt>声明文件</dt>
+      <dd><a href="{{ it.href }}" download>{{ it.path }}</a>（点击下载原始许可文件）</dd>
+    </dl>
+    {% if it.missing %}
+    <p class="miss">
+      未找到许可文件（{{ it.path }}）。不影响系统使用，但不满足分发条件 ——
+      请联系系统管理员把这个文件补回 static 目录。
+    </p>
+    {% else %}
+    <pre>{{ it.text }}</pre>
+    {% endif %}
+  </section>
+  {% endfor %}
+
+  <p class="foot"><a href="/app/">返回系统</a></p>
+</main>
+</body>
+</html>

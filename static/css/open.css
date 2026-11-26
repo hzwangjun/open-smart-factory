@@ -1,0 +1,509 @@
+/* =====================================================================
+   开放平台（IoT 接入）的样式 —— **作用域化**到 #openPage
+   ---------------------------------------------------------------------
+   为什么单独一个文件并加前缀：这 300+ 行原先是独立页 open.html 的内联样式，
+   选择器是全局的（.brand / .panel / .empty / .tab …）。直接搬进 SPA 会
+   污染整个应用的样式（base/app.css 也有一套 .panel/.empty，含义不同）。
+   现在所有选择器都限定在 #openPage 下，两份样式互不影响。
+
+   调色板（--bg/--panel/--text …）也限定在 #openPage：独立页里它覆写在
+   html.dark 上没问题，但在 SPA 里那样会改掉全站配色。
+
+   生成方式：tools 里一次性脚本批量加前缀 + 人工抽查（见提交说明）。
+   手改这个文件时**记得同样加前缀**，否则又变成全局污染。
+   ===================================================================== */
+  /* 物模型属性表：高级列（字节序 / 缩放系数）默认收起。
+     为什么用表格级 class 切换、而不是逐格 display：行是动态插入的，
+     逐格设置会在"新增属性"时漏掉，class 挂在表格上一次到位。 */
+  #openPage #propTable .adv { display: none; }
+  #openPage #propTable.show-adv .adv { display: table-cell; }
+
+/* ==========================================================================
+   0. 配色：**继承项目 token，不再自带一套**
+   --------------------------------------------------------------------------
+   2026-10-19 改：这里原来给自己定了一整套青色系配色（深色 #22d3ee / 浅色 #0891b2），
+   而主系统是紫色系（--color-primary = violet）。并进 SPA 之后，
+   用户一眼就看出"这不是同一个系统" —— 不是色号偏差，是两套色板。
+   删掉之后全部跟随 mes_theme.css（与 unfold 同源），主题切换自动生效。
+
+   只保留 6 个**项目里没有同名**的变量，映射到最接近的项目 token：
+     --bg-2      项目用 --panel 表达"比底色亮一层的面"
+     --line-2    项目叫 --line-strong
+     --accent-2  项目没有第二主色，用 --color-primary-600（同色系深一档）
+     --idle      无对应语义，用 --text-3（弱化文字）
+     --thead    项目叫 --head-bg
+     --glow     项目叫 --accent-glow
+   ========================================================================== */
+html.dark #openPage,
+html:not(.dark) #openPage {
+  --bg-2: var(--panel);
+  --line-2: var(--line-strong);
+  --accent-2: var(--color-primary-600);
+  --idle: var(--text-3);
+  --thead: var(--head-bg);
+  --glow: var(--accent-glow, none);
+}
+
+/* ==========================================================================
+   ⚠ 图标类 `.ms` 必须绑定图标字体 —— 否则图标名会被当普通文字渲染出来
+   --------------------------------------------------------------------------
+   2026-10-21 修。现象：开放平台的图标位置显示的是 `router`、`schema`、
+   `swap_horiz`、`refresh` 这些**字形名字**，看起来像"标签写错了"，
+   实际是字体没绑上 —— 图标字体靠 liga 连字把 "router" 画成一个图标，
+   没有 font-family 时浏览器就把这四个字母原样排出来。
+   连带后果：顶栏被这些长单词撑满，时钟和按钮被挤到看不见（看起来像布局错）。
+
+   为什么之前没人发现：这些字很小（11-14px），又落在图标位，
+   很容易被当成"某个角标文案"。真正暴露它的是这次和主应用并排比对 ——
+   主应用用的是 `.material-symbols-outlined`（unfold 自带，有完整规则），
+   开放平台用的是短名 `.ms`，从来没定义过。
+   ========================================================================== */
+#openPage .ms {
+  font-family: "Material Symbols Outlined";
+  font-weight: normal;font-style: normal;line-height:1;
+  letter-spacing:normal;text-transform:none;display:inline-block;
+  white-space:nowrap;word-wrap:normal;direction:ltr;
+  -webkit-font-feature-settings:"liga";font-feature-settings:"liga";
+  -webkit-font-smoothing:antialiased;user-select:none;
+}
+
+/* ==========================================================================
+   1. 顶栏
+   ========================================================================== */
+#openPage .top {
+  flex:0 0 auto;display:flex;align-items:center;gap:12px;height:54px;padding:0 14px;
+  border-bottom:1px solid var(--line);background:var(--panel-2);
+  -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);position:relative;
+}
+#openPage .top::after {
+  content:"";position:absolute;left:0;right:0;bottom:-1px;height:1px;
+  background:linear-gradient(90deg,transparent,var(--line-2) 20%,var(--line-2) 80%,transparent);
+}
+#openPage .brand {display:flex;align-items:center;gap:9px;flex:0 0 auto}
+#openPage .brand .logo {
+  width:27px;height:27px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;
+  color:var(--accent);border:1px solid var(--line-2);background:var(--info-bg);box-shadow:var(--glow);
+}
+#openPage .brand h1 {font-size:14.5px;font-weight:700;letter-spacing:.04em;line-height:1.15;white-space:nowrap}
+#openPage .brand .sub {display:block;font-size:9px;letter-spacing:.2em;color:var(--text-3);text-transform:uppercase}
+
+#openPage .tabs {display:flex;gap:2px;flex:0 1 auto;min-width:0;overflow:hidden;margin-left:6px}
+#openPage .tab {
+  position:relative;height:54px;padding:0 12px;border:0;background:none;font:inherit;
+  font-size:12.5px;color:var(--text-3);cursor:pointer;display:inline-flex;align-items:center;
+  gap:5px;white-space:nowrap;
+}
+#openPage .tab:hover {color:var(--text-2)}
+#openPage .tab.on {color:var(--text)}
+#openPage .tab.on::after {
+  content:"";position:absolute;left:10px;right:10px;bottom:0;height:2px;border-radius:2px;
+  background:var(--accent);box-shadow:0 0 10px 1px var(--accent);
+}
+#openPage .tab b {opacity:.6;font-size:11px;font-weight:600}
+#openPage .spacer {flex:1 1 auto;min-width:6px}
+
+/* 顶栏那一行「演示模式」药丸：允许收缩 + 溢出省略。
+   原来只有 white-space:nowrap、没有 min-width:0 和省略号，于是在窄一点
+   （带侧边栏的 SPA 里内容区约 1368px）时，它的盒被 flex 压窄、文字却不肯换行，
+   **直接压在右边的时钟上**，视觉上是"数据时间和时钟叠在一起"。
+   这类"盒缩了、字溢出"的错在外面看不出来是布局问题，只会觉得字糊了。 */
+#openPage .pill {
+  display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:12px;
+  font-size:11.5px;border:1px solid var(--line-2);background:var(--warn-bg);color:var(--warn);
+  white-space:nowrap;flex:0 1 auto;min-width:0;max-width:300px;
+}
+#openPage .pill span {overflow:hidden;text-overflow:ellipsis}
+#openPage .pill .ms {font-size:14px;flex:0 0 auto}
+#openPage .clockbox {display:flex;flex-direction:column;align-items:flex-end;line-height:1.12;flex:0 0 auto}
+#openPage .clockbox b {font-size:16px;font-weight:700;letter-spacing:.06em;font-variant-numeric:tabular-nums}
+#openPage .clockbox span {font-size:10px;color:var(--text-3);white-space:nowrap}
+#openPage .iconbtn {
+  width:30px;height:30px;border-radius:8px;border:1px solid var(--line);background:transparent;
+  color:var(--text-2);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;
+  text-decoration:none;flex:0 0 auto;
+}
+#openPage .iconbtn:hover {background:var(--panel-hover);color:var(--text);border-color:var(--line-2)}
+
+/* ==========================================================================
+   2. 统计条
+   ========================================================================== */
+#openPage .stats {
+  flex:0 0 auto;display:grid;gap:8px;padding:10px 14px 0;
+  grid-template-columns:repeat(auto-fit,minmax(132px,1fr));
+}
+#openPage .stat {
+  position:relative;border:1px solid var(--line);border-radius:var(--radius,8px);background:var(--panel);
+  padding:10px 12px;box-shadow:var(--shadow);overflow:hidden;
+}
+#openPage .stat::before {
+  content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--accent);opacity:.55;
+}
+/* KPI 字号对齐主应用首页的 .kpi-t / .kpi-v（12px / 22px）：
+   这块是页面上最大的一排字，原来 10.5px/20px 比主应用小一档，
+   两块屏并排看会觉得"开放平台的数字没那么重要"。 */
+#openPage .stat .k {font-size:12px;color:var(--text-3);letter-spacing:0;display:flex;align-items:center;gap:4px}
+#openPage .stat .v {font-size:22px;font-weight:700;line-height:1.15;font-variant-numeric:tabular-nums}
+#openPage .stat .v small {font-size:11.5px;font-weight:500;color:var(--text-3);margin-left:3px}
+#openPage .stat.warn::before {background:var(--warn)}
+#openPage .stat.ok::before {background:var(--ok)}
+
+/* ==========================================================================
+   2b. 级联离线横幅 + 不可信计数（2026-10-26）
+   --------------------------------------------------------------------------
+   为什么这条横幅常驻在 KPI 下面、而不是弹个 toast：
+   第三方采集超时后属性**保持上次的值**，于是"满库网关 7 天前就断了、
+   设备 status 还停在 online"，表格一片绿。toast 会消失，事实不会。
+   它要在一眼之内回答三件事：几个网关断了 / 断了多久 / 影响几台设备。
+
+   颜色：复用 --danger + --err-bg（与 .badge.err / .msg.err 同族），
+   **不新增任何颜色变量** —— 明暗两套由主题文件负责，这里只引用语义名。
+   圆角 4px 与 #openPage .badge 同族（不是卡片圆角 8px：它是"一条提示"
+   而不是"一块内容"）；左右内边距与外层 14px 对齐，
+   上下各留 10px 与 .stats 的 padding-top、.body 的 padding-top 对齐。
+
+   ⚠ 不用 color-mix() 生成新颜色：本项目有记录 —— color-mix 会让 ECharts
+     静默不画（虽然这里不画图，但这条规矩不开口子）。
+   ========================================================================== */
+#openPage .cascade {
+  display:flex;align-items:flex-start;gap:7px;
+  margin:10px 14px 0;padding:8px 11px;border-radius:4px;
+  border:1px solid var(--line-2);background:var(--err-bg);color:var(--danger);
+  font-size:12px;line-height:1.55;
+}
+/* display:flex 会盖掉 [hidden] 的浏览器默认 display:none ——
+   不写这条，banner.hidden = true 就**完全没效果**，横幅永远挂着
+   （表现是"0 台网关也报红"）。这条不是可选的洁癖。 */
+#openPage .cascade[hidden] {display:none}
+#openPage .cascade .ms {font-size:16px;flex:0 0 auto;line-height:1.2}
+#openPage .cascade #cascadeText {min-width:0}
+
+/* 「5 台受影响」：离线网关下面那几台设备的数量。
+   用 --danger 而不是默认字色：这个数字是同一行里唯一需要**当场决策**的。 */
+#openPage .badnum {color:var(--danger);font-weight:600}
+
+/* ==========================================================================
+   3. 主体 / Tab 面板
+   ========================================================================== */
+#openPage .body {flex:1 1 auto;min-height:0;padding:10px 14px 12px;display:flex;flex-direction:column}
+#openPage .pane {display:none;flex:1 1 auto;min-height:0;flex-direction:column;gap:8px}
+#openPage .pane.on {display:flex}
+
+#openPage .toolbar {display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:0 0 auto}
+#openPage .toolbar h2 {font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:6px}
+#openPage .toolbar h2 .ms {color:var(--accent);font-size:17px}
+#openPage .grow {flex:1 1 auto}
+
+/* 输入类控件：尺寸/圆角/边框对齐主应用的 .inp（32px 高、6px 圆角、13px 字）
+   2026-10-21 用户要求"开放平台按生产工单/派工单的规范统一"。
+   对照值（app.css）：.inp { height:32px; padding:0 10px;
+                            border:1px solid var(--line-strong);
+                            border-radius:var(--radius-default,6px); font-size:13px } */
+#openPage input, #openPage select, #openPage textarea, #openPage button {font:inherit;color:inherit}
+#openPage input[type=text], #openPage input[type=password], #openPage input[type=number], #openPage select, #openPage textarea {
+  height:32px;padding:0 10px;border-radius:var(--radius-default,6px);
+  border:1px solid var(--line-2);
+  background:var(--panel-2);color:var(--text);outline:none;min-width:0;font-size:13px;
+}
+#openPage textarea {height:auto;padding:7px 10px;resize:vertical;line-height:1.5}
+#openPage input:focus, #openPage select:focus, #openPage textarea:focus {border-color:var(--accent);box-shadow:0 0 0 2px var(--info-bg)}
+#openPage input.search {width:200px}
+#openPage select {min-width:110px}
+
+/* 按钮：对齐主应用 .btn（32px 高、0 12px 内边距、6px 圆角、13px 字） */
+#openPage .btn {
+  height:32px;padding:0 12px;border-radius:var(--radius-default,6px);border:1px solid var(--line-2);
+  background:var(--panel-2);color:var(--text);cursor:pointer;font-size:13px;
+  display:inline-flex;align-items:center;gap:6px;white-space:nowrap;
+}
+#openPage .btn:hover {background:var(--panel-hover);border-color:var(--accent)}
+#openPage .btn.primary {background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+html.dark #openPage .btn.primary {color:var(--accent-ink)}
+#openPage .btn.primary:hover {filter:brightness(1.08)}
+#openPage .btn.ghost {background:transparent}
+#openPage .btn.danger {color:var(--danger);border-color:color-mix(in srgb,var(--danger) 45%,transparent)}
+#openPage .btn.danger:hover {background:var(--err-bg)}
+#openPage .btn[disabled] {opacity:.5;cursor:not-allowed}
+#openPage .btn .ms {font-size:16px}
+/* ⚠ 这里**故意不定义 .btn.sm**。
+   主应用 app.css 里没有 `.btn.sm` 规则，所以生产工单/派工单表格里的行内操作按钮
+   实际就是 32px/13px（我量过：`.tbl .btn` → height 32px、padding 0 12px、font 13px）。
+   本文件原来把 `.sm` 压到 24px/11.5px，于是同一个"编辑/删除"在两面长得不一样 ——
+   正是这次要统一掉的东西。删掉覆盖 = 自动与主应用一致，且以后主应用改了也跟得上。
+   如果哪天确实需要更小的按钮，应该在 app.css 里统一加 `.btn.sm`，而不是各页各写一套。 */
+
+/* ==========================================================================
+   4. 表格
+   ========================================================================== */
+#openPage .tablewrap {
+  flex:1 1 auto;min-height:0;overflow:auto;border:1px solid var(--line);
+  border-radius:10px;background:var(--panel);box-shadow:var(--shadow);
+}
+/* ⚠ 显式写 display:table，不能靠浏览器默认值。
+   史上踩过（2026-10-21 用户两次报"表头字段行和内容没对齐"）：
+   表格原本 class 叫 "grid"，而 app.css 里有一条全局工具类 `.grid { display: grid }`。
+   SPA 加载了 app.css，于是 <table> 被变成 grid 容器，thead / tbody 成了 grid 项 ——
+   表头单元格按**自己的文字宽度**排成一排（实测间距约 43~47px），
+   而 tbody 的 td 仍是真实列宽（84~133px），视觉上就是"表头压扁了、和内容错开"。
+   现在 class 改名为 tbl-grid（避开 .grid 工具类），且这里显式钉住 display:table，
+   两道保险：以后谁再给表格加一个和工具类同名的 class，也不会再塌。 */
+/* 表格：字号/内边距/表头底色 全部对齐主应用 .tbl
+   对照值（app.css）：.tbl { font-size:13px }
+                     .tbl th { font-size:12px; padding:9px 12px; background:var(--panel-2) }
+                     .tbl td { padding:9px 12px }
+   为什么表头底色从 --thead 改成 --panel-2：--thead 映射到 --head-bg（顶栏色），
+   与主应用表头（--panel-2）差一档，两面并排看能看出"不是一套"。
+   为什么去掉 backdrop-filter：底色改成了不透明的 --panel-2，模糊已无意义，
+   而 blur 会为表头建一个合成层（滚动时多一层开销）。 */
+#openPage table.tbl-grid {display:table;width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
+#openPage table.tbl-grid thead th {
+  position:sticky;top:0;z-index:2;text-align:left;font-weight:600;color:var(--text-2);
+  background:var(--panel-2);
+  padding:9px 12px;border-bottom:1px solid var(--line);white-space:nowrap;font-size:12px;
+  letter-spacing:.02em;
+}
+#openPage table.tbl-grid tbody td {padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:middle}
+/* ⚠ 表格正文显式指定 --text（2026-10-26）。
+   来历：加「数据质量」列做验收截图时发现深色主题下"名称 / 网关 / 地址"几乎看不见 ——
+   那些单元格没有自己的 class，颜色一直继承 `#openPage{color:var(--ui-text)}`，
+   而当时 `--ui-text` 映射到 `--color-base-800`（只在 mes_theme.css 的 :root 定义一次，
+   `html.dark` 不覆盖）→ 深字压深底，实测 **1.43:1**。
+   根因已在 `open_shared.css` 修掉（`--ui-text` 改映射到语义令牌 `--text`），
+   这里仍然显式写一遍，是**双保险**：表格正文是这一页最需要被读清的地方，
+   不该依赖"继承链上某个共用映射恰好改对了"。两处取值相同，不产生第二个真相。
+   为什么用 `--text`：它在 mes_theme.css 里明暗两套都有定义，随 html.dark 翻转。
+   徽标（.badge.*）与 .muted 有自己的颜色，不受这条影响。
+   实测（1600×900）：浅色 17.72:1 / 深色 14.75:1。 */
+#openPage table.tbl-grid tbody td {color:var(--text)}
+#openPage table.tbl-grid tbody tr:hover td {background:var(--panel-hover)}
+#openPage table.tbl-grid tbody tr:last-child td {border-bottom:0}
+#openPage table.tbl-grid td.num, #openPage table.tbl-grid th.num {text-align:right;font-variant-numeric:tabular-nums}
+#openPage table.tbl-grid .rowacts {display:flex;gap:6px;justify-content:flex-end}
+/* 编码列：字号对齐主应用（13px），**保留等宽字体**。
+   为什么保留等宽：编码（GW-EDGE-01 / DEV-BA-01）是一串定长 ID，
+   等宽能让上下行的短横线对齐、扫读时更容易比对；主应用那边是 13px 无衬线，
+   两者在"大小/颜色/粗细"上已经一致，只有字形族不同，不会读成两个系统。
+   原来写 11.5px 是偏小的 —— 那张表最需要看清的就是编码。
+
+   ⚠ 2026-10-26 加 nowrap + min-width:96px（加了「数据质量」第 11 列之后实测）：
+     加了这一列，每列平均少分到约 9px，编码列被压到 **65px**，
+     "DEV-BA-01" 在连字符处折成 3 行（单元格高 79px、整行发虚）。
+     编码是这张表的主键，折行等于让人读不出来。
+     实测（1600×900 SPA，内容区 1290px，12 行设备）：
+       改前 编码 65px（3 行）｜ 名称 74 ｜ 物模型 192 ｜ 表宽 1290 不滚动
+       改后 编码 96px（1 行，内容宽 96 恰好不溢出）｜ 名称 67 ｜ 物模型 188 ｜
+            表宽 1290 仍不滚动（差额从名称/物模型这类可折行列里抽走）
+     为什么不用 nowrap 一刀切给整张表：全列 nowrap 会把表撑到 1543px，
+     横滚 251px 才能点到「探活/编辑/删除」—— 值班时要多一步滑动，不值。
+     为什么 min-width 96 而不是 86：86px 时内容刚好卡住（溢出判据 false 但余量为 0），
+     换个字体/换个长一字符的编码就会切掉。96 留了 2px 余量且实测仍不滚动。 */
+#openPage .code {
+  font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:13px;color:var(--accent-2);
+  white-space:nowrap;min-width:96px;
+}
+/* 设备表的「名称」列：给个下限，别让它在编码之后被挤成每行两三个字。
+   为什么按位置写（nth-child(2)）：这一列的 td 没有自己的 class，
+   而给每个单元格加 class 会改动 paintDevices 的行模板（那里刚做过列数核对）。
+   ⚠ 第 2 列 = 名称（第 1 列是编码）。以后往前面插列，这条要一起改。
+   实测（1600×900，内容区 1290px）：名称 67px → 100px 后，行高从 58/59/77/79
+   四档收敛成 76/77 两档（不再有 4 行的行），表宽仍 1290、横滚为 0。 */
+#openPage #devTable tbody td:nth-child(2),
+#openPage #devTable thead th:nth-child(2) {min-width:96px}
+#openPage .mono {font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12.5px}
+
+/* 徽标：对齐主应用 .badge（padding 2px 8px、4px 圆角、11.5px 字、6px 圆点）
+   对照值（app.css）：.badge { padding:2px 8px; border-radius:4px; font-size:11.5px; font-weight:600 }
+                     .badge::before { width:6px; height:6px }
+   原来用 height:19px + 10px 圆角做"药丸"，与主应用的方角徽标两种形态；
+   表格里同一列并排看（如"状态"）能立刻看出不是一套。 */
+#openPage .badge {
+  display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:4px;
+  font-size:11.5px;font-weight:600;border:1px solid transparent;white-space:nowrap;
+}
+#openPage .badge::before {content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+#openPage .badge.ok {color:var(--ok);background:var(--ok-bg);border-color:color-mix(in srgb,var(--ok) 30%,transparent)}
+#openPage .badge.warn {color:var(--warn);background:var(--warn-bg);border-color:color-mix(in srgb,var(--warn) 30%,transparent)}
+#openPage .badge.err {color:var(--danger);background:var(--err-bg);border-color:color-mix(in srgb,var(--danger) 30%,transparent)}
+#openPage .badge.idle {color:var(--idle);background:var(--info-bg);border-color:var(--line-2)}
+#openPage .badge.info {color:var(--accent);background:var(--info-bg);border-color:var(--line-2)}
+
+#openPage .empty {padding:26px 12px;text-align:center;color:var(--text-3);font-size:12px}
+#openPage .empty .ms {display:block;font-size:26px;margin-bottom:6px;opacity:.6}
+
+/* ==========================================================================
+   5. 分栏（物模型 / 北向）
+   ========================================================================== */
+#openPage .split {flex:1 1 auto;min-height:0;display:grid;grid-template-columns:236px 1fr;gap:8px}
+#openPage .split3 {flex:1 1 auto;min-height:0;display:grid;grid-template-columns:214px 244px 1fr;gap:8px}
+#openPage .side {
+  border:1px solid var(--line);border-radius:10px;background:var(--panel);
+  box-shadow:var(--shadow);display:flex;flex-direction:column;min-height:0;overflow:hidden;
+}
+#openPage .sidehd {
+  flex:0 0 auto;display:flex;align-items:center;gap:6px;padding:8px 10px;
+  border-bottom:1px solid var(--line);font-size:11.5px;color:var(--text-2);font-weight:600;
+  letter-spacing:.04em;
+}
+#openPage .sidelist {flex:1 1 auto;overflow:auto;min-height:0}
+#openPage .sideitem {
+  padding:8px 10px;border-bottom:1px solid var(--line);cursor:pointer;display:block;
+  border-left:2px solid transparent;
+}
+#openPage .sideitem:hover {background:var(--panel-hover)}
+#openPage .sideitem.on {background:var(--info-bg);border-left-color:var(--accent)}
+#openPage .sideitem .t {font-size:12px;font-weight:600;display:flex;align-items:center;gap:5px}
+#openPage .sideitem .s {font-size:10.5px;color:var(--text-3);margin-top:2px}
+#openPage .detail {
+  border:1px solid var(--line);border-radius:10px;background:var(--panel);box-shadow:var(--shadow);
+  display:flex;flex-direction:column;min-height:0;overflow:hidden;
+}
+#openPage .detailhd {
+  flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:9px 11px;
+  border-bottom:1px solid var(--line);
+}
+#openPage .detailhd h3 {font-size:12.5px;font-weight:700;display:flex;align-items:center;gap:6px}
+#openPage .detailbd {flex:1 1 auto;overflow:auto;min-height:0;padding:10px 11px;display:flex;flex-direction:column;gap:10px}
+/* 表单网格：对齐主应用 .form-grid（列距 18px、行距 14px、最小列宽 200px、顶部对齐）
+   原来是 gap 8px / 每列最小 180px —— 行列都挤，标签和输入框贴在一起。
+   注意 label 已有 margin-bottom:4px，所以 .field 内部的 flex gap 要归零，
+   否则 4+3=7px 的间距会和主应用的 4px 不一致。 */
+#openPage .formgrid {
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+  gap:14px 18px;align-items:start;justify-content:flex-start;
+}
+#openPage .field {display:flex;flex-direction:column;gap:0;min-width:0}
+/* 字段标签：对齐主应用 .field > span（12px、--text-2、下方 4px 间距）
+   原来是 10.5px + --text-3（很淡的弱化色）+ 3px 间距 —— 三个值都偏低，
+   在弹窗里标签几乎"消失"，只剩输入框。 */
+#openPage .field label {font-size:12px;color:var(--text-2);margin-bottom:4px;letter-spacing:0}
+/* ⚠ 必须显式写 box-sizing:border-box。
+   本文件没有全局 * { box-sizing:border-box }，而浏览器对 <input> 的默认是
+   **content-box**、对 <select> 的默认是 border-box。于是同一条 `width:100%`
+   在两种控件上算出两种外框宽度：
+     input  → 206(内容) + 8×2(padding) + 1×2(border) = 224  ← 比单元格宽 18px
+     select → 206（本身按 border-box 算）
+   后果：同一行里两个输入框向右溢出、压进相邻列的间隙，而旁边的下拉框不会 ——
+   看起来就是"第一行字段名和内容没对齐"（用户 2026-10-21 报的就是这个）。
+   加在 #openPage 的控件上而不是只加在 .field 里：弹窗内的行内编辑表格、
+   搜索框都会遇到同一个坑，按控件类型兜住比按位置兜住更彻底。 */
+#openPage input, #openPage select, #openPage textarea { box-sizing:border-box; }
+#openPage .field input, #openPage .field select {width:100%}
+#openPage .field .hint {font-size:10px;color:var(--text-3)}
+#openPage .field.wide {grid-column:1/-1}
+
+/* 属性/映射表格内联编辑 */
+#openPage table.inline {width:100%;border-collapse:collapse;font-size:11.5px}
+#openPage table.inline th {
+  text-align:left;font-weight:600;color:var(--text-3);font-size:10.5px;padding:5px 6px;
+  border-bottom:1px solid var(--line-2);white-space:nowrap;
+}
+#openPage table.inline td {padding:3px 4px;border-bottom:1px solid var(--line);vertical-align:middle}
+#openPage table.inline input, #openPage table.inline select {height:25px;width:100%;font-size:11.5px;padding:0 6px}
+#openPage table.inline .del {
+  width:22px;height:22px;border-radius:6px;border:1px solid var(--line-2);background:transparent;
+  color:var(--danger);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;
+}
+#openPage table.inline .del:hover {background:var(--err-bg)}
+#openPage .arrow {color:var(--text-3);text-align:center;padding:0 2px}
+#openPage .panelbox {border:1px solid var(--line);border-radius:9px;background:var(--panel-2);padding:9px 10px}
+#openPage .panelbox .hd {display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;color:var(--text-2);margin-bottom:7px}
+#openPage pre.json {
+  margin:0;max-height:190px;overflow:auto;padding:8px 10px;border-radius:8px;
+  background:var(--bg-2);border:1px solid var(--line);font-size:11px;line-height:1.5;
+  font-family:ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;word-break:break-all;
+}
+#openPage .msg {font-size:11.5px;line-height:1.55;padding:7px 9px;border-radius:8px;border:1px solid var(--line)}
+#openPage .msg.ok {background:var(--ok-bg);color:var(--ok);border-color:color-mix(in srgb,var(--ok) 30%,transparent)}
+#openPage .msg.warn {background:var(--warn-bg);color:var(--warn);border-color:color-mix(in srgb,var(--warn) 30%,transparent)}
+#openPage .msg.err {background:var(--err-bg);color:var(--danger);border-color:color-mix(in srgb,var(--danger) 30%,transparent)}
+#openPage .msg.info {background:var(--info-bg);color:var(--accent);border-color:var(--line-2)}
+
+/* ==========================================================================
+   6. 弹窗 / Toast
+   ========================================================================== */
+/* 弹窗：对齐主应用 .modal-*（6px 圆角、--panel 底色、12px 16px 头/16px 体/12px 16px 脚、14px 标题）
+   对照值（app.css）：.modal-mask { background:rgba(15,23,42,.5) }
+                     .modal-box  { background:var(--panel); border-radius:var(--radius-default,6px);
+                                   box-shadow:0 20px 50px rgba(15,23,42,.25) }
+                     .modal-hd   { padding:12px 16px }  .modal-hd h3 { font-size:14px }
+                     .modal-bd   { padding:16px }       .modal-ft { padding:12px 16px }
+   原来这套是 12px 圆角 + 更暗的遮罩 + 3px 模糊 + 13px 标题，看起来像"另一个产品的弹窗"。
+   去掉遮罩的 backdrop-filter：主应用没有模糊，一有模糊两边的"层感"就不一样。 */
+#openPage .modal {
+  position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;
+  background:rgba(15,23,42,.5);padding:18px;
+}
+#openPage .modal[hidden] {display:none}
+#openPage .modal .card {
+  width:min(660px,100%);max-height:92vh;display:flex;flex-direction:column;
+  border:1px solid var(--line);border-radius:var(--radius-default,6px);background:var(--panel);
+  box-shadow:0 20px 50px rgba(15,23,42,.25);overflow:hidden;
+}
+#openPage .modal .cardhd {
+  flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:12px 16px;
+  border-bottom:1px solid var(--line);font-size:14px;font-weight:700;
+}
+#openPage .modal .cardbd {flex:1 1 auto;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:10px}
+#openPage .modal .cardft {
+  flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:12px 16px;
+  border-top:1px solid var(--line);justify-content:flex-end;
+}
+#openPage .toast {
+  position:fixed;right:18px;bottom:18px;z-index:80;
+  max-width:min(560px,90vw);padding:9px 14px;border-radius:10px;font-size:12px;
+  border:1px solid var(--line-2);background:var(--panel-2);box-shadow:var(--shadow);
+  display:flex;align-items:flex-start;gap:7px;line-height:1.5;
+}
+#openPage .toast[hidden] {display:none}
+#openPage .toast.ok {border-color:color-mix(in srgb,var(--ok) 45%,transparent);color:var(--ok)}
+#openPage .toast.err {border-color:color-mix(in srgb,var(--danger) 45%,transparent);color:var(--danger)}
+#openPage .toast.info {border-color:var(--line-2);color:var(--text)}
+
+@media (max-width:1080px) {
+  #openPage .split, #openPage .split3 {grid-template-columns:1fr;grid-template-rows:auto 1fr}
+  #openPage .side {max-height:34vh}
+  #openPage .stats {grid-template-columns:repeat(auto-fit,minmax(112px,1fr))}
+  #openPage .brand .sub {display:none}
+}
+@media (max-width:760px) {
+  #openPage .top {height:auto;min-height:54px;flex-wrap:wrap;gap:0 8px;padding-top:8px}
+  #openPage .brand {flex:1 1 auto;min-height:38px}
+  #openPage .tabs {order:1;flex:0 0 100%;margin-left:0;overflow:visible}
+  #openPage .spacer {display:none}
+  #openPage .top .pill {display:flex;order:2;flex:0 0 100%;box-sizing:border-box;max-width:none;height:auto;margin-bottom:8px;padding:6px 9px;border-radius:6px;white-space:normal}
+  #openPage .clockbox {display:none}
+  #openPage .tab {height:44px;padding:0 12px;font-size:13px}
+  #openPage .tab i {display:none}
+}
+/* South integration navigation and transport workspace */
+#openPage .open-subnav{gap:6px;align-items:center;flex-wrap:wrap;padding:8px 2px;border-bottom:1px solid var(--line)}
+#openPage .open-subtab{border:0;border-radius:6px;background:transparent;color:var(--text-2);font:inherit;font-size:13px;font-weight:500;padding:8px 13px;cursor:pointer}
+#openPage .open-subtab:hover{background:var(--panel-2);color:var(--text)}
+#openPage .open-subtab.active{background:var(--accent-glow);color:var(--accent);font-weight:600}
+#openPage .transport-layout{display:grid;grid-template-columns:minmax(260px,0.85fr) minmax(340px,1.15fr);gap:14px;align-items:start}
+#openPage .transport-card{min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:18px}
+#openPage .transport-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:16px}
+#openPage .transport-card h3{margin:0;font-size:14px;font-weight:600;color:var(--text)}
+#openPage .transport-card-head p{margin:5px 0 0;font-size:12px;color:var(--text-3)}
+#openPage .transport-badge{border-radius:5px;padding:3px 8px;font-size:11px;color:var(--accent);background:var(--accent-glow)}
+#openPage .transport-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:14px}
+#openPage .transport-card label{display:block;color:var(--text-2);font-size:12px;font-weight:500;min-width:0}
+#openPage .transport-card input,#openPage .transport-card select,#openPage .transport-card textarea{display:block;width:100%;box-sizing:border-box;margin-top:6px;padding:8px 10px;border:1px solid var(--line-strong);border-radius:6px;background:var(--panel);color:var(--text);font:inherit;font-size:13px}
+#openPage .transport-card textarea{resize:vertical;font-family:monospace}
+#openPage .transport-advanced{margin:4px 0 14px;border:1px solid var(--line);border-radius:6px;padding:10px 12px}
+#openPage .transport-advanced summary{cursor:pointer;font-size:12px;color:var(--text-2)}
+#openPage .transport-advanced[open] summary{margin-bottom:12px}
+#openPage .transport-advanced .transport-form{margin-top:12px;margin-bottom:0}
+#openPage #transportGenericFields[hidden]{display:none}
+#openPage .transport-actions{display:flex;flex-wrap:wrap;gap:8px}
+#openPage .transport-result{max-height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0 0;font-size:12px;color:var(--text-2)}
+#openPage .transport-result:empty{display:none}
+@media(max-width:850px){#openPage .transport-layout{grid-template-columns:1fr}}
+@media(max-width:520px){#openPage .transport-form{grid-template-columns:1fr}}
+#openPage .runtime-workbench .runtime-body>.two{grid-template-columns:1fr;gap:8px}
+#openPage .runtime-disclosure{min-width:0;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
+#openPage .runtime-disclosure[hidden]{display:none}
+#openPage .runtime-disclosure>summary{padding:12px 14px;color:var(--text);font-size:13px;font-weight:600;cursor:pointer}
+#openPage .runtime-disclosure[open]>summary{border-bottom:1px solid var(--line)}
+#openPage .runtime-disclosure>section.card{border:0;box-shadow:none;margin:0}
+#openPage .runtime-disclosure>section.card>h2{display:none}
+#openPage .runtime-disclosure .runtime-disclosure{margin-top:8px}

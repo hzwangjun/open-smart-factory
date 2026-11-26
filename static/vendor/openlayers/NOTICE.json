@@ -1,0 +1,22 @@
+{
+  "name": "OpenLayers",
+  "version": "10.11.0",
+  "license": "BSD-2-Clause",
+  "files": {
+    "ol.js": {
+      "source": "https://cdn.jsdelivr.net/npm/ol@10.11.0/dist/ol.js",
+      "sha256": "a4e607e98b56846d543e2131161720845c7a80170d5f00aa2bc8b6c4e0f9194a",
+      "bytes": 1070771
+    },
+    "ol.css": {
+      "source": "https://cdn.jsdelivr.net/npm/ol@10.11.0/ol.css",
+      "sha256": "abc8afd72cc10bd29cc143f443bae4a6804bd3cb3fb262e6b6a6bc6c924ea34f",
+      "bytes": 6343
+    },
+    "LICENSE": {
+      "source": "https://cdn.jsdelivr.net/npm/ol@10.11.0/LICENSE.md",
+      "sha256": "6c4347b83a8c9feef18d57b18e3b6c44cf901b3c344a4a1fbd837e421555ab8e",
+      "bytes": 1337
+    }
+  }
+}

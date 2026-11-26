@@ -1,0 +1,38 @@
+{
+  "说明": "验收模型样本来源清单。干净样本来自 Khronos glTF-Sample-Assets，脏样本本地生成。",
+  "为什么脏样本要自己造": "脏模型必须是设计出来的 —— 随手找来的脏模型只能证明「碰巧见过这一种」，而验收要证明容错对这一类都成立。",
+  "许可纪律": [
+    "license 字段一律以随模型落盘的 README.md 原文为准，不许凭印象填（2026-10-22：清单原本只写「见 README」，实际查出 1 个非开源、1 个带 NC）。",
+    "commercial_ok 表示能否随本产品（拟售 B 端客户）分发。commercial_ok=false 的样本只许在本机做开发期测试，不许进交付包/演示包。",
+    "attribution 非空 = 分发时必须署名（CC BY 系列）。署名集中列在 twin_samples/ATTRIBUTION.md。",
+    "audit：python tools/audit_sample_licenses.py —— 拿 README 原文复核本清单，漂移则退出码 1。"
+  ],
+  "预算": { "单模型三角形上限": 30000, "文件上限MB": 30 },
+  "干净样本": [
+    { "name": "BoxTextured", "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/BoxTextured/glTF-Binary/BoxTextured.glb", "source": "KhronosGroup/glTF-Sample-Assets", "author": "Cesium", "license": "CC BY 4.0", "commercial_ok": true, "attribution": "© 2017 Cesium（Cesium logo 为商标，见 LicenseRef-LegalMark-Cesium）", "用途": "最小可用模型 + 外部贴图引用" },
+    { "name": "Avocado", "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/Avocado/glTF-Binary/Avocado.glb", "source": "KhronosGroup/glTF-Sample-Assets", "author": "Microsoft", "license": "CC0 1.0", "commercial_ok": true, "attribution": "", "用途": "大文件 PBR" },
+    { "name": "BoomBox", "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/BoomBox/glTF-Binary/BoomBox.glb", "source": "KhronosGroup/glTF-Sample-Assets", "author": "Microsoft", "license": "CC0 1.0", "commercial_ok": true, "attribution": "", "用途": "大文件 + 金属/发光材质" },
+    { "name": "Lantern", "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/Lantern/glTF-Binary/Lantern.glb", "source": "KhronosGroup/glTF-Sample-Assets", "author": "Microsoft", "license": "CC0 1.0", "commercial_ok": true, "attribution": "", "用途": "大文件 + 多层节点结构" },
+    { "name": "WaterBottle", "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/WaterBottle/glTF-Binary/WaterBottle.glb", "source": "KhronosGroup/glTF-Sample-Assets", "author": "Microsoft", "license": "CC0 1.0", "commercial_ok": true, "attribution": "", "用途": "透明/折射材质" },
+    { "name": "Corset", "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/Corset/glTF-Binary/Corset.glb", "source": "KhronosGroup/glTF-Sample-Assets", "author": "Microsoft", "license": "CC0 1.0", "commercial_ok": true, "attribution": "", "用途": "中型 PBR（替代 DamagedHelmet 的商用位）" },
+    { "name": "CesiumMan", "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/CesiumMan/glTF-Binary/CesiumMan.glb", "source": "KhronosGroup/glTF-Sample-Assets", "author": "Cesium", "license": "CC BY 4.0", "commercial_ok": true, "attribution": "© 2017 Cesium", "用途": "骨骼蒙皮动画" },
+    { "name": "Fox", "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/Fox/glTF-Binary/Fox.glb", "source": "KhronosGroup/glTF-Sample-Assets", "author": "PixelMannen / @tomkranis", "license": "CC0 1.0（模型）+ CC BY 4.0（绑定与动画）", "commercial_ok": true, "attribution": "模型 PixelMannen（CC0）；绑定与动画 @tomkranis（CC BY 4.0）", "用途": "多段动画（替代 Duck 的商用位）" },
+    { "name": "Duck", "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/Duck/glTF-Binary/Duck.glb", "source": "KhronosGroup/glTF-Sample-Assets", "author": "Sony", "license": "SCEA Shared Source License 1.0", "commercial_ok": false, "commercial_note": "非开源许可（索尼自有 Shared Source），条款未授予商用分发权。仅开发期本机测试用，不进交付包。", "attribution": "© 2006 Sony（SCEA Shared Source 要求保留版权声明）", "用途": "▶ 已被 Fox 覆盖，保留仅供对照" },
+    { "name": "DamagedHelmet", "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/DamagedHelmet/glTF-Binary/DamagedHelmet.glb", "source": "KhronosGroup/glTF-Sample-Assets", "author": "ctxwing / theblueturtle_", "license": "CC BY 4.0（重制）+ CC BY-NC 4.0（原版）", "commercial_ok": false, "commercial_note": "原版为 CC BY-NC 4.0，NC 限制随派生关系传导到整份模型。仅开发期本机测试用。", "attribution": "© 2018 ctxwing（重制与转 glTF）；© 2016 theblueturtle_（原版模型）", "用途": "▶ 已被 Corset 覆盖，保留仅供对照" }
+  ],
+  "候选淘汰记录": [
+    { "name": "ToyCar", "license": "CC0 1.0", "淘汰原因": "108936 面 > 30000 预算。用一份本系统会拒收的模型去验收「干净样本能上传」，是自相矛盾。" }
+  ],
+  "已验证备选池": [
+    { "name": "AntiqueCamera", "triangles": 20066, "size_mb": 16.7, "license": "CC0 1.0", "结论": "通过，可随时补进样本集" },
+    { "name": "BarramundiFish", "triangles": 3864, "size_mb": 11.9, "license": "CC0 1.0", "结论": "通过" },
+    { "name": "GlamVelvetSofa", "triangles": 4196, "size_mb": 3.0, "license": "CC BY 4.0", "结论": "通过，需署名" },
+    { "name": "IridescenceLamp", "triangles": 18866, "size_mb": 3.9, "license": "CC BY 4.0", "结论": "通过，需署名" },
+    { "name": "DragonAttenuation", "triangles": 134995, "size_mb": 6.1, "license": "CC0 1.0", "结论": "尺寸合规但 13.5 万面超预算，只能当「脏样本」用" },
+    { "name": "StainedGlassLamp", "结论": "仓库内无 glTF-Binary 版本，取不到（不是网络问题）" }
+  ],
+  "脏样本（本地生成）": [
+    { "name": "dirty_over_budget", "生成": "tools/make_dirty_models.py", "测什么": "三角形 40000 > 预算 30000 → 上传期被拒（tri_over_budget）" },
+    { "name": "dirty_ktx2", "生成": "tools/make_dirty_models.py", "测什么": "声明 KHR_texture_basisu → 上传期被拒（ktx2_not_supported）" }
+  ]
+}

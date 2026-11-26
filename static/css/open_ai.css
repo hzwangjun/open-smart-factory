@@ -1,0 +1,284 @@
+/* AI 接入页样式（2026-10-22）
+ * ============================================================================
+ * 全部选择器挂在 #openAiPage 下 —— 与 open.css 的作用域纪律一致：
+ * 这一页的样式不许污染 SPA 其它页面（历史上出现过"改一处、别处变形"）。
+ * 颜色一律走 static/css/app.css 的变量，不写死十六进制（否则日间/夜间要改两遍）。
+ */
+
+#openAiPage {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 4px 2px 24px;
+}
+
+/* ---- 补四个"从来没有被定义过"的变量（2026-10-26 实测）----
+ * `--input-bg` / `--code-bg` / `--muted-bg` / `--muted` 在**全站都没有定义**
+ * （`grep -rn -- "--input-bg:"` 结果为空），于是本文件 13 处
+ * `var(--x, #写死浅色)` 永远拿到那个兜底值 —— 深色主题下就是白底白字：
+ * 实测 `textarea#expSnippet` 背景 rgb(255,255,255)、文字 oklch(0.978) ≈ 1.05:1。
+ *
+ * 为什么在页面作用域里补、而不是去改那 13 处：改 13 处要改 13 次，
+ * 以后再加一处又会漏；补 4 个变量只补一次，且语义集中在一处看得见。
+ * 值一律映射到语义令牌（--panel / --panel-2 / --ui-text-2），明暗两套自动翻转。
+ */
+#openAiPage {
+  --input-bg: var(--panel, #fff);
+  --code-bg: var(--panel-2, #f3f6fa);
+  --muted-bg: var(--panel-2, #eef2f7);
+  --muted: var(--ui-text-2, #5b6a80);
+}
+
+#openAiPage .ai-hd {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+#openAiPage .ai-hd-tools { flex: 0 0 auto; white-space: nowrap; }
+#openAiPage .ai-hd h3 { margin: 0; font-size: 16px; font-weight: 600; }
+#openAiPage .ai-sub {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--muted, #6b7a90);
+}
+
+#openAiPage .panel { background: var(--panel, #fff); border-radius: 10px; }
+#openAiPage .tbl th { white-space: nowrap; }
+#openAiPage .tbl td { vertical-align: middle; }
+
+#openAiPage .ai-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  word-break: break-all;
+}
+#openAiPage .ai-muted { color: var(--muted, #8a97a8); font-style: normal; }
+#openAiPage .ai-empty {
+  padding: 18px 12px;
+  text-align: left;
+  color: var(--muted, #8a97a8);
+  font-size: 13px;
+}
+
+#openAiPage .ai-badge {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 18px;
+  border: 1px solid transparent;
+}
+#openAiPage .ai-badge.ok   { background: var(--ok-bg, #e8f6ee); color: var(--ok, #1a7f4b); border-color: var(--ok-bd, #b7e3c9); }
+#openAiPage .ai-badge.warn { background: var(--warn-bg, #fff4e5); color: var(--warn, #a86400); border-color: var(--warn-bd, #f2d5a8); }
+#openAiPage .ai-badge.def  { background: var(--accent-bg, #e8f0ff); color: var(--accent, #2b5fd9); border-color: var(--accent-bd, #b8ccf5); }
+
+#openAiPage .ai-ops { white-space: nowrap; }
+#openAiPage .ai-ops a { margin-right: 10px; font-size: 13px; }
+
+#openAiPage .ai-tip {
+  margin: 10px 14px 14px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  background: var(--warn-bg, #fff4e5);
+  color: var(--warn, #a86400);
+}
+#openAiPage .ai-tip.err { background: var(--danger-bg, #fdeaea); color: var(--danger, #b02a2a); }
+
+/* ---------------- 弹窗 ---------------- */
+#openAiPage .ai-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(16, 24, 40, .45);
+  display: flex;
+  align-items: stretch;
+  justify-content: flex-end;
+  padding: 0;
+}
+/* ⚠ 必须显式写 [hidden] 分支：
+   `.ai-mask { display:flex }` 会**盖掉** HTML 的 `hidden` 属性默认样式
+   （hidden 只是 `display:none`，被类选择器的 flex 顶掉），
+   结果是"弹窗隐藏了、但透明遮罩还在顶层吃掉所有点击"。
+   2026-10-22 浏览器验收实测到：进入页面后点任何按钮都点不动，遮罩拦截指针。
+   这类问题模板测试与冒烟都看不出来，只有真浏览器点一次才会暴露。 */
+#openAiPage .ai-mask[hidden] { display: none; }
+#openAiPage .ai-mask .ai-dlg {
+  display: flex;
+  flex-direction: column;
+  width: min(640px, 100%);
+  max-height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+  background: var(--panel, #fff);
+  border-radius: 0;
+  box-shadow: 0 12px 40px rgba(16, 24, 40, .22);
+}
+#openAiPage .ai-dlg-hd {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line, #e6ebf2);
+}
+#openAiPage .ai-dlg-hd h3 { margin: 0; font-size: 15px; font-weight: 600; }
+#openAiPage .ai-x {
+  border: 0;
+  background: transparent;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  color: var(--muted, #8a97a8);
+}
+#openAiPage .ai-dlg-bd { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 14px 16px; }
+#openAiPage .ai-dlg-ft {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line, #e6ebf2);
+}
+
+/* 字段排布：标签在左、控件在右（2026-11-12）
+   ------------------------------------------------------------------
+   原来 `flex-direction: column` = 标题一行 + 控件一行，单个字段约 62px；
+   AI 服务弹窗有 11 个字段（含条件字段）≈ 680px，加上头尾在 86vh 里
+   必然要滚 —— 而弹窗宽 640px，右边一半是空的。
+   改成两列后单字段约 38px，同样的字段在 1080p 上正好放得下，不用滚。
+
+   列宽用 `minmax(88px, auto)` + 标签 max-width 132px：短标签（协议/备注）
+   只占自身宽度，长标签（启动参数（JSON 数组））到 132px 换行 ——
+   与设备接入抽屉（.iot-drawer）同一套取值，两个面板看起来才是一家的。 */
+#openAiPage .ai-f {
+  display: grid;
+  grid-template-columns: minmax(88px, auto) minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 12px;
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+#openAiPage .ai-f > span {
+  max-width: 132px;
+  color: var(--muted, #5b6a80);
+  text-align: right;
+  line-height: 1.35;
+}
+#openAiPage .ai-f > span b { color: var(--danger, #b02a2a); }
+#openAiPage .ai-f input[type="text"],
+#openAiPage .ai-f input[type="password"],
+#openAiPage .ai-f input:not([type]),
+#openAiPage .ai-f select,
+#openAiPage .ai-f textarea {
+  width: 100%;
+  padding: 7px 9px;
+  font-size: 13px;
+  border: 1px solid var(--line, #d9e1ec);
+  border-radius: 8px;
+  background: var(--input-bg, #fff);
+  color: inherit;
+  box-sizing: border-box;
+}
+#openAiPage .ai-f textarea { font-family: ui-monospace, Menlo, Consolas, monospace; }
+/* 勾选行：整体是一句话，不该按"标签列 + 控件列"摆 —— 否则 checkbox
+   会被挤进 88px 的标签格里。所以这条覆盖回 flex 横排。 */
+#openAiPage .ai-f-row {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+}
+#openAiPage .ai-f-row label { display: flex; align-items: center; gap: 6px; }
+/* 标签整行、控件在下的块（暴露的工具 / 客户端配置片段）：
+   它们的说明文字在标题里，塞进 132px 会变成一条竖排的窄缝。 */
+#openAiPage .ai-f-block { grid-template-columns: minmax(0, 1fr); }
+#openAiPage .ai-f-block > span { max-width: none; text-align: left; }
+/* 单列块里没有第 2 列：按钮必须回到第 1 列，否则 grid 会凭空生成一列，
+   把整行的 textarea 压成右半边的窄条 */
+#openAiPage .ai-f-block > button { grid-column: 1; }
+/* 说明与「复制」这类跟随按钮：都在控件列，不占标签格 */
+#openAiPage .ai-f > .ai-hint,
+#openAiPage .ai-f > button { grid-column: 2; justify-self: start; }
+#openAiPage .ai-hint { font-size: 12px; color: var(--muted, #8a97a8); font-style: normal; }
+
+#openAiPage .ai-err {
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  background: var(--danger-bg, #fdeaea);
+  color: var(--danger, #b02a2a);
+}
+
+/* ---------------- 对外 MCP 服务（第三块面板） ---------------- */
+#openAiPage .ai-form-wrap { padding: 4px 14px 6px; }
+#openAiPage .ai-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted, #5b6a80);
+}
+#openAiPage .ai-kv {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+#openAiPage .ai-kv > span { min-width: 70px; color: var(--muted, #5b6a80); }
+#openAiPage .ai-kv > code {
+  flex: 1;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: var(--code-bg, #f3f6fa);
+  font-size: 12px;
+  word-break: break-all;
+}
+#openAiPage .ai-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  padding: 8px 10px;
+  border: 1px solid var(--line, #e6ebf2);
+  border-radius: 8px;
+  font-size: 13px;
+}
+#openAiPage .ai-tools label { display: flex; align-items: center; gap: 6px; }
+#openAiPage .ai-tools .ai-ro {
+  font-size: 11px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--muted-bg, #eef2f7);
+  color: var(--muted, #6b7a90);
+}
+#openAiPage .ai-tools .ai-wr {
+  font-size: 11px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--warn-bg, #fff4e5);
+  color: var(--warn, #a86400);
+}
+#openAiPage .ai-tools label.ai-off { opacity: .45; }
+
+/* 字体许可声明（页脚）：字号小、颜色淡，但必须在正常阅读范围内（不藏起来） */
+#openAiPage .ai-fonts-notice {
+  padding: 10px 14px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--muted, #6b7a90);
+  background: var(--panel, #fff);
+  border-radius: 10px;
+}
+#openAiPage .ai-fonts-notice b { font-weight: 600; color: var(--text, #24313f); }
+#openAiPage .ai-fonts-notice code { font-size: 11.5px; }
+#openAiPage [hidden] { display: none !important; }
+
+@media (max-width: 600px) {
+  #openAiPage .ai-dlg .field.is-row:not(.is-bool) { grid-template-columns: minmax(0, 1fr); }
+  #openAiPage .ai-dlg .field.is-row > span:first-child { max-width: none; text-align: left; }
+  #openAiPage .ai-dlg .field.is-row > .fhint,
+  #openAiPage .ai-dlg .field.is-row > .ferr { grid-column: 1; }
+}

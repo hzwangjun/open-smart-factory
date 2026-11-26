@@ -1,0 +1,74 @@
+{% comment %}
+覆盖 unfold 的用户菜单，在顶部插入配色风格切换器。
+其余内容完全沿用 unfold 原模板 0.110.0 的结构。
+{% endcomment %}
+
+<div class="border-t border-base-200 px-6 py-3 relative dark:border-base-800" x-data="{ openUserLinks: false }">
+    <nav class="absolute bg-white border border-base-200 flex flex-col leading-none py-1 rounded-default shadow-lg bottom-[73px] left-3 right-3 z-50 dark:bg-base-800 dark:border-base-700"
+         x-cloak x-show="openUserLinks" x-transition x-on:click.outside="openUserLinks = false">
+
+        {# ===== 自定义：配色风格切换器 ===== #}
+        <div class="border-b border-base-200 dark:border-base-700">
+            <div class="flex items-center gap-2 px-3 py-1.5 text-xs font-medium text-base-500 dark:text-base-400">
+                <span class="material-symbols-outlined text-base-400">palette</span>
+                <span>配色风格</span>
+            </div>
+
+            <div class="grid grid-cols-3 gap-1 px-2 pb-2">
+                <template x-for="p in [
+                      {id:'antd',    name:'antd 蓝', c:'#1677ff'},
+                      {id:'indigo',  name:'靛蓝',   c:'#6366f1'},
+                      {id:'emerald', name:'翠绿',   c:'#10b981'},
+                      {id:'amber',   name:'琥珀',   c:'#f59e0b'},
+                      {id:'rose',    name:'玫红',   c:'#f43f5e'},
+                      {id:'cyan',    name:'青蓝',   c:'#06b6d4'},
+                      {id:'violet',  name:'紫罗兰', c:'#8b5cf6'}
+                    ]" :key="p.id">
+                    <button type="button"
+                            class="cursor-pointer flex flex-col items-center gap-1 px-1 py-1.5 rounded-default
+                                   hover:bg-base-100 hover:text-base-700 dark:hover:bg-base-700"
+                            x-on:click="$store.palette.set(p.id)"
+                            x-bind:title="p.name">
+                        <span class="h-5 w-5 rounded-full ring-1 ring-black/10 dark:ring-white/20"
+                              :style="'background:' + p.c"
+                              x-bind:class="$store.palette.current === p.id && 'ring-2 ring-offset-1 dark:ring-offset-base-800'"></span>
+                        <span class="text-[10px] leading-none" x-text="p.name"></span>
+                    </button>
+                </template>
+            </div>
+        </div>
+
+        {# ===== 以下为 unfold 原模板内容 ===== #}
+        {% include "unfold/helpers/theme_switch.html" %}
+
+        {% include "unfold/helpers/language_switch.html" %}
+
+        {% if extra_userlinks %}
+            {{ extra_userlinks }}
+        {% endif %}
+
+        {% include "unfold/helpers/account_links.html" %}
+    </nav>
+
+    <div class="cursor-pointer flex flex-row gap-3 items-center min-h-[64px] -mx-6 -my-3 px-6 py-3 hover:bg-base-100 dark:hover:bg-base-800"
+         x-on:click="if (!$event.target.closest('a')) { openUserLinks = !openUserLinks }"
+         x-bind:class="{'bg-base-100 dark:bg-base-800': openUserLinks}">
+        {% include "unfold/helpers/avatar.html" with user=request.user %}
+
+        <div class="flex flex-col select-none min-w-0">
+            <div class="font-semibold text-important tracking-tight truncate">
+                {{ request.user.get_full_name|default:request.user.get_username }}
+            </div>
+
+            {% if request.user.email %}
+                <div class="text-subtle text-xs truncate">
+                    {{ request.user.email }}
+                </div>
+            {% endif %}
+        </div>
+
+        <span class="material-symbols-outlined ml-auto select-none text-font-default-light dark:text-font-default-dark rtl:ml-0 rtl:mr-auto">
+            unfold_more
+        </span>
+    </div>
+</div>

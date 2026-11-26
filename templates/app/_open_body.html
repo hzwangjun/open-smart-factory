@@ -1,0 +1,199 @@
+{% comment %}
+  开放平台 —— **内容片段**（没有 DOCTYPE/head）。
+  两处使用同一份，避免"改了一处另一处还是旧的"：
+    1) templates/app/open.html        独立页外壳（单独部署给集成商时用）
+    2) templates/app/base.html        SPA 的 view==='open' 分支
+  外层 #openPage 是样式作用域（static/css/open.css 里所有选择器都挂在它下面）。
+  这里**不使用 Alpine**：脚本是 static/js/open.js，暴露 window.openPageInit()
+  可重复调用（SPA 每次 x-if 重建 DOM 后都会再调一次）。
+{% endcomment %}
+<div id="openPage">
+<div id="app">
+  <header class="top">
+    <div class="brand">
+      <i class="logo"><span class="ms">hub</span></i>
+      <div>
+        <h1>开放平台 <span class="muted">/ IoT 接入</span></h1>
+        <span class="sub">Open Platform</span>
+      </div>
+    </div>
+
+    <nav class="tabs" id="tabs">
+      <button class="tab on" data-tab="north">北向系统</button>
+      <button class="tab" data-tab="south">南向对接</button>
+    </nav>
+
+
+    <div class="spacer"></div>
+    <div class="pill" id="demoPill" title="设备探活仍为模拟；下方联调支持真实上报和外部接口调用">
+      <i class="ms">science</i><span id="demoText">配置与接入管理 · 探活为模拟</span>
+    </div>
+    <div class="clockbox">
+      <b id="clock" class="num">--:--:--</b>
+      <span id="dataTime">数据时间 --</span>
+    </div>
+    <button class="iconbtn" id="btnRefresh" title="刷新数据"><i class="ms">refresh</i></button>
+    <button class="iconbtn" id="btnTheme" title="切换明暗"><i class="ms">contrast</i></button>
+    <a class="iconbtn" href="/app/" title="返回工作台"><i class="ms">arrow_back</i></a>
+  </header>
+
+  <nav id="southSubnav" class="open-subnav" aria-label="南向功能" style="display:none">
+    <button class="open-subtab active" type="button" data-south-tab="south_system">系统接口</button>
+    <button class="open-subtab" type="button" data-south-tab="gateway">网关</button>
+    <button class="open-subtab" type="button" data-south-tab="device">设备</button>
+    <button class="open-subtab" type="button" data-south-tab="thing">物模型</button>
+    <button class="open-subtab" type="button" data-south-tab="transport">搬运模拟</button>
+  </nav>
+  <section class="stats" id="stats"></section>
+
+  <!-- 级联离线横幅（2026-10-26）
+       为什么必须有它：第三方采集超时后属性**不会变 null**，而是保持上次的值 ——
+       网关心跳停了 7 天，设备的 status 还停在 online，表格一片绿。
+       这条横幅是页面上**唯一**能一眼看出"整片数据不可信"的地方，
+       所以它常驻在 KPI 下面（不弹 toast：toast 会消失，事实不会）。
+       文案由 open.js 的 paintCascade() 填；为 0 时整条 hidden。 -->
+  <div class="cascade" id="cascadeBanner" hidden>
+    <i class="ms">warning</i>
+    <span id="cascadeText"></span>
+  </div>
+
+  <main class="body">
+    <!-- ① 网关 -->
+    <section class="pane" id="pane-gateway">
+      <div class="toolbar">
+        <h2><i class="ms">router</i>网关</h2>
+        <span class="muted">南向接入的物理/逻辑入口 · 连接信息在网关，寻址信息在设备</span>
+        <div class="grow"></div>
+        <input class="search" id="gwKw" type="text" autocomplete="off" spellcheck="false" aria-label="按编码、名称或主机筛选网关" placeholder="搜索编码 / 名称 / 主机">
+        <select id="gwProtocol"></select>
+        <button class="btn primary" id="btnGwNew"><i class="ms">add</i>新增网关</button>
+      </div>
+      <div class="tablewrap">
+        <table class="tbl-grid" id="gwTable">
+          <thead>
+            <tr>
+              <th>编码</th><th>名称</th><th>类型</th><th>协议</th>
+              <th>地址</th><th>账号</th><th class="num">设备</th>
+              <th>状态</th><th>最后心跳</th><th style="width:118px"></th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ② 南向设备 -->
+    <section class="pane" id="pane-device">
+      <div class="toolbar">
+        <h2><i class="ms">precision_manufacturing</i>南向设备</h2>
+        <span class="muted">设备 = 物模型 + 地址；关联机台可空（电表/温控器不属于任何车间）</span>
+        <div class="grow"></div>
+        <input class="search" id="devKw" type="text" autocomplete="off" spellcheck="false" aria-label="按编码、名称或地址筛选设备" placeholder="搜索编码 / 名称 / 地址">
+        <select id="devStatus"></select>
+        <select id="devGateway"></select>
+        <button class="btn primary" id="btnDevNew"><i class="ms">add</i>新增设备</button>
+      </div>
+      <div class="tablewrap">
+        <table class="tbl-grid" id="devTable">
+          <thead>
+            <tr>
+              <th>编码</th><th>名称</th><th>物模型</th><th>网关</th>
+              <th>关联机台</th><th>协议</th><th>地址</th>
+              <!-- 11 列。为什么「状态」和「数据质量」是**两个**列而不是合一：
+                   status 是设备最后一次上报的结果（不会因为断线自动翻），
+                   quality 是"此刻这个值能不能用"（网关断了就整片 BAD）。
+                   合成一列就只能二选一，要么丢掉"设备自己认为在线"，
+                   要么继续用绿色说谎。-->
+              <th>状态</th><th>数据质量</th><th>最后上报</th><th style="width:150px"></th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="pane" id="pane-south-runtime">{% include "app/_open_runtime_body.html" with runtime_mode="south" %}</section>
+
+    <!-- ③ 物模型 -->
+    <section class="pane" id="pane-thing">
+      <div class="toolbar">
+        <h2><i class="ms">schema</i>物模型</h2>
+        <span class="muted">属性只在模板上定义一次；80 台同型号设备共用一套定义</span>
+        <div class="grow"></div>
+        <button class="btn" id="btnTmNew"><i class="ms">add</i>新增物模型</button>
+      </div>
+      <div class="split">
+        <aside class="side">
+          <div class="sidehd"><i class="ms">list</i>模型列表 <span class="grow"></span><span id="tmCount" class="muted">0</span></div>
+          <div class="sidelist" id="tmList"></div>
+        </aside>
+        <div class="detail" id="tmDetail"></div>
+      </div>
+    </section>
+
+    <!-- ④ 北向对接 -->
+    <section class="pane on" id="pane-north">
+      <div class="toolbar">
+        <h2><i class="ms">swap_horiz</i><span id="systemTitle">北向系统接口</span></h2>
+        <span class="muted">系统 → 接口 → 字段映射；接收入向数据仅生成映射收据，不自动更新业务单据</span>
+        <div class="grow"></div>
+        <button class="btn" id="btnSysNew"><i class="ms">add</i>新增系统</button>
+        <button class="btn" id="btnApiNew"><i class="ms">add</i>新增接口</button>
+      </div>
+      <div class="split3">
+        <aside class="side">
+          <div class="sidehd"><i class="ms">dns</i>对端系统 <span class="grow"></span><span id="nbSysCount" class="muted">0</span></div>
+          <div class="sidelist" id="nbSystems"></div>
+        </aside>
+        <aside class="side">
+          <div class="sidehd"><i class="ms">api</i>接口 <span class="grow"></span><span id="nbApiCount" class="muted">0</span></div>
+          <div class="sidelist" id="nbApis"></div>
+        </aside>
+        <div><div class="detail" id="nbDetail"></div><div id="northRuntime" hidden>{% include "app/_open_runtime_body.html" with runtime_mode="north" %}</div></div>
+      </div>
+    </section>
+    <section class="pane" id="pane-transport">
+      <div class="toolbar"><h2><i class="ms">local_shipping</i>搬运模拟</h2><span class="muted">验证任务流转；模拟不会连接设备或修改库存</span></div>
+      <div class="transport-layout">
+        <section class="transport-card">
+          <div class="transport-card-head"><div><h3>接入配置</h3><p>选择南向系统并保存模拟配置</p></div><span class="transport-badge">模拟</span></div>
+          <div class="transport-form">
+            <label>南向系统<select id="transportSystem"></select></label>
+            <label>协议<select id="transportProtocol"><option value="rcs_ref">RCS 参考（通用）</option><option value="generic">通用 JSON</option></select></label>
+          </div>
+          <details class="transport-advanced"><summary>高级配置 · 接口路径与字段映射</summary>
+            <label>任务路径<input autocomplete="off" id="transportPath" value="/rcs/rtas/api/robot/controller/task/submit"></label>
+            <div class="transport-form" id="transportGenericFields">
+              <label>反馈字段映射<textarea autocomplete="off" id="transportMapping" rows="5">{"task":"task","robot":"robot","event":"event","station":"station"}</textarea></label>
+              <label>状态映射<textarea autocomplete="off" id="transportStates" rows="5">{"start":"started","outbin":"in_transit","end":"arrived"}</textarea></label>
+            </div>
+          </details>
+          <button class="btn primary" type="button" id="transportSave">保存配置</button>
+        </section>
+        <section class="transport-card">
+          <div class="transport-card-head"><div><h3>模拟任务</h3><p>填写任务和站点，按顺序模拟搬运</p></div></div>
+          <div class="transport-form">
+            <label>任务号<input autocomplete="off" id="transportTask" placeholder="例如 WT-001"></label>
+            <label>设备编号<input autocomplete="off" id="transportRobot" placeholder="例如 AGV-01"></label>
+            <label>取货点<input autocomplete="off" id="transportSource" placeholder="例如车间交接口"></label>
+            <label>目标点<input autocomplete="off" id="transportDestination" placeholder="例如仓库接驳点"></label>
+          </div>
+          <div class="transport-actions"><button class="btn primary" type="button" id="transportSubmit">模拟下发</button><button class="btn" type="button" id="transportStart">开始</button><button class="btn" type="button" id="transportOut">取货完成</button><button class="btn" type="button" id="transportEnd">到达</button></div>
+          <pre id="transportResult" class="transport-result" aria-live="polite"></pre>
+        </section>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<div class="modal" id="modal" hidden>
+  <div class="card">
+    <div class="cardhd"><i class="ms" id="modalIcon">edit</i><span id="modalTitle">编辑</span></div>
+    <div class="cardbd" id="modalBody"></div>
+    <div class="cardft" id="modalFoot"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden><i class="ms">info</i><span id="toastText"></span></div>
+</div>

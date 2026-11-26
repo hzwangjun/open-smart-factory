@@ -1,0 +1,124 @@
+{% extends "layouts/unauthenticated.html" %}
+{% load i18n static %}
+
+{% block title %}{{ site_title }} - 登录{% endblock %}
+
+{% block content %}
+<link rel="stylesheet" href="{% static 'css/login.css' %}">
+
+{% if site_logo %}
+<!-- alt 用品牌名（site.brand_name），不用 site_title：
+     图片的替代文字是给读屏软件念的，念"Open Smart-Factory 智慧工厂平台"比念一整串
+     站点标题短、也更像"这是什么图"。品牌名来自 SiteConfig，后台改了这里跟着变。 -->
+<div class="lf-logo"><img src="{{ site_logo }}" alt="{{ site.brand_name }}"></div>
+{% endif %}
+
+<div class="lf-head">
+  <h1><span class="t1">欢迎回来</span><span class="t2">{{ site_title }}</span></h1>
+</div>
+
+<div id="login-error" class="lf-err">{{ err_msg|default:"账号或密码不正确" }}</div>
+
+<form id="login-form" class="lf-form" autocomplete="on">
+  {% csrf_token %}
+  <input type="hidden" name="next" value="{{ next }}">
+  <div class="lf-field">
+    <label for="id_username">账号</label>
+    <input id="id_username" name="username" type="text" required autofocus
+           autocomplete="username" placeholder="请输入账号">
+  </div>
+  <div class="lf-field">
+    <label for="id_password">密码</label>
+    <input id="id_password" name="password" type="password" required
+           autocomplete="current-password" placeholder="请输入密码">
+  </div>
+  <button type="submit" class="lf-btn" id="login-btn">
+    <span class="material-symbols-outlined" id="login-ico">login</span>
+    <span id="login-txt">登 录</span>
+  </button>
+</form>
+
+<div class="lf-accounts">
+  {% comment %}
+    文案要说清"admin 的密码不一样"（2026-10-23 修）：
+    原来只写「点击填入，密码 demo1234」，而 admin 的实际密码是 admin123
+    （seed_demo 里 ("admin", "系统管理员", "admin123", None) 那一行）。
+    按提示输 demo1234 会一直报"账号或密码不正确"，看起来像系统坏了。
+    下面这行脚本里对 admin 做了例外处理（d[0]==="admin" ? "admin123" : "demo1234"），
+    所以「点 chip」是对的 —— 错的是这行只写了一半的说明。
+  {% endcomment %}
+  <div class="lb">演示账号（点击自动填入；系统管理员 <b>admin123</b>，其余 <b>demo1234</b>）</div>
+  <div class="row" id="chips"></div>
+</div>
+
+<p class="lf-tip">
+  该账号同时用于 <a href="/admin/" target="_blank">管理后台</a>，登录后按角色分配菜单与车间数据权限。
+</p>
+
+<script>
+var DEMO=[["admin","系统管理员"],["zhuguan","生产主管"],["jihua","计划员"],
+["xiaoshou","销售员"],["cang","仓管员"],["guest","只读访客"],
+["chejian","车间主任"],["jitai","机台长"]];
+
+(function(){
+  var box=document.getElementById("chips");
+  DEMO.forEach(function(d){
+    var b=document.createElement("button");
+    b.type="button"; b.className="lf-chip";
+    /* 2026-10-23：chip 原来只显示角色名（「系统管理员」），
+       登录账号（admin）和密码都看不见 —— 用户只能靠"点一下自动填"，
+       想手动输就不知道账号是什么。现在把账号也印出来，并用 title 标出密码。
+       为什么不禁把密码也印在 chip 上：8 个 chip 会挤成两行还看不清；
+       hover 提示已经够用，而且下面那行文案已写明两个密码。 */
+    b.textContent = d[1] + " " + d[0];
+    b.title = "账号 " + d[0] + "，密码 " + (d[0]==="admin" ? "admin123" : "demo1234");
+    b.onclick=function(){
+      document.getElementById("id_username").value=d[0];
+      document.getElementById("id_password").value=(d[0]==="admin"?"admin123":"demo1234");
+    };
+    box.appendChild(b);
+  });
+  var s=document.createElement("style");
+  s.textContent="@keyframes lfspin{to{transform:rotate(360deg)}}";
+  document.head.appendChild(s);
+})();
+
+function lfBusy(on){
+  var b=document.getElementById("login-btn"),
+      i=document.getElementById("login-ico"),
+      t=document.getElementById("login-txt");
+  b.disabled=on;
+  i.textContent=on?"progress_activity":"login";
+  i.style.animation=on?"lfspin 1s linear infinite":"";
+  t.textContent=on?"登录中…":"登 录";
+}
+
+document.getElementById("login-form").addEventListener("submit",async function(e){
+  e.preventDefault();
+  var form=e.target,
+      err=document.getElementById("login-error");
+  err.classList.remove("show");
+  lfBusy(true);
+  try{
+    var r=await fetch("/api/v1/auth/login",{
+      method:"POST",
+      headers:{"Content-Type":"application/x-www-form-urlencoded",
+               "X-CSRFToken":form.querySelector("[name=csrfmiddlewaretoken]").value},
+      body:new URLSearchParams(new FormData(form))
+    });
+    var d=await r.json();
+    if(!d.ok){
+      err.textContent=d.error||"登录失败";
+      err.classList.add("show");
+      lfBusy(false);
+      return;
+    }
+    location.href=d.next||"/app/";
+  }catch(ex){
+    err.textContent="网络错误："+ex.message;
+    err.classList.add("show");
+    lfBusy(false);
+  }
+});
+</script>
+{% endblock %}

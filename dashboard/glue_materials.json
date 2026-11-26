@@ -1,0 +1,247 @@
+{
+  "_readme": [
+    "辅材物料 + 批次（demo）——顺序：物料信息 mdm.Product(raw) → 同步 WMS → 建 MaterialLot。",
+    "用户 2026-11-18：胶水只是物料之一，功能要支持其它物料的供应链监控。"
+  ],
+  "warehouse": {
+    "code": "WH-AUX",
+    "name": "辅材库",
+    "location_code": "WH-AUX-01",
+    "location_name": "胶水存放区"
+  },
+  "bases": [
+    "厦门",
+    "廊坊",
+    "安徽",
+    "孝感",
+    "宁夏",
+    "滦州",
+    "黄冈",
+    "济南",
+    "陕西",
+    "呼和浩特",
+    "厦门二厂"
+  ],
+  "materials": [
+    {
+      "code": "GLUE-WB-01",
+      "name": "水性胶（食品级）",
+      "category": "胶粘剂",
+      "uom": "kg",
+      "spec": "丙烯酸乳液 固含48-52% 符合GB 4806",
+      "qty": 3200,
+      "batch_no": "B2611A"
+    },
+    {
+      "code": "GLUE-HM-01",
+      "name": "热熔胶 EVA",
+      "category": "胶粘剂",
+      "uom": "kg",
+      "spec": "EVA基 软化点85-95℃",
+      "qty": 1800,
+      "batch_no": "B2611B"
+    },
+    {
+      "code": "GLUE-HM-02",
+      "name": "热熔胶（耐低温）",
+      "category": "胶粘剂",
+      "uom": "kg",
+      "spec": "聚氨酯改性 耐-25℃",
+      "qty": 600,
+      "batch_no": "B2611C"
+    },
+    {
+      "code": "GLUE-ST-01",
+      "name": "淀粉胶",
+      "category": "胶粘剂",
+      "uom": "kg",
+      "spec": "玉米基 低VOC 可回收",
+      "qty": 2400,
+      "batch_no": "B2611D"
+    },
+    {
+      "code": "GLUE-WB-02",
+      "name": "水性胶（纸袋专用）",
+      "category": "胶粘剂",
+      "uom": "kg",
+      "spec": "高固含 渗透性强 适用再生纸",
+      "qty": 900,
+      "batch_no": "B2611E"
+    },
+    {
+      "code": "INK-WB-01",
+      "name": "水性油墨（四色）",
+      "category": "油墨",
+      "uom": "kg",
+      "spec": "水性 低VOC GB 33372",
+      "qty": 1200,
+      "batch_no": "I2611A"
+    },
+    {
+      "code": "INK-UV-01",
+      "name": "UV 油墨",
+      "category": "油墨",
+      "uom": "kg",
+      "spec": "UV固化 高光泽",
+      "qty": 600,
+      "batch_no": "I2611B"
+    },
+    {
+      "code": "FILM-PE-01",
+      "name": "PE 淋膜粒子",
+      "category": "薄膜",
+      "uom": "kg",
+      "spec": "食品级 PE 熔指2.0",
+      "qty": 5000,
+      "batch_no": "F2611A"
+    },
+    {
+      "code": "FILM-PLA-01",
+      "name": "PLA 可降解膜",
+      "category": "薄膜",
+      "uom": "kg",
+      "spec": "可堆肥 食品接触",
+      "qty": 1800,
+      "batch_no": "F2611B"
+    },
+    {
+      "code": "PACK-CTN-01",
+      "name": "瓦楞纸箱（外箱）",
+      "category": "包材",
+      "uom": "piece",
+      "spec": "五层BC楞 承重15kg",
+      "qty": 8000,
+      "batch_no": "P2611A"
+    },
+    {
+      "code": "PACK-STR-01",
+      "name": "打包带",
+      "category": "包材",
+      "uom": "roll",
+      "spec": "PP 打包带 15mm",
+      "qty": 120,
+      "batch_no": "P2611B"
+    }
+  ],
+  "_suppliers_note": "供应商为虚构 demo（C-206：一律「演示」开头，不用真实企业）",
+  "suppliers": [
+    {
+      "code": "SUP-DEMO-01",
+      "name": "演示化工（水性胶）"
+    },
+    {
+      "code": "SUP-DEMO-02",
+      "name": "演示树脂（热熔胶）"
+    },
+    {
+      "code": "SUP-DEMO-03",
+      "name": "演示油墨"
+    },
+    {
+      "code": "SUP-DEMO-04",
+      "name": "演示薄膜"
+    },
+    {
+      "code": "SUP-DEMO-05",
+      "name": "演示包材"
+    }
+  ],
+  "lots": [
+    {
+      "lot_no": "L-GLUE-WB-2601",
+      "material_code": "GLUE-WB-01",
+      "supplier": "SUP-DEMO-01",
+      "produced": "2026-10-01",
+      "expiry": "2027-04-01",
+      "coa_no": "COA-WB-2601",
+      "coa_ok": true,
+      "status": "released",
+      "qty": 1800,
+      "unit": "kg"
+    },
+    {
+      "lot_no": "L-GLUE-WB-2602",
+      "material_code": "GLUE-WB-01",
+      "supplier": "SUP-DEMO-01",
+      "produced": "2026-11-05",
+      "expiry": "2027-05-05",
+      "coa_no": "COA-WB-2602",
+      "coa_ok": false,
+      "status": "quarantine",
+      "qty": 1400,
+      "unit": "kg"
+    },
+    {
+      "lot_no": "L-GLUE-HM-2601",
+      "material_code": "GLUE-HM-01",
+      "supplier": "SUP-DEMO-02",
+      "produced": "2026-06-10",
+      "expiry": "2026-12-10",
+      "coa_no": "COA-HM-2601",
+      "coa_ok": true,
+      "status": "released",
+      "qty": 1200,
+      "unit": "kg"
+    },
+    {
+      "lot_no": "L-GLUE-HM-2509",
+      "material_code": "GLUE-HM-01",
+      "supplier": "SUP-DEMO-02",
+      "produced": "2025-09-01",
+      "expiry": "2026-09-01",
+      "coa_no": "COA-HM-2509",
+      "coa_ok": true,
+      "status": "expired",
+      "qty": 180,
+      "unit": "kg"
+    },
+    {
+      "lot_no": "L-GLUE-ST-2601",
+      "material_code": "GLUE-ST-01",
+      "supplier": "SUP-DEMO-01",
+      "produced": "2026-09-15",
+      "expiry": "2027-03-15",
+      "coa_no": "COA-ST-2601",
+      "coa_ok": true,
+      "status": "released",
+      "qty": 2400,
+      "unit": "kg"
+    },
+    {
+      "lot_no": "L-INK-WB-2601",
+      "material_code": "INK-WB-01",
+      "supplier": "SUP-DEMO-03",
+      "produced": "2026-08-20",
+      "expiry": "2027-08-20",
+      "coa_no": "COA-INK-2601",
+      "coa_ok": true,
+      "status": "released",
+      "qty": 1200,
+      "unit": "kg"
+    },
+    {
+      "lot_no": "L-FILM-PE-2601",
+      "material_code": "FILM-PE-01",
+      "supplier": "SUP-DEMO-04",
+      "produced": "2026-10-20",
+      "expiry": "2027-10-20",
+      "coa_no": "COA-PE-2601",
+      "coa_ok": true,
+      "status": "released",
+      "qty": 5000,
+      "unit": "kg"
+    },
+    {
+      "lot_no": "L-PACK-CTN-2601",
+      "material_code": "PACK-CTN-01",
+      "supplier": "SUP-DEMO-05",
+      "produced": "2026-11-01",
+      "expiry": "2027-11-01",
+      "coa_no": "",
+      "coa_ok": true,
+      "status": "released",
+      "qty": 8000,
+      "unit": "piece"
+    }
+  ]
+}

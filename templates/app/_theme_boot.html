@@ -1,0 +1,73 @@
+{% comment %}
+主题首帧引导 —— 必须在浏览器第一次绘制之前，把 <html class="dark"> 定下来。
+
+## 为什么不能等 Alpine / app.js
+
+Alpine 挂在 <body> 末尾，那时首屏**已经画完了**。日间模式的用户会先看到一帧
+暗色再翻亮（FOUC），在车间一体机上这一帧很明显 —— 用户的原话是
+「日间模式下系统底图是暗色的」。
+
+## 为什么不能在模板里写死 class="dark"（原来就是这么写的）
+
+写死之后，工具栏那个日/夜按钮的初始状态是读 <html> 上的类拿到的，
+于是会出现"图标显示『切到日间』、实际已经是日间"——**第一次点等于没点，要按两次**。
+本文件把类在首帧前就定对，Alpine 后面读到的就是真值。
+
+## 用法
+
+在 <head> 里、任何会依赖主题的样式之前：
+
+    {% include "app/_theme_boot.html" with key="mesMode" %}
+
+· key 是这个页面自己的主题 localStorage 键：
+    base.html / open.html → mesMode       （作业台，跟随系统主题）
+    twin.html             → mesTwinTheme  （数字孪生大屏，独立主题，与系统分开）
+· 缺省值统一是 dark：作业台和大屏历史上都默认夜间，这里不趁机改默认值 ——
+  改默认值属于产品决策，不该混在一个修 bug 的改动里。
+{% endcomment %}
+<script>
+(function () {
+  var KEY = "{{ key|default:'mesMode' }}";
+  var m = null, sys = null;
+  try {
+    /* 隐私模式 / 禁用 storage 时 getItem 会抛，不能让它把首帧卡住 */
+    m = localStorage.getItem(KEY);
+    /* ⚠ 这一页自己的键**没设置过**时，回落到系统主题（mesMode）——
+       否则会出现「系统切到日间、这块屏还是黑的」，用户只会觉得主题坏了。
+       2026-10-21 用户报的就是这个：「系统日间模式的底图是深色的」。
+       优先级：本页显式设置 > 系统主题（含 auto 的跟随系统偏好）> 默认暗。 */
+    sys = localStorage.getItem("mesMode");
+  } catch (e) { /* 用默认值 */ }
+  var mode = m || sys || "dark";          /* 本页 > 系统 > 默认 */
+  var dark = (mode === "auto")
+    ? window.matchMedia("(prefers-color-scheme: dark)").matches
+    : (mode !== "light");
+  document.documentElement.classList.toggle("dark", dark);
+
+  /* ---------- DaisyUI 主题：只保留 light / dark 两套（2026-10-25 简化）----------
+     原来这里支持"用户显式选过的 DaisyUI 主题"（35 套），于是系统里有两个开关：
+       · mesMode      → <html class="dark">   → 语义色（--ok / --ok-bg …）
+       · mesDaisyTheme→ <html data-theme="…"> → 底色与文字（--bg / --panel …）
+     两者一旦不同步，就会出现「整页浅色、只有几个组件变深」——
+     因为底色来自亮主题、语义色来自 html.dark。这就是用户报的那个 bug。
+
+     现在**只有一个开关**（mesMode）：右上角那个 35 套主题的选择器已删除，
+     data-theme 永远与 dark 类一致，两者不可能再打架。
+
+     顺手把历史的 mesDaisyTheme 清掉：老用户浏览器里可能还存着
+     （比如 'light'），不清的话虽已无人读取，但留着以后一定有人再用它。 */
+  try { localStorage.removeItem("mesDaisyTheme"); } catch (e) { /* 忽略 */ }
+  document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+})();
+
+/* 暗/亮开关切换时，把 data-theme 跟着改 —— 一处收口，覆盖"任何代码顺手 toggle dark"。
+   2026-10-25：删掉了原来"用户显式选过主题就不插手"的分支。那分支正是
+   「切夜间后整页还是浅色、只有组件变深」的成因：它保护了 data-theme，
+   却让 class 与 data-theme 各说各话。现在只有一个开关，无需判断。 */
+(function () {
+  var html = document.documentElement;
+  new MutationObserver(function () {
+    html.setAttribute("data-theme", html.classList.contains("dark") ? "dark" : "light");
+  }).observe(html, { attributes: true, attributeFilter: ["class"] });
+})();
+</script>

@@ -1,0 +1,40 @@
+<details class="runtime-workbench panel" data-mode="{{ runtime_mode|default:'devices' }}" x-init="$nextTick(() => window.mountOpenRuntime($el))" {% if runtime_mode != 'north' %}open{% endif %}>
+<summary class="panel-hd"><h3>{% if runtime_mode == 'ai' %}AI 服务调用{% elif runtime_mode == 'south' %}设备接入与上报{% else %}外部系统联调{% endif %}</h3></summary>
+<div class="runtime-body"><button id="runtimeRefresh" class="btn sm" type="button">刷新配置</button><div id="notice" class="notice" role="status">正在读取接入配置…</div>
+
+{% if runtime_mode == 'south' %}
+
+<section class="card runtime-zone" data-runtime-role="south">
+<h2>设备接入（南向）</h2>
+<p class="muted">两条路径<strong>只能二选一</strong>：主动采集是服务器去读 PLC / 网关，
+被动上报是网关把数据推给我们。同一台设备两条都配，最新值会互相覆盖，而且不报错。</p>
+<p class="muted">主动采集按「物模型 → 接入配置 → 调试 → 发布」四步，表单位于右侧抽屉，点「进入接入配置」打开。</p>
+{% include "app/_iot_sources.html" %}
+<details class="runtime-disclosure"><summary>网关HTTP上报</summary><section class="card"><h2>网关HTTP上报</h2><p class="muted">采集网关将 MQTT / Modbus / OPC UA 数据归一化后通过 HTTP 上报。设备令牌独立管理，最新值和历史值分开保存。</p><label>南向设备<select id="device"></select></label><button id="rotateToken">生成 / 轮换设备令牌</button><button id="revokeToken">撤销设备令牌</button><button id="history">读取最新值与历史</button><label>上报令牌（仅当前页面内存保存）<input id="ingestToken" type="password" autocomplete="new-password"></label><label>上报 JSON<textarea autocomplete="off" id="telemetry" rows="9"></textarea></label><button id="telemetryExample">按物模型填入示例</button><button id="ingest">发送真实上报</button><pre id="deviceResult" aria-live="polite"></pre></section></details>
+</section>
+
+{% endif %}
+{% if runtime_mode == 'north' %}
+<section class="card runtime-zone" data-runtime-role="north">
+<h2>外部系统对接（北向）</h2>
+<p class="muted">出向是我们调对方（ERP / WMS），入向是对方调我们。两边令牌互不通用：
+换了入向令牌，出向的接口不会受影响；反之亦然。</p>
+<details class="runtime-disclosure" open><summary>外部系统出向调用</summary><section class="card"><h2>外部系统出向调用</h2><p class="muted">复用已配置的字段映射与鉴权。试运行仅验证映射；真实发送会调用目标系统，仅管理员可操作。每个请求使用幂等键，重复请求不重复发送。</p><label>已配置接口<select id="api"></select></label><label>请求幂等键<input autocomplete="off" id="requestId"></label><button id="newRequestId">生成新的请求键</button><label>业务载荷 JSON<textarea autocomplete="off" id="payload" rows="9">{}</textarea></label><button id="sample">填入映射示例</button><button id="dryRun">映射试运行</button><label class="check"><input autocomplete="off" id="confirmSend" type="checkbox">已核对目标系统与载荷，允许真实发送</label><button id="execute" class="primary">发送到外部系统</button><pre id="apiResult" aria-live="polite"></pre></section></details>
+<details class="runtime-disclosure"><summary>外部系统入向接入</summary><section class="card"><h2>外部系统入向接入</h2><label>外部系统<select id="inboundSystem"></select></label><button id="rotateInboundToken" class="btn sm" type="button">生成 / 轮换入向令牌</button><button id="revokeInboundToken" class="btn sm" type="button">撤销入向令牌</button><label>入向令牌（仅本次显示）<input id="inboundToken" type="password" autocomplete="new-password"></label><pre id="inboundResult" aria-live="polite"></pre><p class="muted">接收端进行鉴权、字段映射并保存收据；单据消费规则需按业务接口配置。</p></section></details>
+</section>
+{% endif %}
+
+{% if runtime_mode == 'ai' %}
+
+<section class="card runtime-zone" data-runtime-role="ai">
+<h2>AI 服务调用</h2>
+<details class="runtime-disclosure" open><summary>AI 服务调用</summary><section class="card"><h2>AI 服务调用</h2><p class="muted">服务端读取密钥，支持 OpenAI 兼容、Anthropic、本地 Ollama。此处仅发送手动输入的提示词，不自动附带工厂业务数据。</p><label>AI 服务<select id="provider"></select></label><label>提示词<textarea autocomplete="off" id="prompt" rows="6" maxlength="8000">请用一句话确认服务连接正常。</textarea></label><button id="invoke" class="primary">调用 AI 服务</button><pre id="aiResult" aria-live="polite"></pre><p class="muted">MCP 配置与平台对外 MCP 仍在原 AI 接入页管理。本轮不会启动配置中的本地命令。</p></section></details>
+</section>
+{% endif %}
+
+<section class="card runtime-zone">
+<h2>调用审计</h2>
+<p class="muted">南北向共用一份记录：调用人、请求键、状态、耗时。不保存 AI 提示词与外部请求正文。</p>
+<summary>调用审计</summary><section class="card"><h2>调用审计</h2><button id="logs">刷新调用记录</button><p class="muted">记录调用人、请求键、状态、耗时和错误；不保存 AI 提示词、回复或外部系统请求正文。</p><div class="table-wrap"><table><thead><tr><th>ID / 类型</th><th>状态</th><th>耗时</th><th>说明</th></tr></thead><tbody id="callRows"></tbody></table></div></section>
+</section>
+</div></details>

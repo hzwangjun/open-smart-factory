@@ -1,0 +1,175 @@
+/* ============================================================
+   DaisyUI ⇄ 作业台 变量桥（2026-10-23，作业台 DaisyUI 化 第 2 批：全量统一）
+
+   ## 这个文件解决什么
+
+   `static/css/app.css`（2648 行）**全部用 16 个语义变量写样式**：
+   --bg / --panel / --line / --text / --accent …
+   它们的取值原本定义在 `mes_theme.css`（unfold 的 slate/violet 色阶）。
+
+   所以"让作业台换一套皮肤"**不需要改那 2648 行**，
+   只要把这些语义变量的取值换掉 —— 就是本文件干的事。
+
+   ## 第 2 批与第 1 批的差别
+
+   第 1 批只桥接了**中性色**（底色/面板/线/主文字），刻意留下主色与次级文字
+   继续吃 unfold 的色阶 —— 结果页面上「一半 DaisyUI 一半 unfold」：
+   背景是 DaisyUI 的、按钮和激活项还是 unfold 的紫、次级文字还是 unfold 的 slate，
+   一眼就看得出是拼的。第 2 批把**全部 16 个**都接到 DaisyUI 上。
+
+   ## 为什么加载顺序必须是：mes_theme.css → app.css → daisy_themes.css → 本文件
+
+   本文件用 `html[data-theme]`（特异性 0,1,1），
+   与 `mes_theme.css` 的 `html.dark`、`app.css` 里那个 `html.dark` 块（同为 0,1,1）**打平**，
+   打平时"后加载者胜" —— 所以必须排在它们之后。
+   ⚠ 这一点很脆：谁哪天调整了 base.html 里 link 的顺序，换肤会**静默失效**
+     （页面照常、只是不变色）。
+
+   ## ⚠⚠ 铁律：本文件里**不许出现 color-mix()**（2026-10-23 踩过）
+
+   这些变量不只给 CSS 用，**还被 JS 取出来喂给 ECharts**：
+
+       static/js/app.js:540  cssVar()  —— getComputedStyle 原样返回
+       static/js/app.js:6084 SEMANTIC = ["--accent","--ok","--warn","--danger","--text-3"]
+
+   ECharts 画在 canvas 上，`oklch()` 可以（实测支持），**`color-mix()` 不可以** ——
+   传进去静默失效、图形不画、也不报错。第一版把 --text-2/--text-3 等写成 color-mix，
+   结果「坐标轴和标题都在，折线全没了」，表面很像"图表没数据"。
+
+   ⇒ 需要"更深/更浅/半透明"的效果，一律在 daisy_themes.css **生成时算成具体色值**
+     （那里有 --dz-text-2 / --dz-hover / --dz-ok-bg 等派生变量），本文件只做引用。
+   ============================================================ */
+
+html[data-theme] {
+  /* ---------- 底色与容器 ---------- */
+  --bg:          var(--dz-base-200);        /* 页面底色：比面板深一档，卡片才浮得起来 */
+  --bg-grid:     transparent;
+  --rail:        var(--dz-base-100);        /* 左侧栏 */
+  --rail-line:   var(--dz-base-300);
+  --panel:       var(--dz-base-100);        /* 面板/卡片 */
+  --panel-2:     var(--dz-base-200);        /* 面板内的次级块 */
+  --panel-hover: var(--dz-hover);           /* 行悬停底（生成时算好，不用 color-mix） */
+  --tile:        var(--dz-base-100);        /* KPI 小卡 */
+  --head-bg:     var(--dz-base-100);        /* 表头 */
+
+  /* ---------- 分割线 ---------- */
+  --line:        var(--dz-base-300);
+  --line-strong: var(--dz-line-strong);
+
+  /* ---------- 文字三档 ----------
+     三档都来自 base-content 的亮度插值（见 daisy_themes.css 的派生规则），
+     所以每套主题的对比度由它自己的 content 色保证，不用逐主题手调。 */
+  --text:        var(--dz-base-content);
+  --text-2:      var(--dz-text-2);
+  --text-3:      var(--dz-text-3);
+
+  /* ---------- 主色 ----------
+     第 2 批起主色也交给 DaisyUI 主题。此时 `unfold_palette.js` 写的
+     --color-primary-* 不再被这里引用（但那个脚本仍会跑，见第 3 批的清理项）。 */
+  --accent:      var(--dz-primary);
+  --accent-ink:  var(--dz-primary-content);
+  --accent-glow: var(--dz-accent-glow);
+
+  /* ---------- 语义色：**一套语义三个用途** ----------
+     为什么不再直接 `--ok: var(--dz-success)`：
+     DaisyUI 的 success/warning 是**填充色**（oklch 76% 亮度，很亮）。它当色块没问题，
+     一旦被当作**文字/图标色**压在浅底上，对比度只有 1.6~3.3:1（WCAG AA 要 ≥4.5），
+     视觉上就是"发荧光、发飘"——这就是列表页满屏徽标"绿色奇怪"的根因。
+
+     现在按用途拆开，**默认那个（文字）必须是安全的**，以后谁写 color: var(--ok) 都不会翻车：
+       --ok / --warn / --danger / --info    文字与图标（AA ≥4.5:1，固定色相，不随主题漂）
+       --ok-bg / --warn-bg / --err-bg / --info-bg   浅底（只分区，不承担可读性）
+       --ok-fill / --warn-fill / --danger-fill / --info-fill   实心块（圆点/Toast/进度条），仍用主题色 */
+  --ok:      #0f6b3a;
+  --warn:    #8a4a08;
+  --danger:  #a51f1f;
+  --info:    #1e40af;
+
+  --ok-bg:   #e8f6ee;
+  --warn-bg: #fdf2e2;
+  --err-bg:  #fdeaea;
+  --info-bg: #eaefff;
+
+  --ok-fill:     var(--dz-success);
+  --warn-fill:   var(--dz-warning);
+  --danger-fill: var(--dz-error);
+  --info-fill:   var(--dz-info);
+}
+
+/* Open Smart-Factory 中性层：直接借用 Ant Design 官方中性色（2026-11-17 定稿）。
+
+   ## 为什么改这里（三轮用户反馈的最终结论）
+   2026-11-17 用户先反馈"页面太冷淡"→ 加大暖色差到 #fdf8f0/#f2ede4
+   （R−B≈13~17）；用户说"泛黄"→ 收敛到 R−B≈3~4；用户再说"再白一点，
+   借鉴 Ant Design / TDesign 那种白"→ 直接采用 antd 官方中性色。
+   结论：不自造灰阶。antd 的"白"是**面板纯白 + 页面底浅灰**靠明度差分层，
+   不是靠加暖；R−B=0 既消除"黄"也消除"冷"（中性灰没有色相偏向）。
+
+   ## 取值出处（antd 官方设计令牌，非手调）
+   · container/panel = #ffffff（antd colorBgContainer / gray-0）
+   · table header   = #fafafa（antd gray-1）
+   · layout/bg      = #f5f5f5（antd 官方"布局背景" / gray-2）
+   · rail           = #f0f0f0（antd gray-3）
+   与本仓 `open_shared.css` 已登记的 `--ui-c-gray-0..3` 同一套色板 —— 两处同值，
+   不是巧合是照抄。TDesign 用 #EEEEEE/#FFFFFF，同思路但更深一档，故未取。
+
+   ## 门槛
+   · 中性判据：R = G = B（R−B=0）；偏暖偏冷都会破坏与 antd 色板的一致性。
+   · 明度层级 panel > panel-2 > bg > rail，卡片仍浮得起来。
+   · 对比度实测（--ui-fg-1/-2 alpha 合成后按 WCAG 2.0 算）：
+     panel fg1 16.56 / fg2 6.98；bg fg1 15.39 / fg2 6.76；最紧 rail fg2 6.65，门槛 4.5。
+   · 只用 hex，不用 color-mix() —— 这些变量会被 JS 取出去喂 ECharts，
+     color-mix() 画在 canvas 上会静默失效（见本文件头 §铁律）。
+
+   ## 守卫
+   `static/smoke.test.js` 中性层节断言 7 个 token 全取自 antd gray 色板
+   （R=G=B）、明度层级正确、且 panel == tile。改这里必须同步那节。 */
+html[data-theme="light"] {
+  --bg: #f5f5f5;
+  --rail: #f0f0f0;
+  --panel: #ffffff;
+  --panel-2: #fafafa;
+  --panel-hover: #f0f0f0;
+  --tile: #ffffff;
+  --head-bg: #fafafa;
+}
+
+html[data-theme="dark"] {
+  --bg: #1d1c1e;
+  --rail: #201f21;
+  --panel: #29272a;
+  --panel-2: #242225;
+  --panel-hover: #333034;
+  --tile: #29272a;
+  --head-bg: #29272a;
+}
+
+/* 深色主题：不是把浅色反过来，而是各自保证 ≥4.5:1。
+   ⚠ 2026-10-25 修：原来把底压到 **L≈20%**，比深色面板（base-100 ≈ L 25.3%）**还暗** ——
+   于是徽标在深色下变成一个个"抠出来的黑块"（用户报的就是这个）。
+   语义浅底的职责是"分区"，不是"压暗"：它必须比承载它的面板**亮一档**才有边界感。
+   所以深色档的底统一取 **L 33~34%**（比面板亮约 8 个亮度点），字仍用亮色（L≈80%），
+   对比度反而更高（亮字压 33% 底 ≈ 7:1）。
+
+   ⚠ 不变量：深色下 `--*-bg` 的 L **不得低于 30%**。
+   由 `static/smoke.test.js` 第 35 节守着 —— 写回十六进制或压暗都会红。
+   （原来这里是手写 hex，看不出亮度；改成 oklch 是为了让这条规则可读、可校验。） */
+html.dark {
+  --ok:      #6ee7a5;
+  --warn:    #fbbf6b;
+  --danger:  #fca5a5;
+  --info:    #9db8ff;
+
+  --ok-bg:   oklch(33% 0.050 163);
+  --warn-bg: oklch(34% 0.050 84);
+  --err-bg:  oklch(33% 0.055 13);
+  --info-bg: oklch(33% 0.050 255);
+}
+
+/* 阴影不随主题变：切主题不该把立体感也换了。
+   深色系主题要更重，否则卡片在深底上糊成一片。 */
+html[data-theme="dark"],
+html[data-theme="dracula"],
+html[data-theme="halloween"] {
+  --shadow: 0 1px 3px 0 rgb(0 0 0 / .4), 0 1px 2px -1px rgb(0 0 0 / .4);
+}

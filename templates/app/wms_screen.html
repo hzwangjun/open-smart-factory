@@ -1,0 +1,82 @@
+{% load static %}
+{% comment %}
+  仓库大屏 —— **独立页外壳**（可直接拿地址打开 / 投屏用）
+  ==========================================================================
+  内容本体与 SPA 内嵌页**共用** templates/app/_wms_screen_body.html，
+  样式共用 static/css/wms_screen.css，脚本共用 static/js/wms_screen.js。
+  改内容请改那三个文件，不要在这里复制一份 —— 那会立刻产生第二份维护源。
+
+  2026-10-19 起主入口改成 **SPA 内嵌**（带侧边栏、与系统 UI 一致），
+  这个独立页保留两个用途：
+    1) 大屏机可以直接投这个地址（不需要先进作业台再点菜单）；
+    2) 将来单独部署给客户看时，不用带上整个 SPA。
+  ⚠ 独立页的 html 上**不加** class="dark"：
+     大屏主题由 #wmsScreen 自己的 is-dark/is-light 决定（与系统主题分离），
+     加 html.dark 反而会让这块屏受系统主题影响，违背用户"两个模式分开"的要求。
+{% endcomment %}
+<!DOCTYPE html>
+<!-- class="screen-standalone"：声明"我是大屏独立页外壳"。
+     它只做一件事——给 wms_screen.css 里那条
+     `html.screen-standalone > body { background: … }` 当闸门。
+     为什么用 class 而不是让 JS 写 body 内联背景：内联样式胜过 app.css 的
+     body{background:var(--bg)} 且从不还原，SPA 又不重新加载文档，
+     结果就是"看过一次大屏之后整个系统都是深色底"（2026-10-21 修的就是这个）。
+     ⚠ 这里**不加** class="dark"：本屏主题由 #wmsScreen 的 is-dark/is-light
+     自己决定，与系统 html.dark 刻意分离（用户要求两种模式并存）。 -->
+<html lang="zh-CN" class="screen-standalone">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="csrf-token" content="{{ csrf_token }}">
+<title>仓库大屏 · 库存与出入库</title>
+<link rel="icon" href="{% static 'img/icon-mes.svg' %}?v={{ STATIC_VERSION }}">
+<link rel="stylesheet" href="{% static 'vendor/material-symbols/styles.css' %}?v={{ STATIC_VERSION }}">
+<link rel="stylesheet" href="{% static 'mes_theme.css' %}?v={{ STATIC_VERSION }}">
+<link rel="stylesheet" href="{% static 'css/fonts.css' %}?v={{ STATIC_VERSION }}-noto1">
+<link rel="stylesheet" href="{% static 'css/wms_screen.css' %}?v={{ STATIC_VERSION }}">
+<!-- 库位格口色板：色值的**唯一来源**（`--w-slot-*`）。`ws_slots.js` 的
+     `legendFromCSS()` 按变量名逐个读，缺一个就返回 null 并拒绝建层（不给默认色）。
+     两件事都是必须的：
+       ① **顺序**：必须在 wms_screen.css 之后 —— 它要覆盖 #wmsScreen 上的变量
+          （与 base.html 里的顺序保持一致，两边顺序不同 = 同一屏两种颜色）。
+       ② **`?v=` 不能省**：这一整套大屏 CSS 是长缓存，不带版本号的表现是
+          "改了颜色、屏上不变"，而这种现象通常会被当成"样式没生效"去查半天。
+     ⚠ 历史（2026-10-22）：这一行漏过。后果是**投屏用的独立页拿不到色板**，
+       而 SPA 里一切正常 —— `ws_twin3d.js` 只好加了一段 `import.meta.url` 兜底
+       动态补引。兜底保留（防御），但**正常路径上不该触发它**：
+       触发即意味着这里又漏了，同屏出现两份色值来源。
+     ⚠ 判据是"对 #wmsScreen 取变量"，不是对 documentElement：色板定义在
+       `#wmsScreen` 上（作用域化），`:root` 上读到的永远是空串 ——
+       拿 :root 去断言会永远红，且看起来像"link 没生效"。 -->
+<link rel="stylesheet" href="{% static 'css/ws_slots.css' %}?v={{ STATIC_VERSION }}">
+<!-- ⚠ 本页不继承 base.html，**所有 css/js 都是手工列出来的**。
+     在 base.html 新增任何前端资源时，请回来检查本页要不要也加一行 ——
+     历史上漏过 css/ws_slots.css（见上一条注释的后果），
+     而这类漏引只在独立页/投屏那条入口上可见，SPA 里怎么点都看不出来。 -->
+<style>
+  /* 独立页才需要：让 #wmsScreen 撑满视口。
+     SPA 里这个高度由内容区决定，不能写死 —— 所以只在这个外壳里加。
+     ⚠ 这里**不写 background**：body 底色交给 wms_screen.css 的
+     `html.screen-standalone > body` 规则。写在这里就成了第二份来源，
+     而且这份是"永远是深色"的，日间模式下会留下一圈黑边。 */
+  html, body { height: 100%; margin: 0; }
+  body { overflow: auto; }
+  /* 独立页是整屏：高度给满（与 SPA 的 calc 不同，这里没有顶栏可扣） */
+  #wmsScreen { height: 100vh; min-height: 100vh; border-radius: 0; }
+</style>
+<script type="importmap">{"imports":{"three":"/static/vendor/three/three.module.min.js","/static/js/scene_hierarchy.js":"/static/js/scene_hierarchy.js?v={{ STATIC_VERSION }}","/static/js/asrs_slots_overlay.js":"/static/js/asrs_slots_overlay.js?v={{ STATIC_VERSION }}-slots2","/static/js/level_navigator.js":"/static/js/level_navigator.js?v={{ STATIC_VERSION }}","/static/js/model_hierarchy.js":"/static/js/model_hierarchy.js?v={{ STATIC_VERSION }}","/static/js/scene_gis_shared.js":"/static/js/scene_gis_shared.js?v={{ STATIC_VERSION }}","/static/js/scene_gis_editor.js":"/static/js/scene_gis_editor.js?v={{ STATIC_VERSION }}","/static/js/scene_gis_map.js":"/static/js/scene_gis_map.js?v={{ STATIC_VERSION }}","/static/js/scene_gis_three.js":"/static/js/scene_gis_three.js?v={{ STATIC_VERSION }}","/static/js/scene_gis_runtime.js":"/static/js/scene_gis_runtime.js?v={{ STATIC_VERSION }}","/static/js/scene_library_ui.js":"/static/js/scene_library_ui.js?v={{ STATIC_VERSION }}","/static/js/device_control_panel.js":"/static/js/device_control_panel.js?v={{ STATIC_VERSION }}"}}</script>
+</head>
+<body>
+{% include "app/_wms_screen_body.html" %}
+<script defer src="{% static 'vendor/echarts/echarts.min.js' %}?v={{ STATIC_VERSION }}"
+        onerror="window.__echartsFailed=true"></script>
+<!-- 立库几何参数的唯一来源：必须在 asrs_model.js 之前（它只取用、不自己定义） -->
+<script defer src="{% static 'js/asrs_params.js' %}?v={{ STATIC_VERSION }}"></script>
+<!-- 立库 3D 底图（Three.js r160，本地 vendor）：ES module，就绪后派发 wstwin3dready -->
+<!-- 2026-10-31：ws_twin3d.js 随旧参数化 3D 退役（大屏改用 asrs_scene 内核，
+     适配层 ws_asrs_scene.js 由 wms_screen.js 动态 import）。这个 module 标签不再需要。 -->
+<script defer src="{% static 'js/asrs_model.js' %}?v={{ STATIC_VERSION }}"></script>
+<script defer src="{% static 'js/wms_screen.js' %}?v={{ STATIC_VERSION }}-relative9"></script>
+  <script src="{% static 'js/fonts_ready.js' %}?v={{ STATIC_VERSION }}"></script>
+</body>
+</html>

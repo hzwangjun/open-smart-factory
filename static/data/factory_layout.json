@@ -1,0 +1,111 @@
+{
+  "_README": [
+    "本文件仅含虚构演示机台，不从现场数据库导出。",
+    "机台接口不可用且当前会话尚无机台数据时使用；演示机台不含位置。",
+    "现场设备和位置以系统接口返回的数据为准。"
+  ],
+  "schema": "mes.factory_layout/v2-fallback",
+  "order": [
+    "fabric",
+    "coating",
+    "flexo",
+    "print",
+    "composite",
+    "blown",
+    "bag"
+  ],
+  "workshops": [
+    {
+      "code": "fabric",
+      "name": "制布车间",
+      "enabled": true
+    },
+    {
+      "code": "coating",
+      "name": "淋膜车间",
+      "enabled": true
+    },
+    {
+      "code": "flexo",
+      "name": "柔印车间",
+      "enabled": true
+    },
+    {
+      "code": "print",
+      "name": "凹印车间",
+      "enabled": true
+    },
+    {
+      "code": "blown",
+      "name": "吹膜车间",
+      "enabled": true
+    },
+    {
+      "code": "bag",
+      "name": "制袋车间",
+      "enabled": true
+    }
+  ],
+  "machines": [
+    {
+      "code": "DEMO-FABRIC-01",
+      "name": "演示机台 01",
+      "workshop": "fabric"
+    },
+    {
+      "code": "DEMO-FABRIC-02",
+      "name": "演示机台 02",
+      "workshop": "fabric"
+    },
+    {
+      "code": "DEMO-COATING-01",
+      "name": "演示机台 01",
+      "workshop": "coating"
+    },
+    {
+      "code": "DEMO-COATING-02",
+      "name": "演示机台 02",
+      "workshop": "coating"
+    },
+    {
+      "code": "DEMO-FLEXO-01",
+      "name": "演示机台 01",
+      "workshop": "flexo"
+    },
+    {
+      "code": "DEMO-FLEXO-02",
+      "name": "演示机台 02",
+      "workshop": "flexo"
+    },
+    {
+      "code": "DEMO-PRINT-01",
+      "name": "演示机台 01",
+      "workshop": "print"
+    },
+    {
+      "code": "DEMO-PRINT-02",
+      "name": "演示机台 02",
+      "workshop": "print"
+    },
+    {
+      "code": "DEMO-BLOWN-01",
+      "name": "演示机台 01",
+      "workshop": "blown"
+    },
+    {
+      "code": "DEMO-BLOWN-02",
+      "name": "演示机台 02",
+      "workshop": "blown"
+    },
+    {
+      "code": "DEMO-BAG-01",
+      "name": "演示机台 01",
+      "workshop": "bag"
+    },
+    {
+      "code": "DEMO-BAG-02",
+      "name": "演示机台 02",
+      "workshop": "bag"
+    }
+  ]
+}

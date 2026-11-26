@@ -1,0 +1,36 @@
+{% load static %}
+{% comment %}
+  立库库位网格（2D）—— 独立页外壳（/app/wms-grid/）
+  ==========================================================================
+  内容本体在 templates/app/_wms_grid_body.html，样式 wms_grid.css，
+  脚本 wms_grid.js。改内容请改那三个文件，不要在这里复制一份。
+
+  ## 为什么是独立页（与 report / wms_screen 同一取舍）
+  它是**操作员的找货位工具**：按编号找格子、看状态。要能单独开一个窗口贴在
+  工位屏上；塞进 SPA 内容区要处理侧栏/顶栏/主题三套生命周期，而这页根本不需要侧栏。
+
+  ## 为什么只引 mes_theme.css + fonts + 本页 css
+  不 extends base.html、不引 app.css：本页与作业台并行开发，各自不互相打断。
+  代价是本页不继承作业台组件样式 —— 所有样式写在 wms_grid.css，作用域 #wmsGridPage。
+{% endcomment %}
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+{% include "app/_theme_boot.html" with key="mesMode" %}
+<meta name="csrf-token" content="{{ csrf_token }}">
+<title>库位网格 · MES</title>
+<link rel="icon" href="{% static 'img/icon-mes.svg' %}?v={{ STATIC_VERSION }}">
+<link rel="stylesheet" href="{% static 'mes_theme.css' %}?v={{ STATIC_VERSION }}">
+<link rel="stylesheet" href="{% static 'css/fonts.css' %}?v={{ STATIC_VERSION }}-noto1">
+<link rel="stylesheet" href="{% static 'vendor/material-symbols/styles.css' %}?v={{ STATIC_VERSION }}">
+<link rel="stylesheet" href="{% static 'css/wms_grid.css' %}?v={{ STATIC_VERSION }}-slots3">
+<link rel="stylesheet" href="{% static 'css/asrs_rack_form.css' %}?v={{ STATIC_VERSION }}-rackform1">
+</head>
+<body>
+{% include "app/_wms_grid_body.html" %}
+<script defer src="{% static 'js/asrs_rack_form.js' %}?v={{ STATIC_VERSION }}-rackform1"></script>
+<script defer src="{% static 'js/wms_grid.js' %}?v={{ STATIC_VERSION }}-slots9"></script>
+</body>
+</html>

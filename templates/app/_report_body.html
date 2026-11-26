@@ -1,0 +1,233 @@
+{% comment %}
+  报表壳 —— 内容本体（独立页 /app/report/ 现在用；将来 SPA 内嵌复用同一份）
+  ==========================================================================
+  契约唯一来源：docs/report_contract.md。页面只负责"把响应画出来"，
+  **不在前端另写业务口径、不给字段补含义**：
+    · 标题/副标题/期间/生成时间/范围/口径 全部取 report.*；
+    · KPI 的 label/value/unit/status/hint/definition 全部取 kpis[*]；
+    · 区块只认 kind = trend / bars / table（契约 §1 / §2）；
+    · null 一律显示 —，0 就是 0；status 不是 ok 时把后端 hint 展示出来。
+
+  ## 为什么内容抽成单独文件
+  同一块报表以后有两个宿主（独立页 + SPA 内嵌），只能有一份内容：
+    · 独立页 templates/app/report.html 用 include 引它；
+    · 将来 SPA：base.html 的分支 include 同一份 + window.MESReport.mount(root)。
+  复制一份到宿主里，改一处忘另一处 —— 这是本项目反复踩过的坑。
+
+  ## data-report / data-days 是默认值，不是唯一来源
+  JS 启动时按「显式 opts > URL（?r=&days=）> 本节点 data-* > 契约默认」决定首次加载；
+  URL 里的非法值回落到默认（仓库 / 30 天）。深链直接带 ?r=production&days=90 可直达。
+
+  ## 加载中占位
+  容器里先放"正在加载"，JS 取到数据后整体替换；接口失败且从没成功过时换成可读空态，
+  **不白屏**、也不拿 0 冒充数据（契约 §4）。
+
+  ## 本页有两个"会写服务端"的东西（2026-10-29 加）
+  · 导出 CSV：只导**数据**，不改任何配置，但会把当前筛选条件（days / stale_days）钉进 URL；
+  · 呆滞阈值「保存」：**唯一**会写服务端的控件（PUT /api/v1/reports/settings/，仅管理员），
+    改的是全站默认值，影响所有人 —— 所以它有独立的设置块造型 + 常驻说明行，
+    不许做成"点一下即时生效"的下拉（那样每按一次键就改一次别人的报表）。
+  两者都不嵌 SPA：本页仍是独立整页（href 跳转），这是 report.html 的设计前提。
+{% endcomment %}
+<div id="reportPage" data-report="warehouse" data-days="30">
+
+  <!-- ===================== 页头：标题 / 期间 / 生成时间 / 范围 / 口径 ===================== -->
+  <header class="rpt-head">
+    <div class="rpt-head-top">
+      <div class="rpt-head-title">
+        <!-- 独立页没有侧边栏，必须给一条回作业台的路：报表是"看完就走"的页面，
+             用户按浏览器后退会回到登录前的页面（replaceState 不产生历史记录）。
+             打印时隐藏（见 report.css @media print）。 -->
+        <a class="rpt-back" href="/app/" title="返回作业台">
+          <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>作业台
+        </a>
+        <h1 class="rpt-title" id="rptTitle">报表</h1>
+        <p class="rpt-sub" id="rptSubtitle">仓储 · 生产</p>
+      </div>
+      <dl class="rpt-meta">
+        <div class="rpt-meta-item">
+          <dt>期间</dt>
+          <dd id="rptPeriod">—</dd>
+        </div>
+        <div class="rpt-meta-item">
+          <dt>生成时间</dt>
+          <dd id="rptGenerated">—</dd>
+        </div>
+        <div class="rpt-meta-item">
+          <dt>范围</dt>
+          <dd id="rptScope">—</dd>
+        </div>
+      </dl>
+    </div>
+
+    <div class="rpt-head-bar">
+      <!-- 操作区：打印时整块隐藏（见 report.css 的 @media print） -->
+      <div class="rpt-tools" id="rptTools">
+        <div class="rpt-seg" role="group" aria-label="报表切换">
+          <button type="button" class="rpt-seg-btn is-on" data-rpt-code="warehouse"
+                  aria-pressed="true">仓储</button>
+          <button type="button" class="rpt-seg-btn" data-rpt-code="production"
+                  aria-pressed="false">生产</button>
+        </div>
+        <div class="rpt-seg" role="group" aria-label="时间窗">
+          <button type="button" class="rpt-seg-btn" data-rpt-days="7"
+                  aria-pressed="false">7 天</button>
+          <button type="button" class="rpt-seg-btn is-on" data-rpt-days="30"
+                  aria-pressed="true">30 天</button>
+          <button type="button" class="rpt-seg-btn" data-rpt-days="90"
+                  aria-pressed="false">90 天</button>
+        </div>
+        <!-- 呆滞阈值（仅仓储报表）= 「判定规则」，上面那排分段按钮 = 「这一屏看什么」。
+             两者都必须能一眼区分，否则用户会把"看 90 天"当成"呆滞从 30 天变 90 天"，
+             数字一变就没法解释（后端 reports.py 的 _int_stale_days 也写明两者不可合并）。
+             区分手段有三层，不靠悬停（触摸屏没有 hover）：
+               ① 造型：这一块是**带边框+底色的设置块**，不像分段按钮那样是筛选项；
+               ② 标记：标签旁一枚「全站」小徽标 —— 说清"改这里影响所有人"；
+               ③ 文案：块下方 #rptStaleHint 常驻一行说明（不隐藏、不只放 title）。
+             ## 为什么不是 number input（2026-10-29 第二轮改，触摸屏判据）
+             真机是**车间工控机 1366×768 + 手指操作**。`type=number` 的原生上下箭头热区
+             只有约 12px —— 低于触摸最小热区 44px 就是不合格（不是偏好，是硬判据）。
+             所以：`type=text` + `inputmode=numeric` + `pattern="[0-9]*"`
+             （触摸屏弹数字键盘，原生小箭头消失，不再和我们的按钮抢位置），
+             并配四个 44×44 的步进按钮 −5 / −1 / +1 / +5。
+             ## 步进按钮只改数字，不改库（这条是这轮的红线）
+             点 ± 只动输入框里的值，**绝不自动发 PUT**：
+             全站默认值改到一半（45→4）就被写进库，影响所有人的报表 —— 这是明确否掉的形态。
+             写入仍然只由「保存」触发一次。
+             ## 为什么不做长按连续加减、也不做滑块
+             长按在触摸屏上会跟页面滚动/文字选中打架（按住不放等于同时做了两件事）；
+             滑块没有精确值（阈值是个确定的整数，滑到 44 还是 45 全靠手感），
+             而且滑块两端标签在小屏上挤不下。四个按钮的代价是最多按几下，收益是"所见即所值"。
+             ## 边界为什么是"按钮禁用"而不是"点了不动"
+             到 365 还能点、但数字不变，用户会判定"按钮坏了"并反复点。
+             禁用即把边界画出来（样式上也变灰+虚线边框）。夹取发生在点击时，
+             min/max 来自 GET /settings/，不写死 1/365。
+             ## 为什么模板里先渲染成可见（而不是 hidden）
+             本页默认报表就是仓储（data-report="warehouse"），先把控件渲染出来，
+             "脚本没加载/加载慢"时它也是对的；只有切到生产报表才由 JS 收起。
+             反过来（模板里 hidden，等 JS 打开）会多出一个"控件凭空出现"的闪烁，
+             而且脚本一旦挂了，仓储报表页上就彻底没有这个设置入口。
+             ## 保存按钮与步进按钮为什么默认 disabled
+             这是**无 JS 兜底**：脚本挂了没有 PUT/夹取逻辑，按钮必须看起来"不可用"，
+             而不是"点了没反应"（点了没反应的按钮会被当成系统坏了反复点）。
+             JS 挂载后按权限与边界打开；403 会再关回去。 -->
+        <div class="rpt-stale" id="rptStaleBox">
+          <!-- 第一行只说"这是什么"：标题 + 全站标记。控件行单独一行，
+               给四个 44px 按钮留出宽度（挤在一行会掉到第二行，反而更乱）。 -->
+          <div class="rpt-stale-head">
+            <label class="rpt-stale-label" for="rptStaleInput">呆滞阈值</label>
+            <span class="rpt-stale-tag" title="这是全站默认值，改了对所有人生效">全站</span>
+          </div>
+          <div class="rpt-stale-row">
+            <!-- 四个步进按钮：<button type=button> 键盘天然可达（Tab + Enter/Space）。
+                 aria-label 写"减少 5 天"而不是"−5"：读屏念"减五"没有语义，念"减少 5 天"才是意图。 -->
+            <button type="button" class="rpt-step" id="rptStaleDec5" disabled
+                    aria-label="减少 5 天" title="减少 5 天">−5</button>
+            <button type="button" class="rpt-step" id="rptStaleDec1" disabled
+                    aria-label="减少 1 天" title="减少 1 天">−1</button>
+            <!-- type=text + inputmode=numeric：弹数字键盘、无原生箭头；
+                 min/max 在 text 类型下浏览器不校验，留着是**声明用途**，
+                 真正的夹取在 report.js 的 stepStale()（后端 min/max 为准）。
+                 pattern 只影响表单校验提示，不阻止输入（非法值由前端校验文案兜住）。 -->
+            <input class="rpt-input" id="rptStaleInput" type="text" inputmode="numeric"
+                   pattern="[0-9]*" min="1" max="365" value="30" autocomplete="off"
+                   aria-describedby="rptStaleHint"
+                   title="最近多少天内没有出库流水算呆滞，范围 1–365 天（只影响仓储报表）">
+            <span class="rpt-stale-unit">天</span>
+            <button type="button" class="rpt-step" id="rptStaleInc1" disabled
+                    aria-label="增加 1 天" title="增加 1 天">+1</button>
+            <button type="button" class="rpt-step" id="rptStaleInc5" disabled
+                    aria-label="增加 5 天" title="增加 5 天">+5</button>
+            <button type="button" class="rpt-btn rpt-btn-touch" id="rptStaleSave" disabled
+                    title="保存为全站默认值（需要管理员）；保存后就地重载报表，不整页刷新">保存</button>
+          </div>
+        </div>
+        <button type="button" class="rpt-btn" id="rptRefresh">刷新</button>
+        <!-- CSV：导的是**接口按当前筛选条件算的同源长表**（区块/指标/数值/单位），
+             不是前端把屏幕上的表格再拼一遍 —— 前端拼一份、后端拼一份，早晚两份数不一致。
+             触发方式用 <a download>（空值让后端 Content-Disposition 决定文件名），
+             **不用 fetch + Blob**：整表要进内存，而且保存对话框行为在 Blob 与下载之间不一样。
+             数据未到 / 生产报表时由 JS 置 disabled；脚本没加载时它保持 disabled（模板里就是
+             disabled），配合下面的小字说明，用户看得出"不可用"而不是"点了没反应"。 -->
+        <div class="rpt-export">
+          <button type="button" class="rpt-btn" id="rptExport" disabled
+                  title="导出当前筛选条件下的数据（UTF-8 CSV）">导出 CSV</button>
+          <!-- 常驻小字：导的是"屏幕上这一份"，不是全量。不靠 title，触摸屏读不到。 -->
+          <span class="rpt-export-cap" id="rptExportCap">导出的是当前筛选条件下的数据</span>
+        </div>
+        <button type="button" class="rpt-btn" id="rptPrint">打印</button>
+        <!-- 导出/保存的短提示（3 秒后自动收，避免用全局弹窗打断阅读）。
+             data-tone 由 JS 置 info / ok / warn：成功提示不该用告警色。 -->
+        <span class="rpt-toast" id="rptToast" role="status" aria-live="polite"
+              data-tone="info" hidden></span>
+      </div>
+      <!-- 页面级口径随响应下发；展开后占一整行，避免挤压操作区。 -->
+      <details class="rpt-defs" id="rptDefsBox">
+        <summary>口径</summary>
+        <ul class="rpt-defs-list" id="rptDefs">
+          <li class="rpt-def-item">接口未返回页面级口径；每个指标卡内仍有「口径」可展开。</li>
+        </ul>
+      </details>
+    </div>
+
+    <!-- 呆滞阈值常驻说明行：放在操作区**下面一整行**，因为它的文案会长到两三句
+         （保存结果 / 权限被拒 / 非法值 / 本次生效值来自 URL 参数），塞进设置块里会挤成一团。
+         role=status + aria-live：保存后屏幕阅读器能读到"已保存，改为 45 天"。
+         首屏文案必须是**静态可读**的：脚本没加载时这行也成立，不是空白占位。 -->
+    <p class="rpt-tool-hint" id="rptStaleHint" data-tone="info" role="status" aria-live="polite"
+       >呆滞阈值：判定「最近多少天没有出库算呆滞」，范围 1–365 天，只影响仓储报表；
+      它与上面「看多少天趋势」是两个独立参数。保存需要管理员权限，未启用 JavaScript 时可直接用地址参数
+      ?stale_days=45 临时指定。</p>
+
+    <!-- 无 JS 兜底说明：不是重复上面那行，而是明确告诉用户"按钮为什么是灰的"。
+         有 JS 时这段整体不渲染（<noscript> 在脚本启用时被浏览器丢弃）。 -->
+    <noscript>
+      <p class="rpt-nojs">未启用 JavaScript：本页取数与导出都需要脚本，「导出 CSV」与「保存」按钮保持禁用状态。
+        如需下载，可直接访问 /api/v1/reports/warehouse/?days=30&amp;stale_days=30&amp;format=csv。</p>
+    </noscript>
+  </header>
+
+  <!-- ===================== 中断横幅（保留上次成功数据时出现） ===================== -->
+  <!-- 与 warnings 分开：这是"数据是旧的"的页面级状态，不是接口下发的口径提示；
+       混在一起会被下一次成功响应的 warnings 覆盖掉，用户就看不出数据停在几点。 -->
+  <div class="rpt-banner" id="rptBanner" role="alert" hidden>
+    <span class="material-symbols-outlined" aria-hidden="true">cloud_off</span>
+    <span id="rptBannerText">数据中断</span>
+  </div>
+
+  <!-- ===================== 接口下发的 warnings ===================== -->
+  <div class="rpt-warnings" id="rptWarnings" role="status" aria-live="polite" hidden></div>
+
+  <!-- ===================== KPI ===================== -->
+  <section class="rpt-section" aria-labelledby="rptKpiTitle">
+    <h2 class="rpt-section-title" id="rptKpiTitle">关键指标</h2>
+    <div class="rpt-kpis" id="rptKpis">
+      <div class="rpt-empty">
+        <span class="material-symbols-outlined" aria-hidden="true">hourglass_top</span>
+        <p class="rpt-empty-title">正在加载指标…</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== 区块（trend / bars / table 由响应决定） ===================== -->
+  <!-- 区块种类和数量随报表不同（仓储 3 块、生产 4 块，契约 §2），
+       所以这里是**一个容器**由 JS 按块渲染，而不是在模板里写死三块 ——
+       写死就会出现"生产报表多出来那块没地方放"。 -->
+  <section class="rpt-section" aria-labelledby="rptBlocksTitle">
+    <h2 class="rpt-section-title" id="rptBlocksTitle">趋势与明细</h2>
+    <div class="rpt-blocks" id="rptBlocks">
+      <div class="rpt-empty">
+        <span class="material-symbols-outlined" aria-hidden="true">hourglass_top</span>
+        <p class="rpt-empty-title">正在加载区块…</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== 页脚说明 ===================== -->
+  <footer class="rpt-foot">
+    <p id="rptFootNote">说明：报表不是实时页，不自动刷新，只有手动「刷新」；窗口与生成时间见页头。
+      <b>—</b> 表示不可计算或无数据，<b>0</b> 表示确实为 0；混合单位的量按项目口径直接求和、不做换算。
+      每个数字的业务口径由接口随响应下发，可在指标卡与页头「口径」中展开。</p>
+  </footer>
+
+</div>

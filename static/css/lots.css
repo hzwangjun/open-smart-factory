@@ -1,0 +1,28 @@
+/* 批次追溯（2026-11-18）—— 只补布局，组件全用 app.css 既有
+   .panel / .tbl / .seg / .badge / .empty。颜色走 token，不写死 hex。 */
+.lots-page { display: flex; flex-direction: column;
+  gap: var(--gap-card, 12px); min-height: 0; }
+/* 顶栏与视图切换是固定条：内容再长也不许压它（ui_spec §5.1 铁律一） */
+.lots-top { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.lots-top h2 { margin: 0; font-size: var(--ui-fs-lg, 16px); font-weight: 500; }
+.lots-page .grow { flex: 1; }
+.lots-view { display: flex; flex-direction: column; gap: var(--gap-card, 12px); }
+.lots-view[hidden] { display: none; }
+/* 筛选条：一行排开，窄屏换行。控件高走 token（32px 默认档） */
+.lots-filters { display: flex; flex-wrap: wrap; gap: var(--ui-sp-3, 12px);
+  align-items: flex-end; padding: 4px 0; }
+.lots-f { display: flex; flex-direction: column; gap: 4px;
+  font-size: var(--ui-fs-xs, 12px); color: var(--text-2); }
+.lots-f select, .lots-f input { height: var(--ui-ctrl-h, 32px);
+  border: 1px solid var(--line); border-radius: var(--ui-radius, 6px);
+  background: var(--panel); color: var(--text);
+  font-size: var(--ui-fs-sm, 13px); padding: 0 8px; font-family: inherit; }
+.lots-f-kw input { min-width: 200px; }
+.lots-f select:focus, .lots-f input:focus {
+  outline: none; border-color: var(--accent); }
+/* 谱系断点：明确列出缺什么，不静默省略 */
+.trace-gaps { margin-top: 8px; padding: 8px 12px;
+  background: var(--warn-bg, #fdf2e2); border-radius: var(--ui-radius, 6px);
+  font-size: var(--ui-fs-xs, 12px); color: var(--text-2); }
+.trace-gaps ul { margin: 6px 0 0 16px; padding: 0; }
+.trace-gaps li { line-height: 1.7; }

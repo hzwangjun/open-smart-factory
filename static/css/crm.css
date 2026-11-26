@@ -1,0 +1,74 @@
+.crm-workspace{display:flex;flex-direction:column;gap:16px;color:var(--text)}
+.crm-workspace [data-main]{display:grid;gap:16px}
+.crm-workspace .crm-head,.crm-workspace .crm-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.crm-workspace .crm-head{justify-content:space-between}.crm-workspace h2{font-size:18px}.crm-workspace h3{font-size:14px;margin-bottom:12px}
+.crm-workspace .crm-filter{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.crm-workspace .crm-filter label{display:flex;gap:6px;align-items:center;font-size:12px}
+.crm-workspace .crm-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.crm-workspace .crm-kpi{padding:16px}.crm-workspace .crm-kpi strong{display:block;font-size:26px;margin-top:8px;font-variant-numeric:tabular-nums}.crm-workspace .crm-kpi span{font-size:12px;color:var(--text-2)}
+.crm-workspace .crm-charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.crm-workspace .crm-chart{height:280px;min-width:0}.crm-workspace .crm-chart-panel{padding:16px}.crm-workspace .crm-error{color:var(--danger);padding:12px}.crm-workspace .crm-note{color:var(--text-2);font-size:12px;line-height:1.7}.crm-workspace .crm-body{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}.crm-workspace .crm-body.has-detail{grid-template-columns:minmax(300px,1fr) minmax(320px,430px)}
+.crm-workspace .crm-list,.crm-workspace .crm-detail{padding:16px;min-width:0;overflow:auto}.crm-workspace .crm-detail{position:sticky;top:70px;max-height:calc(100vh - 100px)}.crm-workspace table{width:100%;border-collapse:collapse;font-size:13px}.crm-workspace th,.crm-workspace td{padding:10px 8px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}.crm-workspace th{color:var(--text-2);font-weight:500;white-space:nowrap}.crm-workspace .crm-form{display:grid;gap:12px}.crm-workspace .crm-form label{display:grid;gap:5px;font-size:12px;color:var(--text-2)}.crm-workspace .crm-form input,.crm-workspace .crm-form select,.crm-workspace .crm-form textarea{width:100%;min-width:0}.crm-workspace .crm-form textarea{min-height:80px}.crm-workspace .crm-form .btn{justify-self:start}.crm-workspace .crm-board{display:grid;grid-template-columns:repeat(5,minmax(180px,1fr));gap:10px;overflow:auto}.crm-workspace .crm-column{padding:12px;background:var(--panel-2);border-radius:var(--radius-default,6px)}.crm-workspace .crm-card{display:block;text-align:left;width:100%;padding:12px;margin-bottom:8px;background:var(--panel);border:1px solid var(--line);border-radius:6px;color:var(--text);cursor:pointer}.crm-workspace .crm-card small{display:block;margin-top:6px;color:var(--text-2)}
+.crm-workspace .crm-lines{display:grid;gap:10px}.crm-workspace .crm-quote-line{padding:12px;background:var(--panel-2);border-radius:6px;display:grid;gap:8px}.crm-workspace .crm-two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.crm-workspace .crm-history{padding-left:20px;font-size:12px;line-height:1.8}.crm-workspace .crm-empty{padding:36px;text-align:center;color:var(--text-2)}
+/* 客户详情抽屉（2026-11-12）：改用统一 `.modal-box.is-drawer`，原生 `dialog.crm-customer`
+   规则已删（实测 grep 命中 0）。**820px** 而不是默认 460px：
+   订单/收款要做成 5 列表格（单号 / 金额 / 已发-数量 / 交期 / 状态），
+   620px 时「已发 / 数量」和状态列会被挤到换行，纵向就没法比了。
+   用属性作用域覆盖，不改 `is-drawer` 的默认值 —— 生产设备详情抽屉仍在用 460。 */
+.modal-box.is-drawer[data-crm-drawer]{width:min(820px,94vw)}
+/* 单据表：铺满抽屉宽度（列宽由 .tw-* 给，见 ui_spec §3.2），数字右对齐且不换行 */
+.modal-box.is-drawer[data-crm-drawer] .crm-docs{width:100%}
+.modal-box.is-drawer[data-crm-drawer] .crm-docs .crm-num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.modal-box.is-drawer[data-crm-drawer] .crm-docs td{padding:6px 8px}
+/* 流水文本（商机 / 跟进 / 售后）：主信息靠左、次信息靠右，一条一行 */
+.modal-box.is-drawer[data-crm-drawer] .crm-rec{display:flex;gap:12px;align-items:baseline;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line);font-size:13px}
+.modal-box.is-drawer[data-crm-drawer] .crm-rec:last-child{border-bottom:0}
+.modal-box.is-drawer[data-crm-drawer] .crm-rec b{font-weight:500}
+.modal-box.is-drawer[data-crm-drawer] .crm-rec span{color:var(--text-2);font-size:12px;white-space:nowrap}
+/* 左边缘拖拽手柄（2026-11-12）：与 `.trace-grip` **同形**（6px 热区 + 2px×44px 竖条），
+   数值一致是刻意的 —— 两个抽屉拖起来手感必须一样。
+   作用域压在客户详情抽屉内，不动追溯抽屉那条全局规则（那是别人的代码，合并条件见 ui_spec §3.3）。 */
+.modal-box.is-drawer[data-crm-drawer] .drawer-grip{position:absolute;left:0;top:0;bottom:0;width:6px;cursor:col-resize;z-index:2}
+.modal-box.is-drawer[data-crm-drawer] .drawer-grip::after{content:"";position:absolute;left:2px;top:16px;width:2px;height:40px;border-radius:var(--ui-radius-sm);background:var(--line-strong);opacity:.55}
+/* 动效必须**在 no-preference 里**且**只用 token 时长/曲线**（check_motion 的判据）。
+   注意这里与 `.trace-grip` 的 `.12s` 差 20ms —— 那条是存量欠账（在 BASELINE 里），
+   新写的这条必须走 `--ui-dur-fast`，否则门禁当场判红。 */
+@media (prefers-reduced-motion: no-preference){
+  .modal-box.is-drawer[data-crm-drawer] .drawer-grip::after{transition:background var(--ui-dur-fast) var(--ui-ease-out)}
+}
+.modal-box.is-drawer[data-crm-drawer] .drawer-grip:hover::after,
+.modal-box.is-drawer[data-crm-drawer] .drawer-grip:focus-visible::after{background:var(--accent);opacity:1}
+.modal-box.is-drawer[data-crm-drawer] .drawer-grip:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+/* ---------- 抽屉内布局收紧（2026-11-12 用户反馈「几个模块布局要优化」）----------
+   原来 5 个面板竖向等距排列：每个 16px padding + 16px gap，
+   三个空面板（商机/跟进/售后）光「标题 + 暂无记录」就吃掉约 200px，
+   而真正要看的订单表反而被推得很长、要滚。 */
+.modal-box.is-drawer[data-crm-drawer] .crm-workspace{gap:12px}
+.modal-box.is-drawer[data-crm-drawer] .crm-chart-panel{padding:12px}
+.modal-box.is-drawer[data-crm-drawer] .crm-chart-panel>summary{padding:2px 0;font-size:13px;font-weight:600}
+.modal-box.is-drawer[data-crm-drawer] .crm-chart-panel .crm-note{margin:4px 0 0}
+/* 三个流水面板两列：820px 宽下每列约 370，放「主信息 + 次信息」刚好 */
+.modal-box.is-drawer[data-crm-drawer] .crm-rec-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;align-items:start}
+/* 单据表一行不换行：换行后行高不一致，纵向就没法比了 */
+.modal-box.is-drawer[data-crm-drawer] .crm-docs td{white-space:nowrap}
+
+/* ---------- 宽度自适应（2026-11-12 用户反馈「只是把组件放大了」）----------
+   症状：抽屉一拉宽，「状态」被推到最右边、中间一大片空白；输入框被拉成超长条。
+   根因：列宽写死 px（tw-150 之类）+ 表格 width:100%，多出来的宽度全被最后一列吃掉。
+   做法三条：
+     · 表格列宽改**百分比** → 宽抽屉下等比放大，数字右对齐仍贴列右缘；
+     · 表格给 min-width → 窄到放不下就横向滚动（.tbl-wrap 已支持），不挤成一列一个字；
+     · 表单/流水面板改 **auto-fit 网格** → 宽度变化时**换列数**，不是把单个控件拉长。 */
+.modal-box.is-drawer[data-crm-drawer] .crm-docs{min-width:560px}
+.modal-box.is-drawer[data-crm-drawer] .crm-docs.is-order th:nth-child(1){width:22%}
+.modal-box.is-drawer[data-crm-drawer] .crm-docs.is-order th:nth-child(2){width:16%}
+.modal-box.is-drawer[data-crm-drawer] .crm-docs.is-order th:nth-child(3){width:26%}
+.modal-box.is-drawer[data-crm-drawer] .crm-docs.is-order th:nth-child(4){width:20%}
+.modal-box.is-drawer[data-crm-drawer] .crm-docs.is-order th:nth-child(5){width:16%}
+.modal-box.is-drawer[data-crm-drawer] .crm-docs.is-receipt th:nth-child(1){width:28%}
+.modal-box.is-drawer[data-crm-drawer] .crm-docs.is-receipt th:nth-child(2){width:16%}
+.modal-box.is-drawer[data-crm-drawer] .crm-docs.is-receipt th:nth-child(3){width:18%}
+.modal-box.is-drawer[data-crm-drawer] .crm-docs.is-receipt th:nth-child(4){width:38%}
+/* 表单一格最小 200：820 宽下 3~4 列，480 宽下 2 列，1400 宽下仍 4 列（不会变成 6 个超长输入框） */
+.modal-box.is-drawer[data-crm-drawer] .crm-form{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.modal-box.is-drawer[data-crm-drawer] .crm-form label{min-width:0}
+.modal-box.is-drawer[data-crm-drawer] .crm-form>.btn{grid-column:1/-1;justify-self:start}
+.modal-box.is-drawer[data-crm-drawer] .crm-form>.crm-two{grid-column:1/-1;grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
+@media(max-width:1000px){.crm-workspace .crm-body.has-detail{grid-template-columns:1fr}.crm-workspace .crm-detail{position:static;max-height:none}.crm-workspace .crm-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:650px){.crm-workspace .crm-charts{grid-template-columns:1fr}.crm-workspace .crm-filter label{flex-wrap:wrap}}

@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>扫码入库 · Open Smart-Factory</title>
+<!-- 独立极简页（不 extends base.html）：
+     手机扫码打开，要求"一眼看清 + 一下点完"。
+     样式内联在这个文件里而不进 static/css —— 它只有这一页用，
+     单独开一个 .scan-* 前缀会多一套页面私有词汇（见 docs/ui_spec.md §6
+     的前缀登记守卫），而这一页永远不会出现在 SPA 里。 -->
+<style>
+  :root {
+    --bg: #0f172a; --card: #ffffff; --text: #1f2937; --muted: #6b7280;
+    --line: #e5e7eb; --accent: #2563eb; --ok: #15803d; --warn: #b45309;
+    --err: #b91c1c; --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 16px 14px calc(24px + env(safe-area-inset-bottom));
+    font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI",
+          "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: #f3f4f6; color: var(--text);
+    -webkit-text-size-adjust: 100%;
+  }
+  .wrap { max-width: 520px; margin: 0 auto; }
+  .hd { display: flex; align-items: center; gap: 8px; margin: 4px 0 14px; }
+  .hd b { font-size: 17px; }
+  .hd span { color: var(--muted); font-size: 12px; margin-left: auto; }
+  .card {
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 16px; margin-bottom: 14px;
+    box-shadow: 0 1px 2px rgba(16, 24, 40, .05);
+  }
+  .kv { display: flex; gap: 12px; padding: 7px 0; border-bottom: 1px dashed var(--line); }
+  .kv:last-child { border-bottom: 0; }
+  .kv em { font-style: normal; color: var(--muted); min-width: 76px; font-size: 13px; }
+  .kv b { font-weight: 600; word-break: break-all; }
+  .big { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .big small { font-size: 14px; font-weight: 500; color: var(--muted); margin-left: 4px; }
+  .state { display: inline-block; padding: 3px 10px; border-radius: 999px;
+           font-size: 12px; font-weight: 600; }
+  .state.ok { background: #e8f6ee; color: var(--ok); }
+  .state.warn { background: #fdf2e2; color: var(--warn); }
+  .state.err { background: #fdeaea; color: var(--err); }
+  .btn {
+    width: 100%; padding: 14px 16px; margin-top: 14px; border: 0;
+    border-radius: 10px; background: var(--accent); color: #fff;
+    font-size: 16px; font-weight: 600;
+  }
+  .btn:disabled { opacity: .55; }
+  .btn.ghost { background: #fff; color: var(--text); border: 1px solid var(--line); }
+  .msg { margin-top: 12px; padding: 12px 14px; border-radius: 10px; font-size: 14px; }
+  .msg.ok { background: #e8f6ee; color: #14532d; }
+  .msg.err { background: #fdeaea; color: #7f1d1d; }
+  .tip { color: var(--muted); font-size: 12px; margin-top: 10px; line-height: 1.7; }
+  .empty { text-align: center; padding: 40px 16px; }
+  .empty .ic { font-size: 40px; }
+</style>
+</head>
+<body>
+<!-- 回到现场作业台（2026-11-18 整合）：三个扫码页原本各自独立，
+     现在统一从一个入口进出。用 <a> 而不是按钮：它是导航，不是动作。
+     未登录时 /h5/ 会跳登录页，这是预期 —— 作业台需要权限，
+     而本页（令牌页）不需要，两者的登录要求本来就不同。 -->
+<a class="back-h5" href="/h5/">← 作业台</a>
+<style>
+  /* 内联：与这三个页的既有做法一致，不开新前缀（class-prefix 守卫） */
+  .back-h5{display:inline-block;margin:0 0 10px 2px;padding:4px 2px;
+    color:#2563eb;font:13px/1.4 -apple-system,"Microsoft YaHei",sans-serif;
+    text-decoration:none}
+</style>
+<div class="wrap">
+
+{% if invalid %}
+  <div class="card empty">
+    <div class="ic">⛔</div>
+    <p><b>这个二维码打不开</b></p>
+    <p class="tip">
+      链接已失效（有效期 7 天）或被修改过。请让办公室重新打印一张，
+      或直接在系统里打开该报工记录重新生成。
+    </p>
+  </div>
+{% else %}
+  <div class="hd">
+    <b>入库确认</b>
+    <span>Open Smart-Factory</span>
+  </div>
+
+  <div class="card">
+    <div class="kv"><em>产品</em><b>{{ info.product }}<br>
+      <span style="color:var(--muted);font-weight:400">{{ info.product_code }}</span></b></div>
+    <div class="kv"><em>来源单据</em><b>{{ info.wo_no }}{% if info.order_no %}
+      <br><span style="color:var(--muted);font-weight:400">订单 {{ info.order_no }}</span>{% endif %}</b></div>
+    <div class="kv"><em>派工单</em><b>{{ info.dispatch_no }}{% if info.step_name %}
+      <span style="color:var(--muted)"> · {{ info.step_name }}</span>{% endif %}</b></div>
+    <div class="kv"><em>报工时间</em><b>{{ info.reported_at }}{% if info.operator %}
+      <span style="color:var(--muted)"> · {{ info.operator }}</span>{% endif %}</b></div>
+  </div>
+
+  <div class="card">
+    <div class="kv"><em>报工数量</em>
+      <b><span class="big">{{ info.good_qty }}</span><small>{{ info.unit }}</small></b></div>
+    <div class="kv"><em>报废</em><b>{{ info.scrap_qty }} {{ info.unit }}</b></div>
+    <div class="kv"><em>入库仓</em><b>{{ info.warehouse }}
+      {% if info.warehouse_code %}<span style="color:var(--muted)">（{{ info.warehouse_code }}）</span>{% endif %}</b></div>
+    <div class="kv"><em>入库单</em><b>
+      {% if info.inbound_no %}
+        {{ info.inbound_no }}
+        <span class="state {% if info.inbound_done %}ok{% else %}warn{% endif %}">{{ info.inbound_status }}</span>
+      {% else %}
+        <span class="state warn">尚未生成</span>
+      {% endif %}
+    </b></div>
+  </div>
+
+  {% if info.inbound_done %}
+    <div class="msg ok">✓ 这批已经入库完成，无需再确认。</div>
+  {% elif not info.can_confirm %}
+    <div class="msg err">
+      还没有生成入库单 —— 这张报工所属派工单尚未完工。完工后回来重新扫这张码即可。
+    </div>
+  {% else %}
+    <div class="card">
+      <div class="kv"><em>操作人</em><b>
+        <input autocomplete="off" id="actor" inputmode="text" placeholder="可选：填你的名字"
+               style="width:100%;border:1px solid var(--line);border-radius:8px;
+                      padding:10px 12px;font-size:15px">
+      </b></div>
+      <button class="btn" id="doReceive">确认入库</button>
+      <div class="tip">
+        点一下就把这批货记入库（{{ info.warehouse }}）。
+        本版扫码即完成上架；接 WCS 后会改成"扫码只确认收货，上架由叉车任务完成"。
+      </div>
+    </div>
+  {% endif %}
+
+  <div class="msg" id="msg" style="display:none"></div>
+{% endif %}
+
+</div>
+
+{% if not invalid and info.can_confirm %}
+<script>
+(function () {
+  var btn = document.getElementById("doReceive");
+  var msg = document.getElementById("msg");
+  function show(kind, text) {
+    msg.style.display = "block";
+    msg.className = "msg " + kind;
+    msg.textContent = text;
+  }
+  btn.addEventListener("click", function () {
+    /* 连点保护：入库是写操作，网络慢的时候用户会连点，
+       重复请求虽然被后端幂等挡住，但会让界面看起来"点了两次"。 */
+    if (btn.disabled) return;
+    btn.disabled = true;
+    btn.textContent = "入库中…";
+    fetch("{% url 'scan-report-receive' token %}", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ actor: (document.getElementById("actor") || {}).value || "" })
+    }).then(function (r) { return r.json().then(function (d) { return [r.ok, d]; }); })
+      .then(function (pair) {
+        var ok = pair[0], d = pair[1];
+        if (ok) {
+          show("ok", "✓ " + (d.message || "已入库"));
+          btn.textContent = "已入库";
+        } else {
+          show("err", d.detail || d.message || "入库失败");
+          btn.disabled = false;
+          btn.textContent = "重试";
+        }
+      })
+      .catch(function (e) {
+        show("err", "网络错误：" + e.message);
+        btn.disabled = false;
+        btn.textContent = "重试";
+      });
+  });
+})();
+</script>
+{% endif %}
+</body>
+</html>

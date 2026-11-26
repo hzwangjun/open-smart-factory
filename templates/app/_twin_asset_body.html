@@ -1,0 +1,107 @@
+<dialog id="assetTools" class="runtime-workbench asset-tools" aria-label="模型工具"><!-- header 兼作拖动条（2026-10-28）：tabindex="0" 让它可键盘聚焦
+     （方向键 ±16px、Shift ±4px 平移），拖动/双击复位逻辑在 twin_workbench.js 的
+     bindDialogDrag()。写在标签上而不是只在 JS 里设，是因为纯键盘用户在没有 JS 的
+     一瞬间也能聚焦；title 说明"这里能拖"，触摸屏看不到 cursor 提示。 --><header class="asset-tools-header" tabindex="0" title="拖动可移动窗口 · 双击回到居中 · 方向键微调"><strong id="assetToolsTitle">模型工具</strong><button id="assetToolsClose" type="button">返回画布</button></header>
+<div class="asset-context"><div class="asset-picker"><label for="asset">当前模型</label><select id="asset" aria-describedby="assetSummary"><option value="">正在加载模型…</option></select><p id="assetSummary" class="asset-summary"></p></div><div class="asset-search"><label for="assetSearch">查找模型</label><input autocomplete="off" id="assetSearch" placeholder="输入编码或名称"><button id="refresh" type="button">刷新</button></div><button id="openSceneEditor" type="button" class="primary">画布建模</button><button id="startImport" type="button">导入新模型</button></div>
+<nav class="workflow-tabs" role="tablist" aria-label="模型配置流程"><button type="button" role="tab" id="tab-import" data-stage="import" aria-controls="stage-import" aria-selected="true">1 · 导入与版本</button><!-- 「生成结果」是画布「生成并预览」之后的**确认步骤**，不是一个独立的编号阶段：
+     它承接导入，确认后就进入 2 · 组件与数据。放在导入之后、编号不占位，
+     免得让人以为流程变成四步。（2026-10-28 新增）
+     注意：本段 markup 只在这一处 dialog 里用，而 `.asset-tools .workflow-tabs` 是
+     display:none —— 这排 tab 实际不显示，但它必须存在：stage() 靠 [data-stage] 同步
+     aria-selected/tabIndex，缺一个 tab 就会出现"没有任何选中项"的无障碍矛盾状态。 -->
+<button type="button" role="tab" id="tab-result" data-stage="result" aria-controls="stage-result" aria-selected="false">生成结果 · 预览确认</button><button type="button" role="tab" id="tab-profile" data-stage="profile" aria-controls="stage-profile" aria-selected="false">2 · 组件与数据</button><button type="button" role="tab" id="tab-bind" data-stage="bind" aria-controls="stage-bind" aria-selected="false">3 · 发布与接口</button></nav>
+<div id="notice" class="notice" role="status" aria-live="polite">正在读取模型转换能力…</div><!-- 转换服务没响应时的两条辅助出口（缺陷 6，2026-10-29）：
+     ① 「重试」：转换服务启回来之后点它就继续等，不用刷整页 ——
+        刷整页会把画布上还没自动保存的编辑一起丢掉；
+     ② 「技术提示」那一行灰字：`manage.py twin_worker` 只给排查的人看，
+        主文案说的是现场能做的动作（找管理员）。两者分开，互不污染。 -->
+<button id="noticeRetry" class="btn notice-retry" type="button" hidden>重试</button>
+<p id="noticeTech" class="notice-tech" hidden></p>
+<div class="twin-workspace"><div class="workflow-config">
+<section id="stage-import" role="tabpanel" aria-labelledby="tab-import" class="card">
+  <h2>导入三维模型</h2>
+  <form id="upload">
+    <input type="hidden" name="defer_import" value="1">
+    <div class="import-primary" role="group" aria-label="模型导入">
+      <div class="import-source-switch" role="group" aria-label="模型来源"><button id="sourceUpload" type="button" aria-pressed="true">上传文件</button><button id="sourceGenerate" type="button" aria-pressed="false">AI 生成</button></div>
+      <label for="modelScope" class="import-core-label">模型用途</label>
+      <select id="modelScope" name="model_scope"><option value="device">单个设备模型</option><option value="scene">整体仓库 / 厂房场景</option></select>
+      <div id="fileSource">
+      <label for="modelFile" class="import-core-label import-file-label">模型文件 <span id="uploadLimit" class="import-limit">读取限制中…</span></label>
+      <input autocomplete="off" id="modelFile" name="file" type="file" accept=".glb,.stl,.obj,.ply,.step,.stp,.iges,.igs" aria-describedby="capabilities fileHelp" required>
+      <p id="fileHelp" class="muted" role="status" aria-live="polite"></p>
+      <p id="capabilities" class="muted" role="status">正在读取当前支持格式…</p>
+      </div>
+      <div id="generationSource" hidden>
+        <label for="generationProvider" class="import-core-label import-file-label">AI 生成服务</label><select id="generationProvider"><option value="">正在读取服务…</option></select>
+        <p id="generationProviderHint" class="muted">服务在「开放平台 → AI 接入」配置。</p>
+        <label for="generationMode">模型类型</label><select id="generationMode"><option value="3d">3D 模型</option><option value="2.5d">2.5D 浅立体模型</option></select>
+        <label for="generationPrompt">描述模型</label><textarea autocomplete="off" id="generationPrompt" rows="3" maxlength="4000" placeholder="例如：一个两层货架，宽2米、高2米、深1米；立柱和层板分别分组命名。"></textarea>
+        <p class="muted">按服务商规则计费；生成结果为示意模型，尺寸和组件需预览确认。</p>
+      </div>
+    </div>
+    <div class="row"><div><label for="versionNo">版本号</label><input autocomplete="off" id="versionNo" name="version_no" placeholder="例如 v2" maxlength="16" required></div><div><label for="units">源坐标单位</label><select id="units" name="units"><option value="mm">毫米</option><option value="cm">厘米</option><option value="m">米</option></select></div></div>
+    <button id="uploadSubmit" class="primary import-submit" type="submit" disabled>转换并预览</button>
+    <button id="generationSubmit" class="primary import-submit" type="button" hidden disabled>生成并预览</button>
+  </form>
+  <div id="generationJobs" class="generation-jobs" aria-live="polite" hidden></div>
+  <p class="muted import-next">转换完成后，在预览区确认「导入模型」，再配置和发布。</p>
+  <div class="import-guide">
+    <details id="importGuide" open>
+      <summary>轻量化参数与格式说明</summary>
+      <div class="row"><div><label for="target">目标三角形数</label><input autocomplete="off" id="target" form="upload" name="target_triangles" type="number" min="100" max="30000" value="30000"></div><div><label for="tolerance">CAD 精度（毫米）</label><input autocomplete="off" id="tolerance" form="upload" name="tolerance_mm" type="number" min="0.01" max="10" step="0.01" value="0.5"></div></div>
+      <p class="muted">面数越少，展示越轻；精度值越小，曲面越细。</p>
+      <!-- Draco 压缩（2026-10-28）：**默认不勾**。实测一份 47.5 万面的立库模型
+           9.37MB → 4.38MB（省 53.3%），没到"值得改默认"的程度；
+           而勾了之后前端必须有 DRACOLoader 才能解码（解码器已本地 vendor）。 -->
+      <label class="check"><input autocomplete="off" id="dracoCompress" form="upload" name="draco" type="checkbox">
+        Draco 压缩（体积约 -50%，浏览器端解码）</label>
+      <label for="conversionFormat">格式转换建议</label>
+      <select id="conversionFormat"><option value="cad">AutoCAD · DWG / DXF</option><option value="sketchup">SketchUp · SKP</option><option value="assembly">SolidWorks / Inventor / Creo</option><option value="bim">Revit · RVT / IFC</option><option value="mesh">FBX / OBJ / BLEND / glTF / DAE / 3DS</option><option value="direct">GLB / STL / PLY</option></select>
+      <div class="conversion-guide" aria-live="polite">
+        <p data-conversion="cad">三维 DWG → AutoCAD Mechanical（STEPOUT）→ STEP；或由支持的 CAD 软件导出 IGES。二维图需先建模。</p>
+        <p data-conversion="sketchup" hidden>上传 .skp 由**服务器直接转换**（openskp，纯 Python，不需要安装 SketchUp），保留群组/组件/图层与材质；转换后仍是 GLB，可直接轻量化与发布。</p>
+        <p data-conversion="assembly" hidden>优先导出 STEP 装配，保留组件名称与层级；IGES 作为备选。</p>
+        <p data-conversion="bim" hidden>通过 BIM 软件或插件导出 GLB，或 FBX → Blender → GLB。保留楼层分组，业务属性另行配置。</p>
+        <p data-conversion="mesh" hidden>FBX / OBJ / BLEND / glTF → Blender → GLB，内嵌贴图。DAE / 3DS 先用兼容工具转换；直接导入 OBJ 不读取外部贴图。</p>
+        <p data-conversion="direct" hidden>优先 GLB 保留分组与材质；STL / PLY 用于几何展示。GLB 使用静态模型、内嵌 PNG/JPEG，关闭 Draco / Meshopt / KTX2 压缩。</p>
+      </div>
+      <p class="muted import-budget">源文件 ≤ <strong id="guideUploadLimit">读取中…</strong>。超限先减面、缩小贴图，再转 GLB；仍超限请联系管理员。中断后需重新上传。</p>
+      <p class="muted">展示上限：设备 30MB / 3万面；整场景 100MB / 50万面。整体场景需合为一份文件。</p>
+    </details>
+  </div>
+</section>
+<!-- 生成结果 · 预览确认（2026-10-28 新增，data-stage="result"）
+     用户原话："生成并预览 页面 需要改简单一点，直接出预览效果就行，
+     现在是跳到 导入模型的 页面了"。
+     改前：画布编译完成 → onCompiled → stage('import') → 左栏切到 #stage-import，
+     也就是整张**上传表单**（文件选择 / AI 生成 / 版本号 / 源坐标单位 /
+     目标三角形数 / CAD 精度 / 「转换并预览」按钮）。对"我刚点完生成"的人来说
+     这些全是无关项，还得自己在表单里往下找确认按钮 —— 观感就是"又跳回导入了"。
+     这个阶段只留三样：结果摘要 + 主操作「确认导入」+ 次操作「去配置组件」。
+     **朴素是刻意的**：越往下越要准确，这一级是"看一眼、认一下"。
+     ⚠ 摘要只渲染后端真返回的字段（#resultSummary 由 twin_workbench.js 的
+       renderResult() 填）。version_row 目前有版本号 / 三角形数 / 状态标签，
+       没有文件大小 —— 那就不显示，绝不用占位数字凑满一行。 -->
+<section id="stage-result" role="tabpanel" aria-labelledby="tab-result" class="card" hidden>
+  <h2>生成结果 · 预览确认</h2>
+  <p class="muted">右侧预览确认外观与层级；确认导入后再配置组件并发布。</p>
+  <dl id="resultSummary" class="result-summary"></dl>
+  <div class="row"><button id="resultConfirmImport" class="primary" type="button">确认导入</button><button id="resultNextProfile" type="button">去配置组件</button></div>
+  <p id="resultHint" class="muted">确认导入后可审核发布该版本。</p>
+</section>
+<section id="stage-profile" role="tabpanel" aria-labelledby="tab-profile" class="card" hidden><div class="profile-context"><strong id="profileTarget">当前配置：整体资产</strong><button id="editWholeAsset" type="button">配置整体资产</button></div><p class="muted">点击右侧组件树选择对象；整体属性与组件配置分别保存。</p><details id="batchBinding" class="batch-binding"><summary>批量配置 · 按编码匹配 / 复用同类配置</summary>
+<p class="muted">只配置需要业务数据的设备或库位；墙体、装饰件无需绑定。复制配置保留目标各自的关联对象。</p>
+<label for="batchSearch">查找组件</label><input autocomplete="off" id="batchSearch" placeholder="组件名称或路径"><div class="row"><button type="button" id="batchSelect">选择筛选结果</button><button type="button" id="batchClear">清空选择</button><span id="batchCount" class="muted">已选 0 项</span></div><div id="batchComponents" class="batch-components"></div>
+<div class="two"><label>操作<select id="batchOperation"><option value="match">按编码关联对象</option><option value="copy">复用模板组件配置</option></select></label><label>模板组件（可选）<select id="batchTemplate"><option value="">不使用模板</option></select></label></div>
+<div id="batchMatchFields"><div class="two"><label>对象类型<select id="batchKind"><option value="machine">生产设备</option><option value="equipment">WCS仓储设备</option><option value="location">WMS库位</option><option value="device">IoT设备</option></select></label><label>组件编码来源<select id="batchField"><option value="name">组件名称</option><option value="comp_id">组件标识</option></select></label></div><label>忽略名称前缀（可选）<input autocomplete="off" id="batchPrefix" placeholder="例如 CAD_；去除后与业务编码完全匹配"></label><p class="muted">同名库位不自动关联，请在单组件配置中选择对应仓库的库位。</p></div>
+<label class="batch-check"><input autocomplete="off" id="batchOverwrite" type="checkbox">替换已有配置（默认保留）</label><div class="row"><button type="button" id="batchPreview">预览结果</button><button type="button" id="batchApply" class="primary" disabled>确认应用</button></div><p id="batchStatus" role="status" class="muted"></p><div id="batchResult" class="batch-result"></div></details>
+{% include "app/_twin_placements.html" %}
+<div id="componentDataPanel" hidden><h2>浏览层级</h2><div class="two"><label>层级类型<select id="navigationRole"><option value="">沿用模型分组</option><option value="site">厂区</option><option value="building">楼栋</option><option value="floor">楼层</option><option value="workshop">车间</option><option value="line">产线 / 工作中心</option><option value="storage_zone">库区 / 立库</option><option value="rack">货架 / 仓储单元</option><option value="device">生产 / 仓储设备</option><option value="location">库位</option><option value="module">设备模块</option><option value="part">部件</option><option value="custom">自定义层级</option></select></label><label>显示名称（可选）<input autocomplete="off" id="navigationLabel" maxlength="128" placeholder="默认使用组件名称"></label></div><label for="detailModelSearch">关联精细模型（可选）</label><input autocomplete="off" id="detailModelSearch" placeholder="搜索已发布的设备精细模型"><select id="detailModelVersion" aria-label="精细模型版本"><option value="">在当前模型内浏览</option></select><p class="muted">支持厂区→楼栋→楼层→车间→设备→部件等多级浏览。设备精细模型在进入时加载。</p><hr><h2>数据绑定</h2><label for="businessKind">业务对象</label><select id="businessKind"><option value="">不关联业务对象</option><option value="machine">生产设备</option><option value="equipment">WCS仓储设备</option><option value="location">WMS库位</option></select><div id="businessFields" hidden><label for="businessSearch">查找对象</label><input autocomplete="off" id="businessSearch" placeholder="输入设备或库位编码"><label for="businessObject">关联对象</label><select id="businessObject"><option value="">请选择</option></select><p id="businessHint" class="muted"></p></div><label for="bindingDeviceSearch">查找IoT设备</label><input autocomplete="off" id="bindingDeviceSearch" placeholder="输入设备编码"><label for="bindingDevice">IoT设备</label><select id="bindingDevice"><option value="">请选择</option></select><div id="mappingRows"></div><button id="addMapping" type="button">添加点位映射</button><label for="componentApi">组件数据接口（模型发布后可用）</label><input autocomplete="off" id="componentApi" readonly><hr></div><div class="row"><h2>静态属性</h2><button id="addProperty" type="button">添加属性</button></div><p class="muted">记录厂家、规格、编号等资产信息。</p><div id="propertyRows"></div><div class="row"><h2>展示行为</h2><button id="addBehavior" type="button">添加行为</button></div><p class="muted">使用实时点位驱动高亮、显隐或旋转；过期数据停止驱动。</p><div id="behaviorRows"></div><details id="advancedProfile"><summary>高级 JSON 配置</summary><label for="properties">资产属性 JSON</label><textarea autocomplete="off" id="properties" rows="5">{}</textarea><label for="behaviors">展示行为 JSON</label><textarea autocomplete="off" id="behaviors" rows="5">[]</textarea><button id="applyProfileJson" type="button">应用 JSON 到表单</button></details><div class="profile-footer"><span id="profileState" class="muted">配置已同步</span><button id="profileSave" class="primary" type="button">保存配置</button></div></section>
+<section id="stage-bind" role="tabpanel" aria-labelledby="tab-bind" class="card" hidden><section class="publish-current"><h2>当前画布 · 版本与发布</h2><p id="publishSummary" role="status"></p><label>操作版本<select id="publishVersion" aria-label="操作版本"></select></label><div class="row"><button id="publishGenerate" type="button">生成当前画布</button><button id="publishConfirm" type="button">确认导入</button><button id="publishReview" type="button" class="primary">审核发布</button></div><p class="muted">先生成 → 预览并确认导入 → 审核发布 → 选择下方展示页面。所有操作作用于所选版本。</p></section><hr><h2>设备布局发布（高级）</h2><p id="layoutPublishState" class="muted">尚未添加设备实例</p><button id="publishDeviceLayout" class="primary" type="button" disabled>发布设备布局</button><p class="muted">先审核发布基础模型；新增、移动或移除设备后，发布布局再刷新大屏。</p><hr><h2>整场景展示</h2><label for="screenEntry">上屏浏览入口</label><select id="screenEntry"><option value="">整体模型</option></select><p class="muted">厂区可从整体开始；仓库可选择库区或立库分组，作为第三级入口。两个页面可分别设置。</p><p class="muted">整体仓库、厂房模型可直接作为仓库大屏底图，无需拆成单台设备。</p><button id="showWarehouseScene" class="primary" type="button" disabled>将当前版本显示到仓库大屏</button><p class="muted">须先预览并审核发布。此操作替换仓库大屏的模型底图，业务统计保持独立。</p><a href="/app/#wms_screen">打开仓库大屏 →</a><hr><h2>数字孪生界面</h2><button id="showTwinScene" type="button" class="primary" disabled>将当前版本显示到数字孪生界面</button><a href="/app/twin/" target="_blank" rel="noopener">打开数字孪生界面 →</a><hr><h2>前端数据接口</h2><label for="sceneTarget">查看接口</label><select id="sceneTarget"><option value="warehouse">仓库大屏</option><option value="twin">数字孪生界面</option></select><label for="sceneManifestApi">模型与组件层级</label><input autocomplete="off" id="sceneManifestApi" readonly value="/api/v1/twin/screens/warehouse/"><label for="sceneRuntimeApi">整场景实时数据</label><input autocomplete="off" id="sceneRuntimeApi" readonly value="/api/v1/twin/screens/warehouse/runtime/"><p class="muted">选定上屏版本后提供组件属性、IoT点位、生产设备状态和库位占用；两端共用同一份组件配置。业务统计继续使用现有WMS / MES接口。接口沿用平台登录鉴权。</p><details id="legacyNodeBinding" hidden><summary>兼容已有单设备节点关联</summary><h2>单个设备绑定</h2><p id="bindHint" class="muted">先在右侧选择已发布版本，再选择需要绑定的节点。</p><label for="nodeSearch">查找节点</label><input autocomplete="off" id="nodeSearch" placeholder="输入机台或设备编码"><label for="node">孪生节点</label><select id="node"></select><button id="bind" class="primary" type="button" disabled>绑定当前预览版本</button><hr><h2>关联实时数据</h2><label for="iotDevice">IoT 设备</label><select id="iotDevice"><option value="">不关联</option></select><button id="mapDevice" type="button">保存设备关联</button><button id="live" type="button">读取模型与实时属性</button><details><summary>实时数据详情</summary><pre id="liveValues" class="muted">尚未选择节点</pre></details></details></section>
+</div><div class="workspace-preview"><section class="card" id="previewPanel"><div class="row"><h2>三维预览</h2><span id="previewTitle" class="muted">请选择转换完成的版本</span><button id="previewFullscreen" type="button" aria-label="全屏预览模型" aria-pressed="false">全屏预览</button></div><div id="viewer" class="viewer"><div id="previewEmpty" class="preview-empty">选择资产后自动展示最新可预览版本</div><span class="viewer-note">拖拽旋转 · 滚轮缩放 · 点击查看组件</span></div><details id="hierarchyDetails"><summary>模型层级与组件</summary><p class="muted">显示文件提供的分组、装配与图层；楼层名称和设备类型以原文件为准。</p><div id="modelHierarchy"></div></details><div id="importConfirmation" class="import-confirmation" hidden><label for="importName">模型名称</label><div class="row"><input autocomplete="off" id="importName" maxlength="128" placeholder="确认模型名称"><button id="confirmImport" class="primary" type="button" disabled>导入模型</button></div><p class="muted">确认外观与层级后导入，随后配置组件并审核发布。</p></div><div class="preview-footer"><span id="selectedComponent" class="muted">组件：未选择</span><button id="nextProfile" type="button">配置选中对象 →</button></div></section><section class="card"><div class="row"><h2>版本与转换记录</h2><span class="muted">先预览，后发布</span></div><div class="table-wrap"><table><thead><tr><th>版本</th><th>状态</th><th>输入 / 输出面数</th><th>操作</th></tr></thead><tbody id="versions"></tbody></table></div><pre id="jobDetail" class="muted"></pre></section></div></div>
+
+<dialog id="placementConnectionDialog" class="runtime-workbench device-connection-dialog"><div class="row"><h2>设备接入 · 复用IoT配置</h2><button id="placementConnectionClose" type="button">返回模型配置</button></div>{% include "app/_iot_sources.html" %}</dialog>
+
+</dialog>
+{% include "app/_scene_editor.html" %}

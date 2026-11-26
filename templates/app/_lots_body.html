@@ -1,0 +1,133 @@
+{% comment %}
+  批次追溯（2026-11-18）—— 台账 / 成品反查 两个视图
+  ==========================================================================
+  ## 为什么用 .seg 切而不是两个菜单
+  ISA-95 里"查批次状态"（Inventory Tracking）与"查成品用了哪些批次"
+  （backward genealogy）是**同一个能力的两个方向**。按 C-001「同一能力只留
+  一个主入口」，放同一页切视图，不新增菜单。
+
+  ## 为什么不用通用列表渲染器
+  通用渲染器只支持"一个 endpoint + 筛选下拉"，装不下"输入成品 → 展示
+  工单/投料单/物料三层树"。硬塞要么改通用渲染器（影响全站 60 页），
+  要么在页面里拼伪筛选 —— 两个都比这一页模板贵。
+{% endcomment %}
+<div id="lotsPage" class="lots-page">
+
+  <!-- 顶栏：固定条 flex:0 0 auto（ui_spec §5.1 铁律一） -->
+  <div class="lots-top">
+    <h2>批次追溯</h2>
+    <span class="subtle">物料批次台账 · 成品反查原料</span>
+    <span class="grow"></span>
+    <button type="button" class="btn" id="lotsReload">刷新</button>
+  </div>
+
+  <div class="seg" id="lotsViews" role="tablist" aria-label="批次追溯视图">
+    <button type="button" class="seg-btn is-on" data-view="ledger"
+            role="tab" aria-selected="true">批次台账</button>
+    <button type="button" class="seg-btn" data-view="trace"
+            role="tab" aria-selected="false">成品反查</button>
+    <span class="grow"></span>
+    <span class="subtle" id="lotsHint">按物料分类、状态、有效期、COA 筛选</span>
+  </div>
+
+  <!-- ============ 视图一：批次台账 ============ -->
+  <section class="lots-view" data-view="ledger">
+    <div class="panel">
+      <div class="panel-hd">
+        <h3>筛选</h3>
+        <span class="subtle" id="lotsCount">—</span>
+      </div>
+      <div class="lots-filters">
+        <label class="lots-f">
+          <span>物料分类</span>
+          <select id="fCategory" autocomplete="off">
+            <option value="">全部</option>
+            <option value="胶粘剂">胶粘剂</option>
+            <option value="油墨">油墨</option>
+            <option value="薄膜">薄膜</option>
+            <option value="包材">包材</option>
+          </select>
+        </label>
+        <label class="lots-f">
+          <span>批次状态</span>
+          <select id="fStatus" autocomplete="off">
+            <option value="">全部</option>
+            <option value="received">收货</option>
+            <option value="quarantine">待检</option>
+            <option value="released">放行</option>
+            <option value="consumed">已耗用</option>
+            <option value="expired">已过期</option>
+            <option value="rejected">拒收</option>
+          </select>
+        </label>
+        <label class="lots-f">
+          <span>有效期</span>
+          <select id="fExpiring" autocomplete="off">
+            <option value="">全部</option>
+            <option value="7">7 天内到期</option>
+            <option value="30">30 天内到期</option>
+            <option value="90">90 天内到期</option>
+          </select>
+        </label>
+        <label class="lots-f">
+          <span>COA</span>
+          <select id="fCoa" autocomplete="off">
+            <option value="">全部</option>
+            <option value="1">缺 COA</option>
+          </select>
+        </label>
+        <label class="lots-f lots-f-kw">
+          <span>搜索</span>
+          <input type="text" id="fKw" autocomplete="off" spellcheck="false"
+                 placeholder="批次号 / 物料 / 供应商">
+        </label>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-hd"><h3>批次列表</h3>
+        <span class="subtle">按有效期升序（FEFO：先到期的先处理）</span></div>
+      <div class="tablewrap">
+        <table class="tbl dense" id="lotsTable">
+          <thead>
+            <tr>
+              <th>批次号</th><th>物料编码</th><th>物料名称</th><th>分类</th>
+              <th>供应商</th><th>生产日期</th><th>有效期至</th>
+              <th class="tr">剩余天数</th><th>COA</th><th>COA 状态</th>
+              <th>批次状态</th><th class="tr">数量</th><th>单位</th>
+            </tr>
+          </thead>
+          <tbody id="lotsBody">
+            <tr><td colspan="13" class="empty-cell">加载中…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 视图二：成品反查（backward genealogy） ============ -->
+  <section class="lots-view" data-view="trace" hidden>
+    <div class="panel">
+      <div class="panel-hd"><h3>按成品反查</h3>
+        <span class="subtle">成品 → 工单 → 投料单 → 物料批次（ISA-95 反向谱系）</span></div>
+      <div class="lots-filters">
+        <label class="lots-f lots-f-kw">
+          <span>成品编码</span>
+          <input type="text" id="tProduct" autocomplete="off" spellcheck="false"
+                 placeholder="如 BOX-001">
+        </label>
+        <label class="lots-f lots-f-kw">
+          <span>成品批次（可选）</span>
+          <input type="text" id="tLot" autocomplete="off" spellcheck="false"
+                 placeholder="留空则查该成品全部工单">
+        </label>
+        <button type="button" class="btn primary" id="tRun">查询</button>
+      </div>
+    </div>
+
+    <div id="traceOut">
+      <div class="empty">输入成品编码后点「查询」——<br>
+        能查到该成品每一张工单用到的物料批次、供应商与 COA</div>
+    </div>
+  </section>
+</div>

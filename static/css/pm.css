@@ -1,0 +1,807 @@
+/* =====================================================================
+   PM（轻量项目管理）样式 —— **全部作用域在 #pmPage 下**
+   =====================================================================
+   三条硬约定（改这个文件之前先读）：
+   1) **不写裸色值**。颜色一律取自 static/mes_theme.css 与
+      static/css/daisy_bridge.css 的语义 token：
+        --text / --text-2 / --text-3        文字（明暗两套都定义）
+        --line / --line-strong / --panel / --panel-2 / --head-bg
+        --accent                            主色（紫，也是里程碑色）
+        --ok / --warn / --danger / --info   语义**文字色**（AA ≥4.5:1 的深色版）
+        --ok-fill / --warn-fill / --danger-fill / --info-fill  语义**实心块**色
+      为什么必须区分 *-fill 与文字色：daisy 的 success/warning 是填充色
+      （oklch 76% 亮度，很亮），拿它当文字压在浅底上对比度只有 1.6~3.3:1 ——
+      那正是本项目"徽标绿色发荧光"的根因（见 daisy_bridge.css 的注释）。
+   2) **主题跟随 html.dark**：本文件不写 `html.dark .xxx` 的配色覆盖，
+      只写 `color-mix(..., transparent)` 这类与底色无关的叠加 ——
+      换主题时不需要第二套颜色，也就不会出现"深色下某块看不见"。
+   3) **行标签列宽 236px 与 static/js/pm.js 的 LANE_HD_W 是同一个数**。
+      两处漂移的症状是"横向滚到底差几像素 / 今天线压住行标签"，
+      属于"看起来只是有点歪"很难查的缺陷。smoke 里有一条断言把它们钉在一起。
+
+   布局骨架（与 static/css/sched_gantt.css 同构，但**不是复用**：
+   那边泳道是机台、粒度是分钟、有冲突语义；这边的行是阶段树、粒度是天、
+   无冲突。共用会逼出一个"双粒度 + 双行来源"的渲染器，规格 §3.3 已裁定不共用）：
+     .pmg-scroll   唯一的滚动容器（横 + 纵）
+       .pmg-canvas 画布（宽度 = 行标签列 + 时间跨度像素）
+         .pmg-axis sticky top：月份带 + 刻度
+           .pmg-axis-corner  sticky left：左上角那块不能跟着横向滚走
+         .pmg-lane   display:flex
+           .pmg-hd   sticky left：行标签
+           .pmg-track 时间轨道（条的定位父元素）
+   ===================================================================== */
+
+#pmPage {
+  --pmg-hd: 236px;          /* ⚠ 与 pm.js 的 LANE_HD_W 必须一致（smoke 有断言） */
+  --pmg-row: 34px;          /* 与 pm.js 的 ROW_H 一致 */
+  --pmg-axis-h: 46px;
+  --pmg-tick: var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-sp-3, 12px);
+  min-width: 0;
+}
+
+/* ---------- 页签：四块容器常驻，只切可见性 ----------
+   为什么不用 x-if 换内容：甘特切出去再回来会重建 DOM，滚动位置与折叠状态
+   都要重新摆（用户会看到"回到最左边"）。常驻 + display 切换没有这个问题。 */
+#pmPage .pm-box { display: none; min-width: 0; }
+#pmPage[data-tab="list"]   #pmListBox,
+#pmPage[data-tab="detail"] #pmDetailBox,
+#pmPage[data-tab="gantt"]  #pmGanttBox,
+#pmPage[data-tab="my"]     #pmMyBox { display: block; }
+
+#pmPage .pm-top {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-sp-3, 12px);
+  flex-wrap: wrap;
+}
+
+/* pm-top 里的保存状态文字（ui_spec §3.6）。
+   字号/颜色全靠语义类（pm-muted/pm-warn/pm-err），不造新色；
+   仅给个过渡让 saved → dirty/idle 的切换不突兀。 */
+#pmPage .pm-save-status {
+  font-size: 12px;
+  transition: opacity .15s ease;
+}
+
+/* ---------- 工具条 / 表单 ---------- */
+#pmPage .pm-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-sp-3, 12px);
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card, 8px);
+  margin-bottom: var(--ui-sp-3, 12px);
+}
+#pmPage .pm-spacer { flex: 1 1 auto; }
+#pmPage .pm-count { font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+#pmPage .pm-fld { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); }
+#pmPage .pm-fld > span { white-space: nowrap; }
+#pmPage .pm-fld input,
+#pmPage .pm-fld select {
+  height: 30px; padding: 0 8px;
+  font-size: 13px; color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-default, 6px);
+  font-family: inherit;
+}
+#pmPage .pm-fld input:focus,
+#pmPage .pm-fld select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+#pmPage .pm-fld-kw input { width: 200px; }
+#pmPage .pm-chk { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); }
+
+#pmPage .btn.xs {
+  height: 24px; padding: 0 8px; font-size: 12px; line-height: 22px;
+  border-radius: var(--radius-sm, 4px);
+}
+#pmPage .btn.ghost { background: transparent; border-color: var(--line-strong); color: var(--text-2); }
+
+/* 内联表单（新建项目 / 添加工作项）：
+   用**就地展开**而不是弹窗 —— 建一条阶段不该让整页变暗。 */
+#pmPage .pm-form {
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-card, 8px);
+  padding: 12px;
+  margin-bottom: var(--ui-sp-3, 12px);
+}
+#pmPage .pm-form-hd { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+#pmPage .pm-form-hd b { font-size: 13px; color: var(--text); }
+#pmPage .pm-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 10px 14px;
+}
+#pmPage .pm-form-ft { display: flex; gap: 8px; margin-top: 12px; }
+#pmPage .pm-err { color: var(--danger); font-size: 12px; margin-top: 8px; }
+#pmPage .pm-note { font-size: 11.5px; color: var(--text-3); margin-top: 8px; line-height: 1.5; }
+#pmPage .pm-muted { color: var(--text-3); }
+#pmPage .pm-warn { color: var(--warn); }
+#pmPage .pm-ok { color: var(--ok); }
+#pmPage .pm-late { color: var(--danger); }
+
+/* ---------- 表格（列表 / 我的任务） ---------- */
+#pmPage .pm-tbl { width: 100%; }
+#pmPage .pm-tbl .pm-th-sort { cursor: pointer; user-select: none; white-space: nowrap; }
+#pmPage .pm-tbl .pm-th-sort:hover { color: var(--accent); }
+#pmPage .pm-sort-mark { font-style: normal; color: var(--accent); margin-left: 2px; }
+#pmPage .pm-row { cursor: pointer; }
+#pmPage .pm-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+#pmPage .pm-row.is-late-row td { background: color-mix(in srgb, var(--danger-fill, var(--danger)) 9%, transparent); }
+#pmPage .pm-name { font-weight: 600; }
+
+/* 进度条：长条 + 数字。数字必须与条并存 ——
+   只有条的时候"61% 还是 64%"看不出来，而这两个数在周会上会被追问。 */
+#pmPage .pm-prog {
+  display: inline-block; vertical-align: middle;
+  width: 64px; height: 6px; margin-right: 6px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  overflow: hidden;
+}
+#pmPage .pm-prog > i {
+  display: block; height: 100%;
+  background: var(--accent);
+  border-radius: 999px;
+}
+#pmPage .pm-pct { font-size: 12px; color: var(--text-2); font-weight: 600; }
+
+/* ---------- 徽标（状态） ----------
+   浅底 + 深字。**不用实心块**：一屏十几行状态徽标，实心会把表格压得很吵。 */
+#pmPage .pm-badge {
+  display: inline-flex; align-items: center;
+  height: 20px; padding: 0 7px;
+  font-size: 11.5px; font-weight: 600; white-space: nowrap;
+  border-radius: var(--radius-sm, 4px);
+  border: 1px solid transparent;
+  color: var(--text-2);
+  background: var(--panel-2);
+}
+#pmPage .pm-badge.is-todo      { color: var(--text-2);  background: var(--panel-2);
+                                 border-color: var(--line-strong); }
+#pmPage .pm-badge.is-doing     { color: var(--info);    background: var(--info-bg, var(--panel-2)); }
+#pmPage .pm-badge.is-blocked   { color: var(--warn);    background: var(--warn-bg, var(--panel-2)); }
+#pmPage .pm-badge.is-done      { color: var(--ok);      background: var(--ok-bg, var(--panel-2)); }
+#pmPage .pm-badge.is-cancelled { color: var(--text-3);  background: transparent;
+                                 border: 1px dashed var(--line-strong); }
+#pmPage .pm-badge.mute         { color: var(--text-3);  background: var(--panel-2); }
+
+/* 项目状态（6 值）。与事项状态的类名分开（is-p-*），
+   因为"进行中"在两边都有，但项目那条还要能区分"收尾中/已关闭"。 */
+#pmPage .pm-badge.is-p-planning  { color: var(--text-2); background: var(--panel-2); border-color: var(--line-strong); }
+#pmPage .pm-badge.is-p-active    { color: var(--info);   background: var(--info-bg, var(--panel-2)); }
+#pmPage .pm-badge.is-p-paused    { color: var(--warn);   background: var(--warn-bg, var(--panel-2)); }
+#pmPage .pm-badge.is-p-closing   { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+#pmPage .pm-badge.is-p-closed    { color: var(--ok);     background: var(--ok-bg, var(--panel-2)); }
+#pmPage .pm-badge.is-p-cancelled { color: var(--text-3); background: transparent; border: 1px dashed var(--line-strong); }
+
+/* ---------- 详情：项目头 ---------- */
+#pmPage .pm-detail-hd { display: flex; align-items: center; gap: 10px; margin-bottom: var(--ui-sp-3, 12px); }
+#pmPage .pm-crumb { font-size: 12px; color: var(--text-3); }
+#pmPage .pm-head { padding: 14px 16px; margin-bottom: var(--ui-sp-3, 12px); }
+#pmPage .pm-head-t { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+#pmPage .pm-head-t b { font-size: 13px; color: var(--text-2); }
+#pmPage .pm-head-t h3 { font-size: 18px; font-weight: 700; color: var(--text); }
+#pmPage .pm-head-kv {
+  display: flex; flex-wrap: wrap; gap: 8px 22px;
+  margin-top: 10px; font-size: 12.5px; color: var(--text-3);
+}
+#pmPage .pm-head-kv b { color: var(--text); font-weight: 600; }
+#pmPage .pm-head-orders {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+  margin-top: 10px; padding-top: 10px;
+  font-size: 12px;
+  border-top: 1px dashed var(--line);
+}
+#pmPage .pm-chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 8px;
+  font-size: 12px;
+  color: var(--text-2);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+
+/* 403：**单独一块**而不是空表格（§4.8 明令）——
+   空白页会被读成"这个项目没有内容"，而实际是没被拉进项目。 */
+#pmPage .pm-403 {
+  padding: 28px; max-width: 620px;
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-left: 3px solid var(--warn);
+  border-radius: var(--radius-card, 8px);
+}
+#pmPage .pm-403 b { font-size: 15px; color: var(--text); }
+#pmPage .pm-403 p { margin: 8px 0 14px; font-size: 13px; color: var(--text-2); line-height: 1.6; }
+
+/* ---------- 详情：树 ---------- */
+#pmPage .pm-tree { padding: 4px 0; }
+#pmPage .pm-node {
+  display: grid;
+  /* 列宽固定，行与行才对得齐（网格里用 auto 会出现"每行缩进都不一样"）：
+     caret / 类型 / 标题(自适应) / 状态 / 优先级 / 负责人 / 日期 / 进度 / 工单 / 标记 / 操作
+
+     ⚠ 这些数字是**按 1366 工控机实测倒推的**，不是随手定的：
+       固定列合计 818 + 间距 10×6=60 + 左右内边距 20 = 898，
+       留给标题列（minmax 下限 140）→ 1038 ≤ 详情区可用宽 1078（余量 40 给标题）。
+     两轮实测的事故（CSS 不报错，单测也看不见，只能在真浏览器量）：
+       ① 第一版固定列合计 890（日期 168 / 进度 118 / 操作 152）→ 1130 > 1078，
+          行尾的「协作」按钮被裁掉半个字；
+       ② 第二版把进度压到 100 → 进度条(64px)与数字排不下一行，
+          "100%" 掉到条下面，单元格从 19px 涨成 38px。
+     为什么"进度"必须 ≥ 118：`.pm-prog` 条 64 + 间距 6 + "100%" 约 34 = 104，
+     再加边框恰好 118 —— 少了就折行。**数字和条必须并排**，
+     条只给"大概多少"，精确值靠数字（周会上会被追问 61 还是 64）。
+     ⚠ 行高在 1366 下会是 57px 而不是 34px：触摸规范要求按钮 ≥44px，
+     而操作列里的按钮就是行内最高的元素。这是**刻意的取舍**（见下方媒体查询）。 */
+  grid-template-columns: 20px 44px minmax(140px, 1fr) 76px 74px 78px 168px 118px 72px 64px 104px;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px 6px calc(10px + var(--pm-ind, 0px));
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+  color: var(--text);
+}
+#pmPage .pm-node:hover { background: var(--panel-hover, var(--panel-2)); }
+#pmPage .pm-node.is-stage { background: color-mix(in srgb, var(--panel-2) 70%, transparent); font-weight: 600; }
+#pmPage .pm-caret {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px;
+  color: var(--text-3); cursor: pointer; border-radius: 3px;
+}
+#pmPage .pm-caret:hover { background: var(--panel-2); color: var(--text); }
+#pmPage .pm-caret.is-empty { cursor: default; color: var(--line-strong); }
+#pmPage .pm-kind {
+  font-size: 11px; padding: 1px 5px; border-radius: 3px;
+  color: var(--text-3); background: var(--panel-2); text-align: center;
+}
+#pmPage .pm-kind.is-stage { color: var(--accent); }
+#pmPage .pm-kind.is-milestone { color: var(--accent); border: 1px dashed currentColor; background: transparent; }
+#pmPage .pm-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#pmPage .pm-assignee { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#pmPage .pm-dates { color: var(--text-3); font-size: 11.5px; }
+#pmPage .pm-cell-wo { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#pmPage .pm-wo { color: var(--info); }
+#pmPage .pm-cell-flag { display: inline-flex; gap: 6px; align-items: center; font-size: 11.5px; }
+#pmPage .pm-cell-act { display: inline-flex; gap: 6px; align-items: center; justify-content: flex-end; }
+#pmPage .pm-cell-act i { font-style: normal; }
+
+/* 就地编辑面板：视觉上"属于上面那一行"（左侧缩进对齐 + 顶边虚线） */
+#pmPage .pm-edit {
+  margin: 0 0 6px 22px;
+  padding: 10px 12px;
+  background: var(--panel-2);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-default, 6px);
+}
+#pmPage .pm-edit-row {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 4px 0; font-size: 12.5px; color: var(--text-2);
+}
+#pmPage .pm-edit-lb { flex: 0 0 72px; color: var(--text-3); font-size: 12px; }
+#pmPage .pm-edit input {
+  height: 28px; padding: 0 8px; font-family: inherit; font-size: 12.5px;
+  color: var(--text); background: var(--panel);
+  border: 1px solid var(--line-strong); border-radius: var(--radius-default, 6px);
+}
+#pmPage .pm-edit input[type="number"] { width: 80px; }
+#pmPage .pm-acts { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+#pmPage .pm-edit-ft { display: flex; gap: 8px; margin-top: 8px; }
+
+/* 工单选择器：一行一项，按钮整体可点（触摸屏上小图标点不准） */
+#pmPage .pm-wo-pick {
+  margin-top: 8px; padding: 10px;
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-default, 6px);
+}
+#pmPage .pm-wo-hd { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+#pmPage .pm-wo-hd input { width: 220px; height: 28px; padding: 0 8px; font-family: inherit;
+  color: var(--text); background: var(--panel-2);
+  border: 1px solid var(--line-strong); border-radius: var(--radius-default, 6px); }
+#pmPage .pm-wo-list { display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow: auto; }
+#pmPage .pm-wo-item {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 8px; text-align: left;
+  font-size: 12.5px; color: var(--text);
+  background: var(--panel-2); border: 1px solid var(--line);
+  border-radius: var(--radius-default, 6px); cursor: pointer;
+}
+#pmPage .pm-wo-item:hover { border-color: var(--accent); }
+#pmPage .pm-wo-ft { margin-top: 8px; }
+
+/* ---------- 详情：侧栏（里程碑 + 关联单据） ---------- */
+#pmPage .pm-side {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: var(--ui-sp-3, 12px);
+  margin-top: var(--ui-sp-3, 12px);
+}
+#pmPage .pm-miles { list-style: none; padding: 6px 0; }
+#pmPage .pm-miles li {
+  display: grid; grid-template-columns: 16px 1fr auto auto;
+  align-items: center; gap: 8px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+}
+#pmPage .pm-mile-dot { width: 10px; height: 10px; transform: rotate(45deg); border-radius: 2px; }
+#pmPage .pm-mile-dot.is-todo { background: var(--text-3); }
+#pmPage .pm-mile-dot.is-doing { background: var(--info-fill, var(--info)); }
+#pmPage .pm-mile-dot.is-blocked { background: var(--warn-fill, var(--warn)); }
+#pmPage .pm-mile-dot.is-done { background: var(--ok-fill, var(--ok)); }
+#pmPage .pm-mile-dot.is-cancelled { background: transparent; border: 1px dashed var(--text-3); }
+#pmPage .pm-mile-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#pmPage .pm-mile-d { color: var(--text-3); font-size: 11.5px; }
+#pmPage .pm-link { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 12px; font-size: 12px; }
+
+/* =====================================================================
+   甘特
+   ===================================================================== */
+#pmPage .pmg-tools { gap: 8px; }
+#pmPage .pmg-seg-lb { font-size: 12px; color: var(--text-3); }
+#pmPage .pmg-seg .seg-btn { padding: 4px 10px; font-size: 12px; }
+
+#pmPage .pmg-legend {
+  display: flex; flex-wrap: wrap; gap: 12px;
+  padding: 0 2px 8px;
+  font-size: 11.5px; color: var(--text-2);
+}
+#pmPage .pmg-lg { display: inline-flex; align-items: center; gap: 5px; }
+#pmPage .pmg-sw { display: inline-block; width: 12px; height: 10px; border-radius: 2px; }
+#pmPage .pmg-sw.is-todo { background: color-mix(in oklab, var(--text-3) 32%, var(--panel)); border: 1px solid var(--text-3); }
+#pmPage .pmg-sw.is-doing { background: color-mix(in oklab, var(--info-fill, var(--info)) 32%, var(--panel)); border: 1px solid var(--info); }
+#pmPage .pmg-sw.is-blocked { background: color-mix(in oklab, var(--warn-fill, var(--warn)) 32%, var(--panel)); border: 1px solid var(--warn); }
+#pmPage .pmg-sw.is-done { background: color-mix(in oklab, var(--ok-fill, var(--ok)) 32%, var(--panel)); border: 1px solid var(--ok); }
+#pmPage .pmg-sw.is-cancelled { background: transparent; border: 1px dashed var(--text-3); }
+#pmPage .pmg-sw.is-overdue { background: var(--danger-fill, var(--danger)); }
+#pmPage .pmg-sw.is-mile { width: 9px; height: 9px; transform: rotate(45deg); background: var(--accent); border-radius: 1px; }
+#pmPage .pmg-sw.is-today { width: 2px; height: 12px; background: var(--accent); border-radius: 0; }
+
+/* 滚动容器：横纵都在这里滚。
+   `overscroll-behavior: contain` —— 滚到底不要把手势传给整页
+   （大屏上把整页滚走之后，标题栏不见了会让人以为页面坏了）。 */
+#pmPage .pmg-scroll {
+  position: relative;
+  overflow: auto;
+  max-height: calc(100vh - 300px);
+  min-height: 220px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card, 8px);
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+#pmPage .pmg-scroll::-webkit-scrollbar { width: 10px; height: 10px; }
+#pmPage .pmg-scroll::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 5px; }
+#pmPage .pmg-canvas { position: relative; }
+
+/* ---------- 时间轴（sticky top） ---------- */
+#pmPage .pmg-axis {
+  position: sticky; top: 0; z-index: 30;
+  display: flex; align-items: stretch;
+  height: var(--pmg-axis-h);
+  background: var(--head-bg);
+  border-bottom: 1px solid var(--line-strong);
+}
+#pmPage .pmg-axis-corner {
+  position: sticky; left: 0; z-index: 31;
+  flex: 0 0 var(--pmg-hd); width: var(--pmg-hd);
+  display: flex; flex-direction: column; justify-content: center; gap: 2px;
+  padding: 0 10px;
+  background: var(--head-bg);
+  border-right: 1px solid var(--line-strong);
+}
+#pmPage .pmg-axis-corner b { font-size: 12px; color: var(--text); }
+#pmPage .pmg-axis-corner i { font-style: normal; font-size: 11px; color: var(--text-3); }
+#pmPage .pmg-axis-track { position: relative; flex: 0 0 auto; overflow: hidden; }
+#pmPage .pmg-months { position: relative; height: 18px; border-bottom: 1px solid var(--line); }
+#pmPage .pmg-month {
+  position: absolute; top: 2px;
+  font-style: normal; font-size: 11px; font-weight: 600; color: var(--text-2);
+  padding-left: 5px; border-left: 1px solid var(--line-strong);
+  white-space: nowrap;
+}
+#pmPage .pmg-ticks { position: relative; height: calc(var(--pmg-axis-h) - 19px); }
+#pmPage .pmg-tick {
+  position: absolute; top: 0; bottom: 0;
+  padding: 4px 0 0 5px;
+  font-style: normal; font-size: 11px; color: var(--text-3);
+  border-left: 1px solid var(--line);
+  white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+#pmPage .pmg-tick.is-major { border-left-color: var(--line-strong); color: var(--text-2); }
+
+/* 今天：竖线 + 日期标签（§4.7 明令"必须有"，没有的话人要靠猜才能判断"现在在哪"）。
+   颜色用主色而不是红色 —— 红色在这张图上已经表示"超期"，两者含义不同，
+   共用一个颜色会让人把"今天"读成"这里出事了"。 */
+/* 今天：线上一条竖线（无文字），**日期钉在时间轴的固定角**（.pmg-today-lb）。
+   为什么日期不贴在线上：见 pm.js 里那段注释（会压掉刻度文字；横向滚走后标签也跟着跑）。 */
+#pmPage .pmg-today-lb {
+  font-style: normal; font-size: 11px; font-weight: 600;
+  color: var(--accent);
+}
+#pmPage .pmg-today {
+  position: absolute; top: 0; bottom: 0; width: 1px;
+  background: var(--accent);
+  opacity: .55;
+  pointer-events: none;
+}
+
+/* ---------- 行 ---------- */
+#pmPage .pmg-lanes { position: relative; }
+#pmPage .pmg-lane { display: flex; align-items: stretch; border-bottom: 1px solid var(--line); }
+#pmPage .pmg-hd {
+  position: sticky; left: 0; z-index: 20;
+  flex: 0 0 var(--pmg-hd); width: var(--pmg-hd);
+  display: flex; align-items: center; gap: 6px;
+  padding-right: 8px;
+  background: var(--panel);
+  border-right: 1px solid var(--line-strong);
+  overflow: hidden;
+}
+#pmPage .pmg-lane.is-project .pmg-hd { background: var(--panel-2); }
+#pmPage .pmg-caret {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; flex: 0 0 18px;
+  color: var(--text-3); cursor: pointer; border-radius: 3px;
+}
+#pmPage .pmg-caret.is-empty { cursor: default; color: var(--line-strong); }
+#pmPage .pmg-caret:hover { color: var(--text); }
+#pmPage .pmg-hd-t {
+  flex: 1 1 auto; min-width: 0;
+  font-size: 12px; color: var(--text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+#pmPage .pmg-lane.is-stage .pmg-hd-t { font-weight: 400; color: var(--text-2); }
+#pmPage .pmg-hd-c { flex: 0 0 auto; font-style: normal; font-size: 11px; color: var(--text-3); }
+
+/* 轨道网格：**只画刻度线，不画每天一格**。
+   8px/天时若每天一条线，一个月就是 30 条竖线压在条下面，
+   远看是一片麻点；而"这条有几天"由条上的日期（title/aria）回答。 */
+#pmPage .pmg-track {
+  position: relative; flex: 0 0 auto;
+  background-image: linear-gradient(to right, var(--line) 1px, transparent 1px);
+  background-size: var(--pmg-step, 56px) 100%;
+  background-position: 0 0;
+}
+#pmPage .pmg-lane:nth-child(even) .pmg-track {
+  background-color: color-mix(in srgb, var(--panel-2) 55%, transparent);
+}
+#pmPage .pmg-empty { padding: 48px 24px; text-align: center; color: var(--text-2); }
+#pmPage .pmg-empty b { font-size: 14px; color: var(--text); display: block; margin-bottom: 6px; }
+#pmPage .pmg-empty p { font-size: 12.5px; color: var(--text-3); margin-bottom: 14px; }
+
+/* ---------- 条 ----------
+   观感定调：**弱填充 + 左侧 3px 实心条**（与排产甘特同一套语言）。
+   不做实心大色块的理由：一张图上几百根条时实色会把间隙吃掉，
+   看起来像一条连续色带，反而读不出"这个阶段中间空了两个月"。 */
+#pmPage .pmg-bar {
+  position: absolute; z-index: 12;
+  height: 22px;
+  display: flex; align-items: center; gap: 4px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  font-size: 11px; line-height: 1;
+  color: var(--text);
+  /* 填充色用 `color-mix(in oklab, 状态色 20%, 面板色)` —— **不是** `..., transparent`。
+     实测（真浏览器读 computedStyle）：`color-mix(in srgb, var(--ok-fill) 18%, transparent)`
+     会算出 `color(srgb -0.2016 0.8261 0.5664 / .18)` —— **红通道是负的**：
+     daisy 的语义填充色是 oklch 高亮度色，超出 sRGB 色域，转回来就有负分量。
+     浏览器预览时会夹取，所以"看起来还行"，但那是靠运气；而且它把条画成半透明，
+     底下的网格线会透上来（读数时是干扰）。
+     与面板色混合得到的是**不透明**的实色：明暗两套各自成立，也不再有越界分量。 */
+  background: color-mix(in oklab, var(--pmg-s, var(--text-3)) 34%, var(--panel));
+  border: 1px solid color-mix(in oklab, var(--pmg-s, var(--text-3)) 72%, var(--panel));
+  border-left: 3px solid var(--pmg-s, var(--text-3));
+  border-radius: 4px;
+  cursor: grab;
+  /* 触摸屏：拖条时必须由我们接管手势，否则浏览器先滚动页面，
+     我们收到的 pointermove 会在中途被 pointercancel 掐断（表现为"拖不动"）。 */
+  touch-action: none;
+  user-select: none;
+}
+/* will-change 只加在**正在被拖的那一条**上：
+   常驻 300 个合成层会把显存/内存吃满（Chromium 开始丢层，反而更慢），
+   而同一时刻我们最多拖一条。 */
+#pmPage .pmg-bar.is-dragging { will-change: transform; }
+#pmPage .pmg-bar:hover { z-index: 14; }
+#pmPage .pmg-bar.is-doing { --pmg-s: var(--info-fill, var(--info)); }
+#pmPage .pmg-bar.is-todo { --pmg-s: var(--text-3); }
+#pmPage .pmg-bar.is-blocked { --pmg-s: var(--warn-fill, var(--warn)); }
+#pmPage .pmg-bar.is-done { --pmg-s: var(--ok-fill, var(--ok)); }
+/* 取消：虚线框 + 灰字。"不算数"要用纹理表达，用浅色会被读成"还没开始"。 */
+#pmPage .pmg-bar.is-cancelled {
+  --pmg-s: var(--text-3);
+  background: transparent;
+  border-style: dashed;
+  border-left-style: dashed;
+  color: var(--text-3);
+}
+#pmPage .pmg-bar.is-dragging {
+  cursor: grabbing;
+  z-index: 40;
+  box-shadow: var(--shadow);
+  opacity: .92;
+}
+#pmPage .pmg-bar:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+#pmPage .pmg-bar-t {
+  flex: 1 1 auto; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+/* 条太窄（< 24px）时整段文字藏掉：只留一个"…"占 8px，剩下全是空，
+   读的人分不清"被截了"还是"这条没名字"。完整名称在 title / aria-label。 */
+#pmPage .pmg-bar.is-tight .pmg-bar-t { display: none; }
+
+/* 超期段：**只染条尾**（§4.7）。整条变红会看不出它原本有多长。 */
+#pmPage .pmg-bar-late {
+  position: absolute; right: 0; top: 0; bottom: 0;
+  width: 0;
+  background: var(--danger-fill, var(--danger));
+  opacity: .75;
+  border-radius: 0 3px 3px 0;
+  pointer-events: none;
+}
+
+/* 两端的单边改期热区。**没有 hover 提示**（触摸屏没有 hover，
+   靠悬停才出现的交互在触摸设备上等于不存在）；
+   热区宽度由 JS 按条宽算（40px 的短条中间要留够抓取区）。 */
+#pmPage .pmg-handle {
+  position: absolute; top: 0; bottom: 0; width: 6px;
+  cursor: ew-resize;
+}
+#pmPage .pmg-handle.is-l { left: -1px; }
+#pmPage .pmg-handle.is-r { right: -1px; }
+
+/* 里程碑：菱形，不画横条（零工期画成横条会被读成"持续了一天"，§4.4） */
+#pmPage .pmg-bar.is-mile {
+  background: transparent; border: 0; padding: 0;
+  overflow: visible;
+  align-items: center;
+}
+#pmPage .pmg-mile-dia {
+  width: 13px; height: 13px; flex: 0 0 13px;
+  transform: rotate(45deg);
+  background: var(--accent);
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px var(--panel);
+}
+#pmPage .pmg-bar.is-mile .pmg-bar-t {
+  position: absolute; left: 17px; top: 50%; transform: translateY(-50%);
+  max-width: 180px;
+  color: var(--text-2); font-size: 11px;
+}
+
+/* 拖拽浮标（fixed，挂在 body 上；见 pm.js 里 showTip 的注释） */
+#pmPage .pmg-tip {
+  position: fixed; left: 0; top: 0; z-index: 9999;
+  padding: 4px 8px;
+  font-size: 12px; font-weight: 600; white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  background: var(--head-bg);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-default, 6px);
+  box-shadow: var(--shadow);
+  pointer-events: none;
+}
+
+/* =====================================================================
+   P0 协作层：评论 / 分工 / 依赖 / 优先级 / 标签（spec §4.1–§4.5）
+   ---------------------------------------------------------------------
+   三条硬约束（与文件头同源，这里再说一次，因为这一块是**新写的**最容易破）：
+   1) **不写裸色值**：优先级点、违规红字、标签色全部走 token，明暗两套自动翻转；
+   2) **触摸热区 ≥ 44×44 CSS px**（docs/report_touch_acceptance.md 的硬规矩）：
+      凡是新加的可点元素都挂 .pm-hit，在 (pointer: coarse) 或 ≤1366px 时长到 44px。
+      为什么不做成"永远 44"：桌面端 44px 的按钮会让协作区比正文还壮，
+      而车间那台 1366 工控机正好落在媒体查询里 —— 该大的时候大，不改就大。
+   3) **作用域到 #pmPage**：smoke 有一条断言盯死"顶层不出现 .pm* 裸类"。
+   ===================================================================== */
+
+/* ---------- 优先级：颜色点 + 文字 + title ----------
+   五档颜色**必须能区分**（红/橙/黄/蓝/灰），但**不能只靠颜色**：
+   同时有可见文字（pm-prio-t）和 title 文本。
+   颜色全部走 --*-fill（实心块 token）：用 --danger 那种"文字色"当圆点底，
+   在深色主题下会偏暗、五档压成一团。 */
+#pmPage .pm-prio { display: inline-flex; align-items: center; gap: 5px; }
+#pmPage .pm-prio-dot {
+  display: inline-block; flex: 0 0 auto;
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--text-3);
+  /* 环一圈面板色：五档里有三档偏暖，紧挨着状态徽标时边界会糊 */
+  box-shadow: 0 0 0 1px var(--panel);
+}
+#pmPage .pm-prio-t { font-size: 11.5px; color: var(--text-2); white-space: nowrap; }
+#pmPage .pm-prio-urgent { background: var(--danger-fill, var(--danger)); }
+#pmPage .pm-prio-high   { background: var(--warn-fill, var(--warn)); }
+#pmPage .pm-prio-medium {
+  /* "中"要的是**黄**，而 token 里没有纯黄：用 warn 与 ok 混一档暖黄。
+     为什么不用 accent（紫）：紫在本项目已经是"主色/里程碑"，再借给优先级会串味。 */
+  background: color-mix(in oklab, var(--warn-fill, var(--warn)) 55%,
+                        var(--ok-fill, var(--ok)));
+}
+#pmPage .pm-prio-low  { background: var(--info-fill, var(--info)); }
+#pmPage .pm-prio-none { background: var(--text-3); }
+
+/* ---------- 协作面板（就地展开在那条工作项下面） ---------- */
+#pmPage .pm-collab {
+  margin: 0 0 8px 22px;
+  padding: 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--line-strong);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-card, 8px);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-sp-3, 12px);
+  min-width: 0;
+}
+#pmPage .pm-collab-bar { display: flex; align-items: center; gap: 8px; }
+#pmPage .pm-collab-bar > b { font-size: 13px; color: var(--text); }
+#pmPage .pm-collab-sec {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-default, 6px);
+  padding: 10px 12px;
+  min-width: 0;
+}
+#pmPage .pm-collab-hd {
+  display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+#pmPage .pm-collab-hd > b { font-size: 12.5px; color: var(--text); }
+#pmPage .pm-collab-hd > .pm-muted { font-size: 11.5px; }
+
+/* ---------- 评论 ---------- */
+#pmPage .pm-cmt-list { display: flex; flex-direction: column; gap: 8px; max-height: 420px; overflow: auto; }
+#pmPage .pm-cmt-empty { padding: 12px 0; font-size: 12.5px; color: var(--text-3); }
+#pmPage .pm-cmt {
+  padding: 8px 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-default, 6px);
+}
+#pmPage .pm-cmt-hd { display: flex; align-items: baseline; gap: 8px; }
+#pmPage .pm-cmt-hd > b { font-size: 12.5px; color: var(--text); }
+#pmPage .pm-cmt-t { font-size: 11.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+/* 正文保留换行（用户按回车分行是刻意的排版，压成一行会读错意思） */
+#pmPage .pm-cmt-bd { margin-top: 4px; font-size: 12.5px; color: var(--text-2); line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
+#pmPage .pm-cmt-ft { display: flex; gap: 6px; margin-top: 6px; }
+#pmPage .pm-cmt-edit,
+#pmPage .pm-cmt-input {
+  width: 100%; box-sizing: border-box;
+  padding: 6px 8px; font-family: inherit; font-size: 12.5px; line-height: 1.6;
+  color: var(--text); background: var(--panel);
+  border: 1px solid var(--line-strong); border-radius: var(--radius-default, 6px);
+  resize: vertical;
+}
+#pmPage .pm-cmt-input:focus, #pmPage .pm-cmt-edit:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+#pmPage .pm-cmt-new { display: flex; align-items: flex-end; gap: 8px; margin-top: 10px; }
+#pmPage .pm-cmt-new > textarea { flex: 1 1 auto; }
+/* 发送按钮 disabled 时也要能看清"它是禁用不是坏了"：降低不透明度 + not-allowed */
+#pmPage .pm-cmt-send:disabled { opacity: .5; cursor: not-allowed; }
+
+/* ---------- 分工（RACI） ---------- */
+#pmPage .pm-raci-row {
+  display: grid; grid-template-columns: 96px minmax(120px, 1fr) auto;
+  align-items: center; gap: 8px;
+  padding: 6px 0; border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+}
+#pmPage .pm-raci-row:last-child { border-bottom: 0; }
+#pmPage .pm-raci-lb { color: var(--text-3); font-size: 12px; }
+#pmPage .pm-raci-vals { color: var(--text); overflow: hidden; text-overflow: ellipsis; }
+#pmPage .pm-raci-acts { display: inline-flex; gap: 6px; justify-content: flex-end; }
+#pmPage .pm-raci-pick {
+  margin-top: 8px; padding: 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-default, 6px);
+}
+#pmPage .pm-raci-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+#pmPage .pm-raci-mem {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 4px 10px; max-height: 220px; overflow: auto;
+  padding: 4px 0;
+}
+#pmPage .pm-raci-mrow {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 12.5px; color: var(--text);
+  /* 触摸屏上勾选行本身也是热区：只点中小方块（13px）太容易掉 */
+  min-height: 28px; cursor: pointer;
+}
+#pmPage .pm-raci-ft { display: flex; gap: 8px; margin-top: 10px; }
+
+/* ---------- 依赖 ---------- */
+#pmPage .pm-dep-grp { padding: 4px 0; }
+#pmPage .pm-dep-hd { display: block; font-size: 12px; color: var(--text-3); padding: 2px 0; }
+#pmPage .pm-dep-none { padding: 2px 0 6px; font-size: 12px; }
+#pmPage .pm-dep-row {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+}
+#pmPage .pm-dep-t { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 44%; }
+#pmPage .pm-dep-type { flex: 0 0 auto; }
+/* 日期不满足依赖约束的提示：**红色**（--danger token）+ ⚠ 双重编码。
+   ⚠ 不只是装饰：色觉障碍下纯红字和普通文字一样，图标是第二通道。 */
+#pmPage .pm-dep-bad { color: var(--danger); font-size: 11.5px; }
+#pmPage .pm-dep-del { margin-left: auto; flex: 0 0 auto; }
+#pmPage .pm-dep-add { margin-top: 8px; }
+#pmPage .pm-dep-form {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin-top: 8px; padding: 10px;
+  background: var(--panel);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-default, 6px);
+}
+
+/* ---------- 标签 chip ----------
+   颜色跟后端白名单（blue/green/yellow/orange/red/purple/gray）一一对应。
+   为什么色相走 color-mix 而不是各写一个 hex：明暗两套要各自成立，
+   而"标签底色"在深色下用浅底会跳成荧光片。 */
+#pmPage .pm-labels { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+#pmPage .pm-label-chip {
+  border: 1px solid var(--line-strong);
+  background: var(--panel-2);
+  color: var(--text-2);
+  cursor: pointer;
+  /* 触摸屏上 chip 也是热区：它是最常点的元素之一（多选标签） */
+  min-height: 24px;
+}
+#pmPage .pm-label-chip.is-on { border-color: currentColor; font-weight: 600; }
+#pmPage .pm-label-blue.is-on   { color: var(--info);   background: color-mix(in oklab, var(--info-fill, var(--info)) 22%, var(--panel)); }
+#pmPage .pm-label-green.is-on  { color: var(--ok);     background: color-mix(in oklab, var(--ok-fill, var(--ok)) 22%, var(--panel)); }
+#pmPage .pm-label-yellow.is-on { color: var(--warn);   background: color-mix(in oklab, var(--warn-fill, var(--warn)) 22%, var(--panel)); }
+#pmPage .pm-label-orange.is-on { color: var(--warn);   background: color-mix(in oklab, var(--warn-fill, var(--warn)) 34%, var(--panel)); }
+#pmPage .pm-label-red.is-on    { color: var(--danger); background: color-mix(in oklab, var(--danger-fill, var(--danger)) 22%, var(--panel)); }
+#pmPage .pm-label-purple.is-on { color: var(--accent); background: color-mix(in oklab, var(--accent) 18%, var(--panel)); }
+#pmPage .pm-label-gray.is-on   { color: var(--text-2); background: var(--panel-2); }
+
+/* 窄屏：树/表格退成可横向滚动，而不是把列挤成一条。
+   min-width 1030：由「固定列 818 + 间距 60 + 内边距 20 + 标题下限 140」倒推
+   （加了优先级列、按钮也长大了，旧的 980 会让最后两列被压扁 ——
+   "压扁"不报错，只是按钮点不中）。 */
+@media (max-width: 1180px) {
+  #pmPage .pm-tree { overflow-x: auto; }
+  #pmPage .pm-node { min-width: 1030px; }
+  #pmPage .pmg-scroll { max-height: calc(100vh - 340px); }
+}
+
+/* =====================================================================
+   44px 触摸热区（**必须是文件里最后一块**）
+   ---------------------------------------------------------------------
+   为什么放在最后而不是协作区开头：CSS 同特异性下**后写的赢**。
+   `.pm-raci-mrow` 的基础规则是 28px、`.pm-label-chip` 是 24px ——
+   把这段放在它们前面，44px 会被基础规则盖掉，表现为
+   "规则写了、devtools 里也在，但元素就是 28px 高"。
+   （真浏览器实测抓到过一次：成员行 28×N，勾选框 13px，整行热区不够。）
+
+   覆盖范围 = **所有新增的可点元素**，不只是按钮：
+     · .pm-hit      协作区/评论区/依赖区的按钮（发送、编辑、删除、改、收起、×）
+     · select       依赖类型、优先级、标签颜色（新增的三个下拉）
+     · .pm-raci-mrow 分工选择器的成员行（整行可点，不只点 13px 的勾选框）
+     · .pm-label-chip 标签 chip（多选，最常点）
+   媒体条件照 report.css 的先例：(pointer: coarse) 或 ≤1366px。
+   为什么不做成"永远 44"：桌面端 44px 的按钮会让协作区比正文还壮；
+   而车间那台 1366 工控机正好落在这个条件里 —— 该大的时候大。
+   ===================================================================== */
+@media (pointer: coarse), (max-width: 1366px) {
+  #pmPage .pm-hit { min-height: 44px; min-width: 44px; }
+  #pmPage .pm-cmt-send { min-width: 88px; }
+  #pmPage .pm-collab select,
+  #pmPage .pm-edit-row select { min-height: 44px; }
+  #pmPage .pm-raci-mrow { min-height: 44px; }
+  #pmPage .pm-label-chip { min-height: 44px; }
+}

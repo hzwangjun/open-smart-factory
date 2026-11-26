@@ -1,0 +1,233 @@
+/* =====================================================================
+   统一登录页样式
+
+   为什么不用 Tailwind 类？
+   ----------------------
+   unfold 的 styles.css 是**预编译**的，它的 @source 只扫描 unfold 自己的
+   模板 + 一份固定白名单，**不扫描项目 templates/**。
+   所以在 login.html 里写 bg-primary-600 / w-full / py-2.5 这类类名不会
+   产生任何 CSS —— 曾经导致登录按钮「白字 + 无背景」完全隐形。
+
+   ⚠ 2026-10-23 换皮肤（unfold → django-daisy）后本文件改成**自给自足**：
+   之前它直接引用 unfold 的 design token（--color-primary-600 等），
+   而那些变量是 unfold 的 styles.css 提供的。unfold 一移除，变量全空，
+   按钮就变成「白字 + 无背景」—— 与上面那条历史 bug 一模一样的表现。
+   所以下面把用到的 token **在本文件里定义一份**，登录页不再依赖任何后台皮肤。
+   值取 Tailwind 的 blue / slate / red 色阶，与项目 /app 的观感一致。
+   ===================================================================== */
+
+:root {
+  /* 主色（Tailwind blue） */
+  --color-primary-500: #3b82f6;
+  --color-primary-600: #2563eb;
+
+  /* 中性色阶（Tailwind slate） */
+  --color-base-50:  #f8fafc;
+  --color-base-100: #f1f5f9;
+  --color-base-200: #e2e8f0;
+  --color-base-300: #cbd5e1;
+  --color-base-400: #94a3b8;
+  --color-base-500: #64748b;
+  --color-base-600: #475569;
+  --color-base-700: #334155;
+  --color-base-800: #1e293b;
+  --color-base-900: #0f172a;
+
+  /* 错误色（Tailwind red） */
+  --color-red-50:  #fef2f2;
+  --color-red-400: #f87171;
+  --color-red-500: #ef4444;
+  --color-red-600: #dc2626;
+  --color-red-950: #450a0a;
+
+  --color-white: #ffffff;
+
+  /* 圆角：与 open_shared.css 的 6px 对齐 */
+  --border-radius: 6px;
+}
+
+/* ---------- 品牌 ---------- */
+.lf-logo {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 24px;
+}
+.lf-logo img { height: 36px; }
+
+/* ---------- 标题 ---------- */
+.lf-head {
+  border-bottom: 1px solid var(--color-base-200);
+  margin-bottom: 24px;
+  padding-bottom: 20px;
+}
+.lf-head .t1 {
+  display: block;
+  font-weight: 600;
+  color: var(--color-base-900);
+}
+.dark .lf-head .t1 { color: var(--color-base-100); }
+.lf-head .t2 {
+  display: block;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--color-primary-600);
+}
+.dark .lf-head .t2 { color: var(--color-primary-500); }
+
+/* ---------- 错误提示 ---------- */
+.lf-err {
+  display: none;
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border-radius: var(--border-radius, 6px);
+  border: 1px solid var(--color-red-600, #dc2626);
+  background: var(--color-red-50, #fef2f2);
+  color: var(--color-red-600, #dc2626);
+  font-size: 14px;
+}
+.dark .lf-err {
+  border-color: var(--color-red-500, #ef4444);
+  background: var(--color-red-950, #450a0a);
+  color: var(--color-red-400, #f87171);
+}
+.lf-err.show { display: block; }
+
+/* ---------- 表单 ---------- */
+.lf-form { display: flex; flex-direction: column; gap: 16px; }
+
+.lf-field { margin-bottom: 0; }
+.lf-field label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--color-base-900);
+}
+.dark .lf-field label { color: var(--color-base-100); }
+
+.lf-field input {
+  display: block;
+  width: 100%;
+  height: 42px;
+  padding: 0 12px;
+  border-radius: var(--border-radius, 6px);
+  border: 1px solid var(--color-base-300);
+  background: var(--color-white, #fff);
+  color: var(--color-base-900);
+  font-size: 14px;
+  font-family: inherit;
+}
+.dark .lf-field input {
+  border-color: var(--color-base-700);
+  background: var(--color-base-800);
+  color: var(--color-base-100);
+}
+.lf-field input:focus {
+  outline: none;
+  border-color: var(--color-primary-500);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary-500) 20%, transparent);
+}
+
+/* ---------- 提交按钮 ---------- */
+.lf-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: 44px;
+  margin-top: 4px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: var(--border-radius, 6px);
+  background: var(--color-primary-600);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background .15s, opacity .15s;
+}
+.lf-btn:hover { background: color-mix(in srgb, var(--color-primary-600) 85%, #000); }
+.lf-btn:disabled { opacity: .6; cursor: not-allowed; }
+.lf-btn .material-symbols-outlined { font-size: 18px; }
+
+/* ---------- 底部说明 ---------- */
+.lf-tip {
+  margin-top: 24px;
+  font-size: 12px;
+  line-height: 1.8;
+  color: var(--color-base-500);
+}
+.lf-tip a { color: var(--color-primary-600); text-decoration: none; }
+.lf-tip a:hover { text-decoration: underline; }
+.dark .lf-tip a { color: var(--color-primary-500); }
+
+/* ---------- 演示账号快捷填充 ---------- */
+.lf-accounts {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px dashed var(--color-base-200);
+}
+.dark .lf-accounts { border-color: var(--color-base-700); }
+.lf-accounts .lb {
+  font-size: 12px;
+  color: var(--color-base-500);
+  margin-bottom: 8px;
+}
+.lf-accounts .row { display: flex; flex-wrap: wrap; gap: 6px; }
+.lf-chip {
+  padding: 4px 10px;
+  border-radius: 20px;
+  border: 1px solid var(--color-base-200);
+  background: var(--color-base-50);
+  color: var(--color-base-600);
+  font-size: 12px;
+  cursor: pointer;
+  font-family: inherit;
+}
+.lf-chip:hover {
+  border-color: var(--color-primary-500);
+  color: var(--color-primary-600);
+}
+.dark .lf-chip {
+  background: var(--color-base-800);
+  border-color: var(--color-base-700);
+  color: var(--color-base-300);
+}
+
+
+/* ---------- 已登录确认页（/login 已登录时） ---------- */
+.lf-user {
+  display: flex; align-items: center; gap: 12px;
+  padding: 14px 16px; margin-bottom: 8px;
+  border: 1px solid var(--color-base-200); border-radius: var(--border-radius, 6px);
+  background: var(--color-base-50);
+}
+.dark .lf-user { border-color: var(--color-base-700); background: var(--color-base-800); }
+.lf-user .avatar {
+  width: 42px; height: 42px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--color-primary-600); color: #fff;
+  font-size: 18px; font-weight: 700; flex: 0 0 42px;
+}
+.lf-user .meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lf-user .meta b { font-size: 15px; }
+.lf-user .meta small { font-size: 12px; color: var(--color-base-500); }
+.dark .lf-user .meta small { color: var(--color-base-400); }
+.lf-user .roles { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.lf-user .roles em {
+  font-style: normal; font-size: 11px; padding: 1px 7px;
+  border-radius: 10px; background: var(--color-primary-600); color: #fff;
+}
+
+.lf-acts { display: flex; flex-direction: column; gap: 8px; margin-top: 20px; }
+.lf-acts .lf-btn { text-decoration: none; margin-top: 0; }
+.lf-btn.ghost {
+  background: transparent; color: var(--color-primary-600);
+  border-color: var(--color-base-300);
+}
+.dark .lf-btn.ghost { border-color: var(--color-base-700); }
+.lf-btn.ghost:hover { background: var(--color-base-100); }
+.dark .lf-btn.ghost:hover { background: var(--color-base-800); }

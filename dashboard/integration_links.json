@@ -1,0 +1,917 @@
+{
+  "_readme": [
+    "七源对接配置（demo）—— 改后重跑 seed_integration_links --reset。",
+    "北向=系统间 API 契约（系统→接口→字段映射）；南向=设备采集来源。",
+    "视觉与供胶按 2026-11-18 业务重估建模，见 docs/business_reassessment.md。"
+  ],
+  "systems": [
+    {
+      "code": "OPSA-NB-MES",
+      "name": "MES 制造执行系统",
+      "direction": "north",
+      "base_url": "https://mes.example.com/api",
+      "auth_type": "token",
+      "auth_config": {
+        "token": "demo-token"
+      },
+      "remark": "上游：下发工单、接收报工",
+      "apis": [
+        {
+          "code": "OPSA-mes.workorder-in",
+          "name": "工单下发（对方调我方）",
+          "direction": "in",
+          "method": "POST",
+          "path": "/api/v1/mes/workorders/sync",
+          "request": [
+            {
+              "name": "woNo",
+              "type": "string",
+              "required": true
+            },
+            {
+              "name": "materialCode",
+              "type": "string",
+              "required": true
+            },
+            {
+              "name": "planQty",
+              "type": "int",
+              "required": true
+            },
+            {
+              "name": "planDate",
+              "type": "date"
+            }
+          ],
+          "response": [
+            {
+              "name": "accepted",
+              "type": "bool"
+            }
+          ],
+          "mappings": [
+            {
+              "source": "workorder.wo_no",
+              "target": "woNo",
+              "required": true
+            },
+            {
+              "source": "workorder.product.code",
+              "target": "materialCode",
+              "required": true
+            },
+            {
+              "source": "workorder.plan_qty",
+              "target": "planQty",
+              "transform": "int"
+            },
+            {
+              "source": "workorder.plan_date",
+              "target": "planDate",
+              "transform": "date_fmt"
+            }
+          ]
+        },
+        {
+          "code": "OPSA-mes.report-out",
+          "name": "报工回传",
+          "direction": "out",
+          "method": "POST",
+          "path": "/api/workorders/report",
+          "request": [
+            {
+              "name": "woNo",
+              "type": "string",
+              "required": true
+            },
+            {
+              "name": "goodQty",
+              "type": "int"
+            },
+            {
+              "name": "scrapQty",
+              "type": "int"
+            }
+          ],
+          "response": [
+            {
+              "name": "result",
+              "type": "string"
+            }
+          ],
+          "mappings": [
+            {
+              "source": "reportrecord.wo_no",
+              "target": "woNo",
+              "required": true
+            },
+            {
+              "source": "reportrecord.good_qty",
+              "target": "goodQty",
+              "transform": "int"
+            },
+            {
+              "source": "reportrecord.scrap_qty",
+              "target": "scrapQty",
+              "transform": "int"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "OPSA-NB-WMS",
+      "name": "WMS 仓储管理系统",
+      "direction": "south",
+      "base_url": "https://wms.example.com/api",
+      "auth_type": "token",
+      "auth_config": {
+        "token": "demo-token"
+      },
+      "remark": "下游：成品入库、原纸/辅材库存；供胶（胶水辅材）走本系统物料域，不建独立设备",
+      "apis": [
+        {
+          "code": "OPSA-wms.inbound",
+          "name": "成品入库推送",
+          "direction": "out",
+          "method": "POST",
+          "path": "/stock/inbound",
+          "request": [
+            {
+              "name": "orderNo",
+              "type": "string",
+              "required": true
+            },
+            {
+              "name": "materialCode",
+              "type": "string",
+              "required": true
+            },
+            {
+              "name": "qty",
+              "type": "float",
+              "required": true
+            },
+            {
+              "name": "batchNo",
+              "type": "string"
+            }
+          ],
+          "response": [
+            {
+              "name": "accepted",
+              "type": "bool"
+            }
+          ],
+          "mappings": [
+            {
+              "source": "inboundorder.order_no",
+              "target": "orderNo",
+              "required": true
+            },
+            {
+              "source": "inboundorder.material_code",
+              "target": "materialCode",
+              "required": true
+            },
+            {
+              "source": "inboundorder.qty",
+              "target": "qty",
+              "transform": "float"
+            },
+            {
+              "source": "inboundorder.batch_no",
+              "target": "batchNo"
+            }
+          ]
+        },
+        {
+          "code": "OPSA-wms.stock-query",
+          "name": "库存查询（含辅材）",
+          "direction": "out",
+          "method": "GET",
+          "path": "/stock/query",
+          "request": [
+            {
+              "name": "materialCode",
+              "type": "string"
+            },
+            {
+              "name": "category",
+              "type": "string"
+            }
+          ],
+          "response": [
+            {
+              "name": "qty",
+              "type": "float"
+            },
+            {
+              "name": "location",
+              "type": "string"
+            }
+          ],
+          "mappings": [
+            {
+              "source": "material.code",
+              "target": "materialCode",
+              "required": true
+            },
+            {
+              "source": "material.category",
+              "target": "category"
+            }
+          ]
+        },
+        {
+          "code": "OPSA-wms.aux-glue",
+          "name": "辅材（胶水）库存与领用",
+          "direction": "in",
+          "method": "POST",
+          "path": "/api/v1/wms/aux/glue",
+          "request": [
+            {
+              "name": "materialCode",
+              "type": "string",
+              "required": true
+            },
+            {
+              "name": "action",
+              "type": "string",
+              "required": true
+            },
+            {
+              "name": "qty",
+              "type": "float",
+              "required": true
+            },
+            {
+              "name": "at",
+              "type": "date"
+            }
+          ],
+          "response": [
+            {
+              "name": "accepted",
+              "type": "bool"
+            }
+          ],
+          "mappings": [
+            {
+              "source": "materialCode",
+              "target": "material.code",
+              "required": true
+            },
+            {
+              "source": "action",
+              "target": "movement.type"
+            },
+            {
+              "source": "qty",
+              "target": "stockmovement.qty",
+              "transform": "float"
+            },
+            {
+              "source": "at",
+              "target": "stockmovement.created_at",
+              "transform": "date_fmt"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "OPSA-NB-WCS",
+      "name": "WCS 仓储控制系统",
+      "direction": "south",
+      "base_url": "https://wcs.example.com/api",
+      "auth_type": "token",
+      "auth_config": {
+        "token": "demo-token"
+      },
+      "remark": "下游：立库任务下发与回执",
+      "apis": [
+        {
+          "code": "OPSA-wcs.task-out",
+          "name": "出入库任务下发",
+          "direction": "out",
+          "method": "POST",
+          "path": "/task/dispatch",
+          "request": [
+            {
+              "name": "taskNo",
+              "type": "string",
+              "required": true
+            },
+            {
+              "name": "fromStation",
+              "type": "string"
+            },
+            {
+              "name": "toStation",
+              "type": "string"
+            },
+            {
+              "name": "qty",
+              "type": "float"
+            }
+          ],
+          "response": [
+            {
+              "name": "taskId",
+              "type": "string"
+            }
+          ],
+          "mappings": [
+            {
+              "source": "warehousetask.task_no",
+              "target": "taskNo",
+              "required": true
+            },
+            {
+              "source": "warehousetask.from_location",
+              "target": "fromStation"
+            },
+            {
+              "source": "warehousetask.to_location",
+              "target": "toStation"
+            },
+            {
+              "source": "warehousetask.qty",
+              "target": "qty",
+              "transform": "float"
+            }
+          ]
+        },
+        {
+          "code": "OPSA-wcs.task-in",
+          "name": "任务回执（对方调我方）",
+          "direction": "in",
+          "method": "POST",
+          "path": "/api/v1/wcs/task/feedback",
+          "request": [
+            {
+              "name": "taskNo",
+              "type": "string",
+              "required": true
+            },
+            {
+              "name": "status",
+              "type": "string"
+            },
+            {
+              "name": "finishAt",
+              "type": "date"
+            }
+          ],
+          "response": [
+            {
+              "name": "accepted",
+              "type": "bool"
+            }
+          ],
+          "mappings": [
+            {
+              "source": "taskNo",
+              "target": "warehousetask.task_no",
+              "required": true
+            },
+            {
+              "source": "status",
+              "target": "warehousetask.status"
+            },
+            {
+              "source": "finishAt",
+              "target": "warehousetask.finished_at",
+              "transform": "date_fmt"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "OPSA-NB-RCS",
+      "name": "RCS 机器人调度系统",
+      "direction": "south",
+      "base_url": "https://rcs.example.com/api",
+      "auth_type": "token",
+      "auth_config": {
+        "token": "demo-token"
+      },
+      "remark": "下游：AGV 任务与状态",
+      "apis": [
+        {
+          "code": "OPSA-rcs.task-out",
+          "name": "AGV 搬运任务下发",
+          "direction": "out",
+          "method": "POST",
+          "path": "/rcs/task",
+          "request": [
+            {
+              "name": "taskId",
+              "type": "string",
+              "required": true
+            },
+            {
+              "name": "pickStation",
+              "type": "string"
+            },
+            {
+              "name": "dropStation",
+              "type": "string"
+            },
+            {
+              "name": "priority",
+              "type": "int"
+            }
+          ],
+          "response": [
+            {
+              "name": "robotId",
+              "type": "string"
+            }
+          ],
+          "mappings": [
+            {
+              "source": "transporttask.task_id",
+              "target": "taskId",
+              "required": true
+            },
+            {
+              "source": "transporttask.source",
+              "target": "pickStation"
+            },
+            {
+              "source": "transporttask.target",
+              "target": "dropStation"
+            },
+            {
+              "source": "transporttask.priority",
+              "target": "priority",
+              "transform": "int"
+            }
+          ]
+        },
+        {
+          "code": "OPSA-rcs.feedback-in",
+          "name": "AGV 状态回传",
+          "direction": "in",
+          "method": "POST",
+          "path": "/api/v1/open/rcs/feedback",
+          "request": [
+            {
+              "name": "robotId",
+              "type": "string",
+              "required": true
+            },
+            {
+              "name": "battery",
+              "type": "float"
+            },
+            {
+              "name": "status",
+              "type": "string"
+            },
+            {
+              "name": "posX",
+              "type": "float"
+            },
+            {
+              "name": "posY",
+              "type": "float"
+            }
+          ],
+          "response": [
+            {
+              "name": "accepted",
+              "type": "bool"
+            }
+          ],
+          "mappings": [
+            {
+              "source": "robotId",
+              "target": "device.code",
+              "required": true
+            },
+            {
+              "source": "battery",
+              "target": "datapoint.battery",
+              "transform": "float"
+            },
+            {
+              "source": "status",
+              "target": "device.status"
+            },
+            {
+              "source": "posX",
+              "target": "datapoint.pos_x",
+              "transform": "float"
+            },
+            {
+              "source": "posY",
+              "target": "datapoint.pos_y",
+              "transform": "float"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "OPSA-VIS-HIK",
+      "name": "视觉检测系统（平台级）",
+      "direction": "north",
+      "base_url": "http://192.0.2.51:8080/api",
+      "auth_type": "token",
+      "auth_config": {
+        "token": "demo-token"
+      },
+      "remark": "视觉检测平台整套系统；**按产线统计**（用户确认），不按工位",
+      "apis": [
+        {
+          "code": "OPSA-vis.line-stats",
+          "name": "产线检测统计上报",
+          "direction": "in",
+          "method": "POST",
+          "path": "/api/v1/vision/line-stats",
+          "request": [
+            {
+              "name": "lineCode",
+              "type": "string",
+              "required": true
+            },
+            {
+              "name": "inspectQty",
+              "type": "int",
+              "required": true
+            },
+            {
+              "name": "rejectQty",
+              "type": "int"
+            },
+            {
+              "name": "escapeQty",
+              "type": "int"
+            },
+            {
+              "name": "falseRejectQty",
+              "type": "int"
+            },
+            {
+              "name": "bucketAt",
+              "type": "date"
+            }
+          ],
+          "response": [
+            {
+              "name": "accepted",
+              "type": "bool"
+            }
+          ],
+          "mappings": [
+            {
+              "source": "lineCode",
+              "target": "MetricSnapshot.scope_key",
+              "required": true
+            },
+            {
+              "source": "inspectQty",
+              "target": "inspect_count",
+              "transform": "int"
+            },
+            {
+              "source": "rejectQty",
+              "target": "reject_count",
+              "transform": "int"
+            },
+            {
+              "source": "escapeQty",
+              "target": "escape_count",
+              "transform": "int"
+            },
+            {
+              "source": "falseRejectQty",
+              "target": "false_reject_count",
+              "transform": "int"
+            },
+            {
+              "source": "bucketAt",
+              "target": "MetricSnapshot.bucket_at",
+              "transform": "date_fmt"
+            }
+          ]
+        },
+        {
+          "code": "OPSA-vis.defect-detail",
+          "name": "缺陷明细/NG 索引",
+          "direction": "in",
+          "method": "POST",
+          "path": "/api/v1/vision/defect-detail",
+          "request": [
+            {
+              "name": "lineCode",
+              "type": "string",
+              "required": true
+            },
+            {
+              "name": "defectType",
+              "type": "string"
+            },
+            {
+              "name": "imageUrl",
+              "type": "string"
+            },
+            {
+              "name": "at",
+              "type": "date"
+            }
+          ],
+          "response": [
+            {
+              "name": "accepted",
+              "type": "bool"
+            }
+          ],
+          "mappings": [
+            {
+              "source": "lineCode",
+              "target": "line_code",
+              "required": true
+            },
+            {
+              "source": "defectType",
+              "target": "defect_type"
+            },
+            {
+              "source": "imageUrl",
+              "target": "image_url"
+            },
+            {
+              "source": "at",
+              "target": "defect_at",
+              "transform": "date_fmt"
+            }
+          ]
+        },
+        {
+          "code": "OPSA-vis.health",
+          "name": "系统健康/相机状态",
+          "direction": "out",
+          "method": "GET",
+          "path": "/api/v1/vision/health",
+          "request": [],
+          "response": [
+            {
+              "name": "cameraCount",
+              "type": "int"
+            },
+            {
+              "name": "onlineCount",
+              "type": "int"
+            },
+            {
+              "name": "fps",
+              "type": "float"
+            }
+          ],
+          "mappings": [
+            {
+              "source": "cameraCount",
+              "target": "camera_count",
+              "transform": "int"
+            },
+            {
+              "source": "onlineCount",
+              "target": "online_count",
+              "transform": "int"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "OPSA-NB-ERP",
+      "name": "ERP 系统（ERP-D）",
+      "direction": "north",
+      "base_url": "https://erp.example.com/erp-d",
+      "auth_type": "basic",
+      "auth_config": {
+        "username": "demo",
+        "password": "demo"
+      },
+      "remark": "上游：销售订单、物料主数据、库存同步",
+      "apis": [
+        {
+          "code": "OPSA-erp.salesorder-in",
+          "name": "销售订单接收",
+          "direction": "in",
+          "method": "POST",
+          "path": "/api/v1/om/salesorders/sync",
+          "request": [
+            {
+              "name": "orderNo",
+              "type": "string",
+              "required": true
+            },
+            {
+              "name": "customerCode",
+              "type": "string",
+              "required": true
+            },
+            {
+              "name": "qty",
+              "type": "float",
+              "required": true
+            },
+            {
+              "name": "deliveryDate",
+              "type": "date"
+            }
+          ],
+          "response": [
+            {
+              "name": "accepted",
+              "type": "bool"
+            }
+          ],
+          "mappings": [
+            {
+              "source": "orderNo",
+              "target": "salesorder.order_no",
+              "required": true
+            },
+            {
+              "source": "customerCode",
+              "target": "salesorder.customer.code",
+              "required": true
+            },
+            {
+              "source": "qty",
+              "target": "salesorder.total_qty",
+              "transform": "float"
+            },
+            {
+              "source": "deliveryDate",
+              "target": "salesorder.delivery_date",
+              "transform": "date_fmt"
+            }
+          ]
+        },
+        {
+          "code": "OPSA-erp.item-out",
+          "name": "物料主数据同步",
+          "direction": "out",
+          "method": "GET",
+          "path": "/api/item",
+          "request": [
+            {
+              "name": "code",
+              "type": "string"
+            }
+          ],
+          "response": [
+            {
+              "name": "code",
+              "type": "string"
+            },
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "unit",
+              "type": "string"
+            }
+          ],
+          "mappings": [
+            {
+              "source": "material.code",
+              "target": "code",
+              "required": true
+            },
+            {
+              "source": "material.name",
+              "target": "name"
+            },
+            {
+              "source": "material.unit",
+              "target": "unit"
+            }
+          ]
+        },
+        {
+          "code": "OPSA-erp.stock-out",
+          "name": "库存同步",
+          "direction": "out",
+          "method": "POST",
+          "path": "/api/inventory",
+          "request": [
+            {
+              "name": "materialCode",
+              "type": "string",
+              "required": true
+            },
+            {
+              "name": "qty",
+              "type": "float",
+              "required": true
+            },
+            {
+              "name": "warehouse",
+              "type": "string"
+            }
+          ],
+          "response": [
+            {
+              "name": "accepted",
+              "type": "bool"
+            }
+          ],
+          "mappings": [
+            {
+              "source": "inventory.material_code",
+              "target": "materialCode",
+              "required": true
+            },
+            {
+              "source": "inventory.qty",
+              "target": "qty",
+              "transform": "float"
+            },
+            {
+              "source": "inventory.warehouse.code",
+              "target": "warehouse"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "code": "OPSA-SRC-VISION",
+      "name": "视觉检测系统（按产线统计）",
+      "kind": "api",
+      "thing_model": "",
+      "workshop": "",
+      "device_prefix": "\u0000",
+      "config": {
+        "host": "192.0.2.51",
+        "port": 8080,
+        "mode": "line-stats",
+        "note": "整套系统走 API，不逐点采集"
+      },
+      "mappings": {
+        "lineCode": "scope_key",
+        "inspectQty": "inspect_count",
+        "rejectQty": "reject_count"
+      },
+      "interval_seconds": 300
+    },
+    {
+      "code": "OPSA-SRC-PACKLINE",
+      "name": "纸包装产线数采",
+      "kind": "opc_ua",
+      "thing_model": "OPSA-TM-PAPER_BAG",
+      "workshop": "bag",
+      "device_prefix": "OPSA-PAPER_BAG-",
+      "config": {
+        "endpoint": "opc.tcp://192.0.2.61:4840"
+      },
+      "mappings": {
+        "speed": "speed",
+        "output_count": "output_count"
+      },
+      "interval_seconds": 10
+    },
+    {
+      "code": "OPSA-SRC-CUPLINE",
+      "name": "纸杯产线数采",
+      "kind": "opc_ua",
+      "thing_model": "OPSA-TM-CUP_MACHINE",
+      "workshop": "cup",
+      "device_prefix": "OPSA-CUP_MACHINE-",
+      "config": {
+        "endpoint": "opc.tcp://192.0.2.62:4840"
+      },
+      "mappings": {
+        "speed": "speed",
+        "output_count": "output_count"
+      },
+      "interval_seconds": 10
+    }
+  ],
+  "bases": [
+    "厦门",
+    "廊坊",
+    "安徽",
+    "孝感",
+    "宁夏",
+    "滦州",
+    "黄冈",
+    "济南",
+    "陕西",
+    "呼和浩特",
+    "厦门二厂"
+  ],
+  "_bases_note": "吉鸿 11 个生产基地全上；指标 scope 约定 BASE-<基地>/LINE-xx，集团视图聚合 ALL"
+}

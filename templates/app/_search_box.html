@@ -1,0 +1,95 @@
+{% comment %}
+通用搜索框（列表页工具栏 / 详情页明细表共用），2026-10-25
+
+形态依据：用户给的 Ant Design Pro 实机截图 —— **一个输入框 + 紧贴的主色搜索按钮**。
+所以这里刻意**没有**放大镜（截图里没有）、没有字段下拉、没有建议面板、也没有 chip：
+前两版试过"先选字段再搜"和"打字弹建议列表"，用户都否掉了，
+原话是"我就想打两个字然后按回车"。
+
+为什么"输入即搜"和"搜索按钮"**同时存在**（不是二选一）：
+  · 输入即搜：连续打字、边想边找时最省事（用户明确要求"输入内容就自动匹配"）；
+  · 按钮/回车：改了一个字想立刻确认时，界面上得有东西可点 ——
+    否则用户只能盯着屏幕等 300ms，以为系统没反应。
+  两者最终都走**同一个加载入口**，所以不会出现"两条路径结果不一样"。
+
+`=` 精确匹配为什么不做成界面开关：
+  绝大多数搜索是模糊的，为了少数精确场景让所有人每次多点一个控件，成本比记住 `=` 高。
+  语法只写在输入框的 title 里（悬停可见），不占界面空间，也不打断新用户。
+
+为什么抽成片段：这个框现在出现在**三处**（列表页工具栏 / 盘点单明细 / BOM 树右明细），
+而它身上有**八个细节**（输入防抖、回车、Esc、清空按钮、`=` 提示、圆角贴合、
+按钮主色、无障碍标签）。复制三份的结果一定是"改一处忘一处"，
+然后三处行为慢慢不一样，而没人能解释"为什么这页要按回车才搜"。
+
+参数（都用 `{% include ... with %}` 传）：
+  model          必填：绑定的状态名（列表页 `kw` / 盘点明细 `lineKw` / BOM 明细 `detailLineKw`）
+  placeholder    占位文案。默认「请输入」——短提示比"搜索：单号/名称/ID"那种长句更干净。
+  button         是否渲染「搜索」按钮并接线。列表页/出入库管理页传 True；
+                 纯前端过滤的明细表**不传** —— 它即时过滤，不该有"按了没变化"的按钮。
+  on_input       可选：输入时调的方法，默认 onSearchInput()（通用列表的防抖入口）。
+                 出入库管理页传自己的（它有独立加载器 loadWmsOrders）。
+  on_search      可选：回车/按钮/Esc/× 调的方法，默认 doSearch()。
+  hint_expr      可选：右侧提示的 Alpine 表达式（明细表传"已筛 N/M 行"）
+  title_text     悬停提示。默认写明 `=` 前缀的含义；明细表传自己的说法。
+
+⚠ 组件**不持有自己的状态**：只用 model 指向的那个变量。
+  三处搜索框之所以互不干扰，靠的就是"三个不同的状态名"，不是靠 if 判断。
+  项目里已经踩过"同一份状态存两份，改一处另一处不更新"的坑（主题图标那次）。
+⚠ 圆角贴合/尺寸用内联样式，**不新增 CSS 类**：static/css/app.css 的
+  私有前缀预算已经 68/68 用满，新增前缀会让 tools/check.sh 直接红。
+{% endcomment %}
+<span style="display:inline-flex; align-items:stretch; flex:none">
+  <span style="position:relative; display:inline-flex; align-items:center; flex:none">
+    <!-- 输入框：有「搜索」按钮时只留左侧两个圆角（右边要贴住按钮，
+         各自留圆角会在中间露出一块缺口）；没有按钮则四个角都圆。
+         padding-right 固定留 26px 给清空按钮 —— 它只在有内容时出现，
+         但让输入区域一直为它留位置，文字就不会在点 × 的瞬间跳一行。
+         ⚠ 两个 flex:none 和 box-sizing:border-box 是**修 bug 留下的**，别删：
+           外/内两层 span 默认是 flex 项（flex-shrink:1），工具栏一挤它们会被压窄，
+           而 input 的 width 是硬的 → input 溢出父级，× 按钮画在"假的右边缘"上，
+           用户点 × 实际点在输入框里（表现为"点了没反应"）。实测过一次。 -->
+    <input autocomplete="off" class="inp" type="text" x-model="{{ model }}"
+           {% if placeholder_expr %}:placeholder="{{ placeholder_expr }}" :aria-label="{{ placeholder_expr }}"
+           {% else %}placeholder="{{ placeholder|default:'请输入' }}"
+           aria-label="{% if not placeholder or placeholder == '请输入' %}搜索{% else %}{{ placeholder }}{% endif %}"{% endif %}
+           title="{{ title_text|default:'模糊匹配；以 = 开头为精确匹配' }}"
+           style="width:220px; box-sizing:border-box; padding-right:26px;
+                  border-radius:{% if button %}var(--radius-default, 6px) 0 0 var(--radius-default, 6px){% else %}var(--radius-default, 6px){% endif %}"
+           {% if button %}@input="{{ on_input|default:'onSearchInput()' }}"{% endif %}
+           {% if button %}@keyup.enter="{{ on_search|default:'doSearch()' }}"{% endif %}
+           @keyup.escape="{{ model }}=''; {% if button %}{{ on_search|default:'doSearch()' }}{% endif %}">
+    <!-- 清空：只在有内容时出现。放在输入框**内部**右侧（不额外占工具栏宽度），
+         与 Esc 同效 —— 鼠标用户点它、键盘用户按 Esc，两条路都通。 -->
+    <button type="button" x-show="{{ model }}" x-cloak
+            aria-label="清空搜索" title="清空（Esc）"
+            style="position:absolute; right:2px; z-index:1;
+                   border:0; background:transparent;
+                   color:var(--text-3); font-size:14px; line-height:1;
+                   padding:2px 5px; cursor:pointer; border-radius:4px"
+            @click="{{ model }}=''; {% if button %}{{ on_search|default:'doSearch()' }}{% endif %}">×</button>
+  </span>
+  {% if button %}
+  <!-- 搜索按钮：与输入框**贴合**（中间不留缝、圆角只在外侧）。
+       为什么"输入即搜"之外还要按钮：连续打字时自动搜最省事，但"我改了一个字、
+       想立刻确认"时界面上没有可点的东西会让人等；按钮就是"立刻执行一次"。
+       margin-left:-1px 让相邻两条 1px 边框合成一条，否则中间会出现一道双线缝。
+       ⚠ 背景/边框/字色**必须内联**（用同一套 token），别只留 .btn.primary：
+         深色主题下 app.css 有一条 `html.dark .btn { background: var(--panel-2) }`
+         （特异性 0,2,1，比 .btn.primary 的 0,2,0 高），会把主色按钮刷成深灰底 ——
+         实测就是"看起来只是一个描边按钮"，主色完全不出来。
+         这是**全局 CSS 的既有问题**（影响所有主色按钮），不在本组件里改全局样式，
+         只用内联 token 保证这个按钮是对的：既压得住覆盖，也照样跟着配色切换。 -->
+  <button class="btn primary" type="button"
+          @click="{{ on_search|default:'doSearch()' }}"
+          style="border-radius:0 var(--radius-default, 6px) var(--radius-default, 6px) 0;
+                 margin-left:-1px; justify-content:center; padding:0 14px;
+                 background:var(--accent); border-color:var(--accent);
+                 color:var(--accent-ink, #fff)">搜索</button>
+  {% endif %}
+  {% if hint_expr %}
+  <!-- 明细表的"已筛 N/M 行"：没有它，用户分不清"筛出来 3 行"和"本来就只有 3 行"。 -->
+  <span x-text="{{ hint_expr }}" x-show="{{ hint_expr }}"
+        style="align-self:center; margin-left:8px; font-size:12px;
+               color:var(--text-3); white-space:nowrap"></span>
+  {% endif %}
+</span>

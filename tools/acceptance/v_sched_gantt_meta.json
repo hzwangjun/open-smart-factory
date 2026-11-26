@@ -1,0 +1,83 @@
+{
+  "defect": "自动排产甘特图未铺满（轨道宽只由密度决定 / 纵向 660px 硬上限）",
+  "note": "证据以 metaRaw 原文为准，表格只作导读。填充分母必须同一视口。每份原文自带 at（渲染时刻，本地+时区）：没有时刻的读数视为未定义 ——状态类结论只能由发布结论同一轮的测量证明。",
+  "generatedAt": "2026-10-21T15:57:16.450Z",
+  "assertions": {
+    "total": 48,
+    "failed": 0
+  },
+  "items": [
+    {
+      "label": "resize 路径（三次渲染）",
+      "viewport": "1600×900 → 1080×420 → 1600×900",
+      "measuredAt": [
+        "2026-10-21T23:56:59.252+08:00",
+        "2026-10-21T23:57:00.351+08:00",
+        "2026-10-21T23:57:01.584+08:00"
+      ],
+      "availableW": [
+        1141,
+        637,
+        1141
+      ],
+      "axisSpanMin": 540,
+      "pxPerMin": [
+        2.113,
+        1.0617,
+        2.113
+      ],
+      "expectTrack": [
+        1141,
+        637,
+        1141
+      ],
+      "measureTrack": [
+        1141,
+        637,
+        1141
+      ],
+      "fillPct": [
+        99.9,
+        99.8,
+        99.9
+      ],
+      "metaRaw": "{\"at\":\"2026-10-21T23:57:01.584+08:00\",\"runId\":\"89\",\"source\":\"api\",\"zoom\":\"fit\",\"pxPerMin\":2.113,\"width\":1141,\"spanMin\":459,\"axisSpanMin\":540,\"rowH\":56,\"axisH\":48,\"gutter\":176,\"height\":280,\"lanes\":5,\"ops\":7,\"availW\":1141,\"availH\":508,\"fit\":{\"spanMin\":459,\"axisSpanMin\":540,\"pxPerMin\":2.113,\"clamped\":\"\",\"fillRatio\":1,\"availableW\":1141}}"
+    },
+    {
+      "label": "① 用户报的矮窗口",
+      "viewport": "1080×420",
+      "measuredAt": "2026-10-21T23:57:03.453+08:00",
+      "availableW": 637,
+      "axisSpanMin": 600,
+      "pxPerMin": 1.0617,
+      "expectTrack": 637,
+      "measureTrack": 637,
+      "fillPct": 99.8,
+      "metaRaw": "{\"at\":\"2026-10-21T23:57:03.453+08:00\",\"runId\":\"89\",\"source\":\"api\",\"zoom\":\"fit\",\"pxPerMin\":1.0617,\"width\":637,\"spanMin\":459,\"axisSpanMin\":600,\"rowH\":40,\"axisH\":48,\"gutter\":176,\"height\":200,\"lanes\":5,\"ops\":7,\"availW\":637,\"availH\":180,\"fit\":{\"spanMin\":459,\"axisSpanMin\":600,\"pxPerMin\":1.062,\"clamped\":\"\",\"fillRatio\":1,\"availableW\":637}}"
+    },
+    {
+      "label": "② 大屏",
+      "viewport": "1600×900",
+      "measuredAt": "2026-10-21T23:57:05.534+08:00",
+      "availableW": 1141,
+      "axisSpanMin": 540,
+      "pxPerMin": 2.113,
+      "expectTrack": 1141,
+      "measureTrack": 1141,
+      "fillPct": 99.9,
+      "metaRaw": "{\"at\":\"2026-10-21T23:57:05.534+08:00\",\"runId\":\"89\",\"source\":\"api\",\"zoom\":\"fit\",\"pxPerMin\":2.113,\"width\":1141,\"spanMin\":459,\"axisSpanMin\":540,\"rowH\":56,\"axisH\":48,\"gutter\":176,\"height\":280,\"lanes\":5,\"ops\":7,\"availW\":1141,\"availH\":508,\"fit\":{\"spanMin\":459,\"axisSpanMin\":540,\"pxPerMin\":2.113,\"clamped\":\"\",\"fillRatio\":1,\"availableW\":1141}}"
+    },
+    {
+      "label": "③ 笔记本常见高度",
+      "viewport": "1080×820",
+      "measuredAt": "2026-10-21T23:57:07.784+08:00",
+      "availableW": 637,
+      "axisSpanMin": 600,
+      "pxPerMin": 1.0617,
+      "expectTrack": 637,
+      "measureTrack": 637,
+      "fillPct": 99.8,
+      "metaRaw": "{\"at\":\"2026-10-21T23:57:07.784+08:00\",\"runId\":\"89\",\"source\":\"api\",\"zoom\":\"fit\",\"pxPerMin\":1.0617,\"width\":637,\"spanMin\":459,\"axisSpanMin\":600,\"rowH\":56,\"axisH\":48,\"gutter\":176,\"height\":280,\"lanes\":5,\"ops\":7,\"availW\":637,\"availH\":358,\"fit\":{\"spanMin\":459,\"axisSpanMin\":600,\"pxPerMin\":1.062,\"clamped\":\"\",\"fillRatio\":1,\"availableW\":637}}"
+    }
+  ]
+}

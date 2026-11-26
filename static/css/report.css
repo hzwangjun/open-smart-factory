@@ -1,0 +1,822 @@
+/* =====================================================================
+   报表壳样式（/app/report/ + 将来 SPA 内嵌共用）
+   ---------------------------------------------------------------------
+   ## 三条硬约束（契约 docs/report_contract.md §5 + docs/ui_spec.md §2/§5）
+   1) **不新造设计值**：
+      · 颜色只用 mes_theme.css 的 token（--bg/--panel/--panel-2/--line/
+        --text/--text-2/--text-3/--accent/--ok/--warn/--danger），本文件
+        **没有一个 hex / rgb / oklch 字面量**；
+      · 字号只取 11/12/13/14/16/20/28px；
+      · 圆角只取 4/6/8px；
+      · margin / padding / gap 只取 4/8/12/16/20/24px（0 除外）。
+      · **例外：触摸热区 44px**（2026-10-29 加）。min-width/min-height 用 44px
+        是 WCAG/Apple HIG 的触摸最小热区，不属于上面"间距取值表"的范畴；
+        只允许出现在真正要手指点的地方（.rpt-step / .rpt-input / .rpt-btn-touch），
+        并且必须带注释说明理由 —— 别把它扩散成"所有按钮都写 44"。
+   2) **作用域住**：除 @page 与 print 里重映射 token 的规则外，所有选择器都挂在
+      #reportPage 下、类名一律 rpt- 前缀 —— 将来 SPA 内嵌时不会碰到作业台同名类。
+   3) **打印可用**：@media print 隐藏操作区、强制浅色、保留生成时间与口径
+      （<details> 在打印时强制展开，见文件末尾）。
+
+   ## 为什么打印要"重映射 token"而不是写死白/黑
+   夜间模式（html.dark）下 --bg/--panel/--text 都是深色值，直接打印会得到深底。
+   本文件不许硬编码色值，所以打印时把语义 token 映回 mes_theme.css 里
+   **不随主题变化**的中性基座（--color-base-*，定义在 :root 上）。
+   它们仍是 mes_theme 的 token，不是第二份色板；只是把"深浅"钉死在浅色这一侧。
+   ===================================================================== */
+
+/* =====================================================================
+   0. 根容器
+   ===================================================================== */
+#reportPage {
+  min-height: 100%;
+  padding: 24px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.55;
+  font-family: inherit;
+  -webkit-font-smoothing: antialiased;
+}
+#reportPage,
+#reportPage * { box-sizing: border-box; }
+
+/* hidden 属性必须真的隐藏：.rpt-warnings / .rpt-banner 上有 display:flex，
+   不补这条的话 hidden 会被类选择器里的 display 覆盖（页面上就是"横幅关不掉"）。 */
+#reportPage [hidden] { display: none !important; }
+
+/* =====================================================================
+   0.1 SPA 内嵌（standalone=false）
+   ---------------------------------------------------------------------
+   内嵌时 #reportPage 住在作业台的内容区里，**不能再按独立页假设整屏**：
+   · 去掉 min-height:100%（否则内容区永远比视图高，底部多一条空滚动）；
+   · padding 收到 16px（作业台内容区自己有留白，24px 会显得缩进两层）；
+   · 隐藏"回作业台"链接 —— 内嵌时侧边栏就是出口，再放一条跳转是重复入口
+     （而且它会整页跳走，破坏 SPA 的"不跳脱"）。
+   由 report.js 在 mount(standalone:false) 时加类、destroy 时摘掉。 */
+#reportPage.is-embedded {
+  min-height: 0;
+  padding: 16px;
+}
+#reportPage.is-embedded .rpt-back { display: none; }
+
+/* =====================================================================
+   1. 页头
+   ===================================================================== */
+#reportPage .rpt-head {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 20px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+#reportPage .rpt-head-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 24px;
+}
+#reportPage .rpt-head-title { min-width: 0; }
+#reportPage .rpt-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text);
+}
+#reportPage .rpt-sub {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--text-3);
+}
+/* 回作业台：独立页没有侧栏，这是唯一出口。
+   用 inline-flex + 图标，点击热区随文字走（不做整行可点，避免误触标题）。 */
+#reportPage .rpt-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 4px;
+  font-size: 12px;
+  line-height: 1.2;
+  color: var(--text-3);
+  text-decoration: none;
+  width: fit-content;
+}
+#reportPage .rpt-back .material-symbols-outlined { font-size: 16px; }
+#reportPage .rpt-back:hover { color: var(--accent); }
+#reportPage .rpt-back:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+#reportPage .rpt-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  margin: 0;
+}
+#reportPage .rpt-meta-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+#reportPage .rpt-meta-item dt {
+  margin: 0;
+  font-size: 11px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+#reportPage .rpt-meta-item dd {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+#reportPage .rpt-head-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+/* 页面级口径（report.definitions） */
+#reportPage .rpt-defs { flex: 0 0 auto; min-width: 0; }
+#reportPage .rpt-defs[open] { flex-basis: 100%; }
+#reportPage .rpt-defs > summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--text-2);
+  width: fit-content;
+}
+#reportPage .rpt-defs-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 4px 16px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--text-3);
+}
+#reportPage .rpt-def-item { min-width: 0; }
+#reportPage .rpt-def-item b { color: var(--text-2); font-weight: 600; }
+
+/* =====================================================================
+   2. 操作区（分段按钮 + 呆滞阈值设置块 + 刷新 / 导出 / 打印）
+   ---------------------------------------------------------------------
+   ## 为什么 align-items 是 flex-start 而不是 center
+   这一排里有两种高度：32px 的按钮，和"按钮 + 一行说明"的导出块（约 50px）。
+   用 center 对齐时，导出按钮会被抬高 9px（因为它所在块更高），
+   在 1366 的值班机上一眼就能看出一条歪掉的按钮 —— 而按钮歪了会被当成"页面没对齐"。
+   顶部对齐 = 所有按钮的上沿在同一条线上，说明文字挂在下面，读起来是"带注释的按钮"。 */
+#reportPage .rpt-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+}
+#reportPage .rpt-seg {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+#reportPage .rpt-seg-btn {
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  background: var(--panel);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+#reportPage .rpt-seg-btn + .rpt-seg-btn { border-left: 1px solid var(--line); }
+#reportPage .rpt-seg-btn:hover { color: var(--text); background: var(--panel-2); }
+#reportPage .rpt-seg-btn.is-on {
+  color: var(--accent);
+  font-weight: 600;
+  background: var(--panel-2);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+#reportPage .rpt-btn {
+  height: 32px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+#reportPage .rpt-btn:hover { color: var(--text); background: var(--panel-2); }
+#reportPage .rpt-btn:disabled { opacity: .5; cursor: not-allowed; }
+#reportPage .rpt-seg-btn:focus-visible,
+#reportPage .rpt-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ---------------------------------------------------------------------
+   2.1 呆滞阈值（仅仓储报表）—— 设置块，不是筛选项
+   ---------------------------------------------------------------------
+   为什么长成这样：它左边那两组分段按钮回答"这一屏看什么"（本次请求参数），
+   它回答"多久没出库算呆滞"（**写服务端的全站默认值**）。两者并排时如果长得一样，
+   用户会把"看 90 天"当成"呆滞阈值也变成 90 天"，数字一变就没法解释。
+   所以这里给它独立的边框 + 次一级底色 + 「全站」徽标：
+     · 边框/底色和分段按钮区分开（一眼看出这不是"选中态"）；
+     · 徽标是文字不是图标（触摸屏没有 hover，图标说明等于不存在）。
+
+   ## 触摸尺寸例外（44px）与"块比按钮高"这件事（2026-10-29 第二轮）
+   真机是车间工控机 1366×768 **用手指**操作。触摸最小热区 44×44 是硬判据，
+   所以本块里的按钮/输入框一律 min-height/min-width: 44px（下面 .rpt-step /
+   .rpt-input / .rpt-btn-touch），这比文件头"间距只取 4/8/12/16/20/24"的取值表多一个数 ——
+   **例外只给触摸热区**，理由写在这里，别改成 40 或 48 图好看。
+   代价是这一块比旁边 32px 的按钮高（约 34px→70px），不再逐像素对齐。
+   这是有意接受的：把热区压回 32px 就回到"手指点不准"，而点不准比"块高一点"严重得多。
+   （旁边 刷新/导出/打印 仍是 32px，本轮不动：它们不在触摸判据的范围内，
+     要不要一起放大是产品决定，已上报。） */
+#reportPage .rpt-stale {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel-2);
+}
+/* 第一行只放"这是什么"：标题 + 全站标记。控件单独一行，给 44px 按钮留够宽度。 */
+#reportPage .rpt-stale-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#reportPage .rpt-stale-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+#reportPage .rpt-stale-label {
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text-2);
+}
+/* 「全站」徽标：说清"改这里影响所有人"。用文字 + 虚线框，不用图标，
+   因为图标在大屏/触摸屏上等于没有说明。 */
+#reportPage .rpt-stale-tag {
+  white-space: nowrap;
+  padding: 0 4px;
+  border: 1px dashed var(--line);
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--text-3);
+}
+#reportPage .rpt-stale-unit {
+  font-size: 12px;
+  color: var(--text-3);
+}
+/* 步进按钮 −5 / −1 / +1 / +5：44×44 是触摸最小热区（不是美观取值）。
+   为什么是 <button> 而不是 div/span：键盘天然可达（Tab 到、Enter/Space 触发），
+   不用自己补 tabindex + keydown。
+   :active 反馈是必须的 —— 触摸屏没有 hover，按下若没有任何视觉变化，
+   用户不知道自己有没有点中（这也是原来 12px 原生箭头的问题）。
+   TODO（2026-10-30 team-lead 裁决：等真机证据再加）：若现场出现"连点 ± 时页面
+   跟着双击缩放/滚动"，再给本块加 `touch-action: manipulation`。
+   **不提前加**的原因：它同时会关掉双击缩放，而这一页是要打印/给人看细节的，
+   用一个确定的行为改变去换一个还没观察到的问题不划算。 */
+#reportPage .rpt-step {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+#reportPage .rpt-step:hover { color: var(--text); background: var(--panel-2); }
+#reportPage .rpt-step:active { color: var(--text); background: var(--line); }
+#reportPage .rpt-step:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* 到边界时禁用（不是"点了不动"：点了不动会被当成按钮坏了反复点） */
+#reportPage .rpt-step:disabled {
+  opacity: .5;
+  border-style: dashed;
+  cursor: not-allowed;
+}
+/* 阈值输入框：44px 高是触摸热区；宽度 4.5em 容得下 365，不写死 px（字号变了不挤）。
+   文字居中而不是右对齐：两侧都是步进按钮，居中的数字看起来才是"被夹在中间的值"。 */
+#reportPage .rpt-input {
+  width: 4.5em;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+#reportPage .rpt-input:hover { border-color: var(--accent); }
+#reportPage .rpt-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* 本地校验没过时（0 / 366 / 空 / 非数字）把边框换成告警色：
+   错误必须在**发请求之前**看得见，等后端 400 再提示属于把校验责任推给后端。 */
+#reportPage .rpt-input[aria-invalid="true"] {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+/* 禁用态：降透明度之外再换**虚线边框**。
+   只靠 opacity 在深色底上不够明显（实测 0.6 看起来只是"暗了一点"，
+   用户仍会以为可以点）；虚线是"不能编辑"的通用视觉语言，不依赖色觉、不新增色值。 */
+#reportPage .rpt-input:disabled {
+  opacity: .6;
+  border-style: dashed;
+  cursor: not-allowed;
+}
+/* 保存按钮：也在触摸判据里，所以给 44px 高（不是原来的 24px 小号）。
+   与 +5 之间的**实测间隙是 16px**，不是这里写的 12px：
+   `.rpt-stale-row` 的 flex gap 4px 叠加 margin-left 12px = 16（用 getBoundingClientRect
+   量过，见 `docs/report_touch_acceptance.md` 的步骤 3）。写清是因为"注释说 12、实测 16"
+   会让人以为布局失控，而实际是两处间距的叠加 —— 这类"数不一致"最容易被当成 bug 查半天。
+   为什么要留这段间距：手指在调值时误触「保存」会把半成品（45→35）写进全站配置，
+   间距是这里唯一便宜的防线。横向 padding 也更宽，形状上和方形步进按钮区分开
+   （方形=调值，胶囊=提交）。 */
+#reportPage .rpt-btn-touch {
+  min-height: 44px;
+  margin-left: 12px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+#reportPage .rpt-btn-touch:disabled { opacity: .5; border-style: dashed; cursor: not-allowed; }
+/* 操作区里所有禁用按钮统一用虚线边框：和"可点但没数据"区分开要靠形状，不能只靠颜色 */
+#reportPage .rpt-tools .rpt-btn:disabled { opacity: .5; border-style: dashed; cursor: not-allowed; }
+
+/* ---------------------------------------------------------------------
+   2.2 导出 CSV —— 按钮 + 常驻小字
+   ---------------------------------------------------------------------
+   小字为什么常驻、不写成 title：① 触摸屏没有 hover，title 永远不出现；
+   ② 这句话是"防误解"用的（导的是当前筛选条件，不是全量），
+   藏在 tooltip 里等于没写。按钮和说明上下叠放，说明跟着按钮走。 */
+#reportPage .rpt-export {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+}
+#reportPage .rpt-export-cap {
+  max-width: 9em;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--text-3);
+}
+
+/* ---------------------------------------------------------------------
+   2.3 操作区下方的常驻说明行（呆滞阈值状态 / 无 JS 说明）
+   ---------------------------------------------------------------------
+   一行整宽，允许换行：保存结果、权限被拒、非法值、生效值来自 URL，
+   这些文案会长到两三句，塞进设置块里会把控件挤变形。
+   data-tone 决定颜色，语义和数据本身一致（成功用 ok，被拒/非法用 warn），
+   **不新造色值**，只用 mes_theme.css 已有的语义 token。 */
+#reportPage .rpt-tool-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+#reportPage .rpt-tool-hint[data-tone="ok"] { color: var(--ok); }
+#reportPage .rpt-tool-hint[data-tone="warn"] { color: var(--warn); }
+#reportPage .rpt-nojs {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--warn);
+}
+
+/* 导出 / 保存的短提示：贴在操作区，不弹全局弹窗、不打断阅读。
+   颜色按 data-tone 分：成功说"已发起导出（30 天 · 呆滞 45 天）"不该染成告警色。 */
+#reportPage .rpt-toast {
+  max-width: 100%;
+  font-size: 12px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+#reportPage .rpt-toast[data-tone="ok"] { color: var(--ok); }
+#reportPage .rpt-toast[data-tone="warn"] { color: var(--warn); }
+
+/* =====================================================================
+   3. 中断横幅 / 接口 warnings
+   ===================================================================== */
+#reportPage .rpt-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--danger);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--danger);
+  font-size: 12px;
+}
+#reportPage .rpt-banner .material-symbols-outlined { font-size: 16px; }
+#reportPage .rpt-banner > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+
+#reportPage .rpt-warnings {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+#reportPage .rpt-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--warn);
+  border-radius: 4px;
+  background: var(--panel-2);
+  color: var(--text-2);
+  font-size: 12px;
+}
+#reportPage .rpt-warn .material-symbols-outlined {
+  font-size: 16px;
+  color: var(--warn);
+}
+#reportPage .rpt-warn[data-severity="info"] { border-left-color: var(--accent); }
+#reportPage .rpt-warn[data-severity="info"] .material-symbols-outlined { color: var(--accent); }
+#reportPage .rpt-warn[data-severity="err"] { border-left-color: var(--danger); }
+#reportPage .rpt-warn[data-severity="err"] .material-symbols-outlined { color: var(--danger); }
+#reportPage .rpt-warn-text { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+
+/* =====================================================================
+   4. 区块标题 / KPI 网格
+   ===================================================================== */
+#reportPage .rpt-section { margin-top: 20px; }
+#reportPage .rpt-section-title {
+  margin: 0 0 12px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+}
+#reportPage .rpt-kpis {
+  display: grid;
+  /* 170px 是在 1366×768 工控机上实测的档位：内容宽约 1301px 时能排下 7 张卡
+     （仓储报表正好 7 个 KPI，契约 §2），不用让最后一张单独占一行。
+     用 auto-fit（不是 auto-fill）：1920 下空轨道会塌掉、卡片铺满整行，
+     否则会看到"7 张卡只占了左边 2/3、右边一片空白"。
+     这是"卡片最小宽"，不是间距 token，所以没走 8px 栅格。 */
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+}
+
+/* ---------------------------------------------------------------------
+   KPI 卡：label / value+unit / status / hint / definition
+   null 显示 —（JS 负责），status != ok 时 hint 一定在（契约 §1）。
+   --------------------------------------------------------------------- */
+#reportPage .rpt-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 16px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+#reportPage .rpt-kpi[data-status="unknown"] { border-color: var(--warn); }
+#reportPage .rpt-kpi[data-status="empty"] { border-style: dashed; }
+#reportPage .rpt-kpi-hd {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+#reportPage .rpt-kpi-label {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#reportPage .rpt-chip {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+#reportPage .rpt-chip[data-tone="warn"] { color: var(--warn); border-color: var(--warn); }
+#reportPage .rpt-kpi-val {
+  display: flex;
+  flex-wrap: wrap; /* 窄卡时整块单位换行，**不许把数字从中间断开** */
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+}
+#reportPage .rpt-num {
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.15;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  /* 1366 下 7 张卡一排（卡内约 138px）：不 nowrap 时 "16.3万" 会被拆成
+     "16.3" + "万"、"85844.7" 会被拆成 "85844" + ".7" —— 实测截图里就是这么断的。
+     数字必须成一个整体；单位换行可以，数字断行不行。 */
+  white-space: nowrap;
+}
+#reportPage .rpt-kpi-unit {
+  font-size: 12px;
+  color: var(--text-3);
+}
+#reportPage .rpt-kpi-hint {
+  margin: 0;
+  font-size: 11px;
+  color: var(--warn);
+  overflow-wrap: anywhere;
+}
+#reportPage .rpt-kpi-def { margin-top: auto; font-size: 11px; color: var(--text-3); }
+#reportPage .rpt-kpi-def > summary {
+  cursor: pointer;
+  color: var(--text-3);
+  width: fit-content;
+}
+#reportPage .rpt-kpi-def > p { margin: 4px 0 0; overflow-wrap: anywhere; }
+
+/* =====================================================================
+   5. 区块（trend / bars / table）
+   ===================================================================== */
+#reportPage .rpt-blocks {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+/* 当前契约里的三类块（trend / bars / table）都是**整行**：
+   trend 是 30 天时间轴、bars 是长仓名/车间名的横向排名、table 是宽表 ——
+   半宽会把时间轴挤成两行、把仓名截断，还会在右侧留一块空列（实测像布局坏了）。
+   将来若出现适合并排的窄块，再按 kind 单独开半宽，不预先空一列。 */
+#reportPage .rpt-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 16px 20px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+#reportPage .rpt-block-hd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+#reportPage .rpt-block-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+#reportPage .rpt-block-unit { font-size: 11px; color: var(--text-3); }
+#reportPage .rpt-block-body { min-width: 0; }
+#reportPage .rpt-block-def {
+  margin: 0;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+  font-size: 11px;
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+/* ECharts 必须有确定高度：容器高度为 0 时 init 出来的画布是 0×0，
+   表现是"图表一片空白"（wms_screen.js 也踩过，见那里的注释）。 */
+#reportPage .rpt-chart { width: 100%; height: 240px; }
+
+/* 表格：列宽不硬编码，靠内容 + 横向滚动；数字列右对齐 + tabular-nums */
+#reportPage .rpt-table-wrap { width: 100%; overflow-x: auto; }
+#reportPage .rpt-table-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+#reportPage .rpt-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  color: var(--text);
+}
+#reportPage .rpt-table th,
+#reportPage .rpt-table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+#reportPage .rpt-table th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-3);
+  background: var(--panel-2);
+  white-space: nowrap;
+}
+#reportPage .rpt-table tbody tr:last-child td { border-bottom: 0; }
+#reportPage .rpt-table [data-align="right"] {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#reportPage .rpt-table-sm { font-size: 12px; }
+#reportPage .rpt-fallback-note {
+  margin: 0 0 4px;
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+/* =====================================================================
+   6. 空态 / 加载占位（不白屏，也不拿 0 冒充数据）
+   ===================================================================== */
+#reportPage .rpt-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 20px 16px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text-3);
+  text-align: center;
+}
+#reportPage .rpt-empty .material-symbols-outlined { font-size: 28px; color: var(--text-3); }
+#reportPage .rpt-empty-title {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-2);
+}
+#reportPage .rpt-empty-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-3);
+  max-width: 100%;
+}
+
+/* =====================================================================
+   7. 页脚说明
+   ===================================================================== */
+#reportPage .rpt-foot {
+  margin-top: 20px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+  color: var(--text-3);
+}
+#reportPage .rpt-foot p { margin: 0; }
+#reportPage .rpt-foot b { color: var(--text-2); font-weight: 600; }
+
+/* =====================================================================
+   8. 1350 级工控机（1366×768）与更窄窗口
+   ---------------------------------------------------------------------
+   断点取 1100（与 docs/ui_spec.md §3.1 的 .split 折叠断点一致，
+   不另造一个"报表专用断点"）。
+   ===================================================================== */
+@media (max-width: 1100px) {
+  #reportPage { padding: 16px; }
+  #reportPage .rpt-head-bar { align-items: stretch; }
+  #reportPage .rpt-tools { justify-content: flex-start; }
+}
+
+/* =====================================================================
+   8.1 触摸语境：工具行所有可点控件一律 ≥44px（2026-10-30）
+   ---------------------------------------------------------------------
+   为什么需要这条：呆滞阈值那块的输入框/步进按钮已经按触摸判据做成 44px，
+   而旁边 报表切换 / 7·30·90 天 / 刷新 / 导出 / 打印 还是 32px。
+   **同类控件尺寸不一致，现场会以为"有的按钮没做好"**，而且手指点 32px 就是点不准。
+   所以整个操作区一起上 44px，不留半套。
+
+   ## 为什么条件里带 (max-width: 1366px) 而不只写 (pointer: coarse)
+   · 1366×768 就是车间工控机那一档分辨率，写进来能**在 Playwright 里设 viewport 验**
+     （`pointer: coarse` 在这套无头环境里没法可靠模拟，只写它的规则等于永远没人验过）；
+   · 桌面用户在这个宽度也会得到 44px 按钮（工具行略微"胖"一点）。
+     这个交换是接受的：**同一块屏一套尺寸**比"桌面精致一点、现场点不准"重要。
+   ## 代价（写清，别以后当 bug 修）
+   · 1366 上工具行会从约 50px 长到约 58px（按钮 46 + 上下留白），页头整体变高约 8px；
+   · 1920 桌面上因为 width>1366 且多数是鼠标（pointer: fine），**不触发**，保持 32px。
+   · 唯一例外：1920 触摸一体机（pointer: coarse）会触发 —— 那正是我们要的。
+   ===================================================================== */
+@media (pointer: coarse), (max-width: 1366px) {
+  /* 分段按钮（报表切换 / 时间窗）：撑满 44px，文字仍居中。
+     容器 .rpt-seg 的边框会跟着长高，不做额外处理（它是 inline-flex + stretch）。 */
+  #reportPage .rpt-tools .rpt-seg-btn {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  /* 刷新 / 导出 / 打印（以及任何用 .rpt-btn 的工具按钮）。
+     保存按钮 .rpt-btn-touch 已经是 44px，重复声明无害，这里不排除它 ——
+     排除列表会随按钮增减而腐化。 */
+  #reportPage .rpt-tools .rpt-btn {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
+/* =====================================================================
+   9. 打印
+   ---------------------------------------------------------------------
+   要求（契约 §5）：隐藏操作区、强制浅色、保留生成时间与口径。
+     · 操作区 .rpt-tools 整块不打印（按钮印在纸上没有意义）；
+     · 语义 token 映回不随主题变化的 --color-base-*（见文件头说明），
+       状态色印在浅底上会不达标，所以打印时统一收敛到中性文字色；
+     · <details>（页面口径 / 每张 KPI 的口径）打印时强制展开：
+       默认收起意味着"纸上看不到口径"，而口径正是这张报表要交付的东西。
+   ===================================================================== */
+@media print {
+  @page { margin: 16px; }
+
+  #reportPage {
+    --bg: var(--color-base-50);
+    --panel: var(--color-base-50);
+    --panel-2: var(--color-base-50);
+    --line: var(--color-base-300);
+    --text: var(--color-base-900);
+    --text-2: var(--color-base-700);
+    --text-3: var(--color-base-600);
+    --accent: var(--color-base-900);
+
+    padding: 0;
+    width: 100%;
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 12px;
+  }
+  /* 操作区与它的说明行都不打印：按钮印在纸上没有意义，
+     呆滞阈值的状态文案（"已保存/被拒绝"）是**交互反馈**，不是报表内容，印出来只会让人误读。 */
+  #reportPage .rpt-tools { display: none !important; }
+  #reportPage .rpt-tool-hint { display: none !important; }
+  /* 纸上不需要"回作业台"：链接印出来无法点击，只会占一行。 */
+  #reportPage .rpt-back { display: none !important; }
+  /* 内嵌时外壳的打印规则在 base.html 里（body.rpt-embedded）；
+     这里再兜一条"报表铺满纸面"，避免内嵌时 #reportPage 还带着内容区的内边距。 */
+  #reportPage.is-embedded { padding: 0; }
+  #reportPage .rpt-head,
+  #reportPage .rpt-block,
+  #reportPage .rpt-kpi { break-inside: avoid; }
+  #reportPage .rpt-kpis {
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 8px;
+  }
+  #reportPage .rpt-blocks { gap: 12px; }
+  #reportPage .rpt-chart { height: 200px; }
+  /* ECharts 把画布尺寸写成内联 px；A4 正文宽约 700px，1268px 的画布会被裁掉右边。
+     max-width + height:auto 让它在纸上等比缩到纸宽（字会小一点，但整张图完整）。 */
+  #reportPage .rpt-chart canvas { max-width: 100%; height: auto !important; }
+
+  /* 状态色印在浅色纸上对比不足，统一转成中性文字（数字与 hint 本身仍然保留） */
+  #reportPage .rpt-chip,
+  #reportPage .rpt-kpi-hint,
+  #reportPage .rpt-banner,
+  #reportPage .rpt-warn,
+  #reportPage .rpt-warn .material-symbols-outlined,
+  #reportPage .rpt-warn[data-severity="info"] .material-symbols-outlined,
+  #reportPage .rpt-warn[data-severity="err"] .material-symbols-outlined {
+    color: var(--text-2);
+    border-color: var(--line);
+  }
+  #reportPage .rpt-banner,
+  #reportPage .rpt-warn { border-left-color: var(--line); }
+
+  /* 口径强制展开：这里只是**旧版浏览器的兜底**。
+     主路径是 report.js 在 beforeprint 时给所有 <details> 加 open ——
+     Chrome 128+ 把折叠内容藏进 ::details-content（content-visibility），
+     下面这条 `display:block` 覆盖不到它（实测打印时口径仍不见）。
+     afterprint 只还原自动展开的那些，用户手动点开的不动。 */
+  #reportPage details > summary { cursor: auto; list-style: none; }
+  #reportPage details > summary::-webkit-details-marker { display: none; }
+  #reportPage details:not([open]) > *:not(summary) { display: block !important; }
+}

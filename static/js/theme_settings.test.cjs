@@ -1,0 +1,12 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const source=fs.readFileSync(path.join(__dirname,'app.js'),'utf8');
+const begin=source.indexOf('    initTheme() {'),end=source.indexOf('    initDensity()',begin);assert.ok(begin>=0&&end>begin);
+const section=source.slice(begin,end),close=section.indexOf('\n    },');assert.ok(close>0);
+const tail=source.indexOf('    setMode(mode) {'),after=source.indexOf('    /* ---------- 配色 ---------- */',tail);assert.ok(tail>=0&&after>tail);
+let listener=null,canvas=0,charts=0;const store={getItem:k=>k==='mesMode'?'auto':null,setItem(){}};
+const context={localStorage:store,document:{documentElement:{setAttribute(){}}},window:{matchMedia:()=>({addEventListener:(_event,fn)=>{listener=fn}})}};
+const init=section.slice(0,close+7).replace(/,\s*$/,'');const methods=source.slice(tail,after).trim().replace(/,\s*$/,'');
+const api=vm.runInNewContext('({'+init+','+methods+'})',context);
+const app={...api,modeName:'dark',palette:[],applyMode(mode){this.modeName=mode},rethemeCharts(){charts++},rethemeCanvas(){canvas++},$nextTick(fn){fn()}};
+app.initTheme();assert.equal(typeof listener,'function','已保存跟随系统时启动必须绑定监听');listener();assert.equal(charts,1);assert.equal(canvas,1);app.modeName='light';listener();assert.equal(charts,1);assert.equal(canvas,1);console.log('system theme after reload and re-render passed');

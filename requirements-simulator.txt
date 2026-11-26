@@ -1,0 +1,4 @@
+-r requirements-iot.txt
+# Independent server implementation for real wire-protocol interoperability tests.
+pymodbus==3.11.4
+amqtt==0.11.4

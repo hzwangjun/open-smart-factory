@@ -1,0 +1,686 @@
+/* ==========================================================================
+   仓库大屏 —— 作用域化样式（2026-10-19 从独立页改为 SPA 内页后重写）
+   ==========================================================================
+   ## 为什么要作用域到 #wmsScreen
+   原来这块是独立页，样式直接写在 `:root` 和 `body` 上（整页只有它）。
+   改成**嵌进 SPA** 之后，`body` 是全系统共用的 —— 再往 body 上写背景/字体，
+   整个作业台的底色都会被这块屏改掉（而且只在访问过大屏之后才出现，
+   排查起来极难）。所以：
+     · 所有变量定义在 `#wmsScreen` 上，不外泄
+     · 所有样式规则以 `#wmsScreen` 开头
+     · 不写任何裸元素选择器（`h1` / `table` / `body`）
+
+   ## 主题为什么用 .is-dark / .is-light 而不是 html.dark
+   用户要求："数字孪生 仓库大屏 白天/夜间模式可以和系统的模式分开，默认夜间"。
+   系统主题是 `html.dark`（全局）；大屏主题是 `#wmsScreen.is-dark`（局部）。
+   两者**刻意不联动**：大屏要深色是高对比、远看的需要，而作业台可能用浅色
+   更方便录单 —— 同一块屏在不同场景下该有两种底色，不该被系统主题绑死。
+   默认 is-dark：大屏机常驻挂墙上，深色省电且不刺眼。
+
+   ## 三层尺寸策略
+   1) 根字号 `clamp(11px, .78vw, 15px)` —— 跟随视口，1366 上自动缩小；
+   2) 面板用 `min-height:0` + `flex:1` 撑满可用高度，不写死 px；
+   3) 只有图表给 `min-height`（canvas 没有内容时高度会塌成 0，ECharts 会报错）。
+*/
+
+/* ---------------- 变量：只在作用域内 ----------------
+   ## 三级明度底座（2026-10-22，修"颜色有点单调"）
+   用户原话："调整一下视觉效果，颜色有点单调"。
+   诊断结论：不是"颜色不够多"，而是**层次没拉开** —— 原来屏底 #0b1220 与面板
+   #111a2e 只差 3 个 RGB 步进，屏底 / 舞台 / 面板三层看起来是同一块色，
+   于是整屏像一张平铺的深灰纸，再怎么加色也单调。
+   修法是把三层**按明度分开**，每级稳定隔一档：
+     屏底 --w-bg(#070d18) < 舞台 --w-stage(#0a1526) < 面板 --w-panel(#0f1a2e)
+     < 卡片/进度条槽 --w-panel-2(#16233b)
+   层次靠明度分级，不靠堆颜色 —— 这条比任何配色技巧都有效。
+   ## 强调色不再只有一支
+     accent   = 结构色（焦点环、角标、趋势主色）
+     accent-2 = 次级装饰（**全屏同时不超过 3 处**，多了就变成第二个主色）
+     in/out/warn/info = 四类语义，只上**小面积**（3px 色条、状态点、进度条），
+     不上大块面 —— 大屏上大面积饱和色会把远处的注意力全吃掉。
+   ## 日间必须**成套**覆盖（这是原来真正的坑）
+   `.is-light` 原来只覆盖 8 个变量，`--w-in/--w-out/--w-warn/--w-accent` 根本没覆盖，
+   于是白底上继续用夜间的亮绿亮橙，WCAG 实测只有 2.15~2.28:1
+   —— "今日入库/出库"的数字在白底上像荧光笔，看得见但读不准。
+   现在日间给全套，并且把对比度**写成了机器守卫**（static/smoke.test.js 里直接从
+   本文件解析变量算相对亮度，改色不达标就红），不靠人眼复核。
+   ⚠ 变量作用域只在 #wmsScreen 内，`html.screen-standalone > body` 那两条读不到，
+   所以那两条只能写**字面量**，改这里必须同步改那边（漏了 = 独立页四周一圈异色边）。 */
+#wmsScreen {
+  /* 三级明度底座 */
+  --w-bg:#070d18; --w-stage:#0a1526; --w-panel:#0f1a2e; --w-panel-2:#16233b; --w-line:#22334f;
+  /* 文本三级 + KPI 主数字（--w-hi 比 --w-text 更亮一档：数字是大屏上最要紧的字） */
+  --w-text:#eaf2ff; --w-text-2:#9fb3cf; --w-text-3:#7286a3; --w-hi:#f8fafc;
+  /* 结构色 + 次级装饰色 */
+  --w-accent:#38bdf8; --w-accent-2:#a78bfa;
+  /* 语义色：只上小面积（3px 色条 / 状态点 / 进度条） */
+  --w-in:#22c55e; --w-out:#f59e0b; --w-warn:#ef4444; --w-info:#60a5fa;
+  --w-glow:0 0 20px rgba(56,189,248,.45);
+
+  /* ---------- 立库格口状态色（2026-10-31 接新 3D 模型时加） ----------
+     与「立库 3D 视图」和「库位网格」同一套语义：**占用=蓝 / 锁定=橙**。
+     为什么不用现成的 --w-info / --w-warn 顶替：
+       · --w-info 是"入库/信息"的语义色，--w-warn 在本屏是**红**（告警）；
+       · 拿红色当"锁定"，同一块屏上"红"就表示了两件事（告警 + 锁定），
+         值班的人会误判。
+     所以给格口单独两个变量，取值只求"与另两页同色相"，命名也写清用途。 */
+  --w-slot-used:#60a5fa;
+  --w-slot-locked:#f59e0b;
+
+  /* 铺满父容器（SPA 内容区已经是 flex 子项，这里只要撑满即可） */
+  display:flex; flex-direction:column; gap:.9rem;
+  padding:1rem 1.2rem;
+  /* ⚠ 必须是 height 而不是 min-height（2026-10-21 加"模型铺满舞台"后踩到）：
+     min-height 只给最小高度，舞台里的浮层内容一多就把容器撑高，
+     整页出现滚动条 —— 而大屏是一屏制，出现滚动条就说明布局错了。
+     固定高度 + 内部舞台自己滚动/裁剪，才是大屏该有的行为。
+     （同一个坑在 TOC 大屏也踩过一次，记在这里避免第三次。） */
+  /* 8rem 而不是 7.5rem：SPA 的 .content 有 20px 上 + 60px 下内边距，
+     加上顶栏，实际占用比 7.5rem 多 8px —— 少扣这 8px 就会在底部
+     露出一条永远存在的滚动条（大屏上很扎眼）。 */
+  /* 8.25rem：实测 page 高 1084 vs 视口 1080，只超 4px —— 但大屏上
+     一条 4px 的滚动条非常扎眼，而且会随内容多少忽隐忽现。多扣 4px 收掉。 */
+  height:calc(100vh - 8.25rem);
+  background:
+    radial-gradient(1000px 480px at 15% -10%, rgba(56,189,248,.10), transparent 60%),
+    radial-gradient(760px 420px at 92% 112%, rgba(34,197,94,.08), transparent 60%),
+    var(--w-bg);
+  color:var(--w-text);
+  border-radius:.9rem;
+  font-size:clamp(11px, .78vw, 15px);
+  overflow:hidden;
+}
+#wmsScreen.is-light {
+  /* 日间：**全套**覆盖，一个都不许漏（漏掉的会退回夜间的亮色，白底上直接不达标） */
+  --w-bg:#eef2f8; --w-stage:#ffffff; --w-panel:#ffffff; --w-panel-2:#f5f8fd; --w-line:#dde5f1;
+  --w-text:#0d1728; --w-text-2:#45566f; --w-text-3:#5c6e88; --w-hi:#0d1728;
+  --w-accent:#0284c7; --w-accent-2:#6d28d9;
+  --w-in:#15803d; --w-out:#b45309; --w-warn:#b91c1c; --w-info:#1d4ed8;
+  --w-glow:none;
+  /* 格口状态色（日间）：同一套色相，压暗到白底上能读 */
+  --w-slot-used:#1d4ed8;
+  --w-slot-locked:#b45309;
+  /* 改 var(--w-bg) 而非字面量：原来写 #eef2f8 是为了"盖掉上面的 radial-gradient
+     （日间那两团光晕会变成脏灰）"，但 --w-bg 在 is-light 里本来就是 #eef2f8，
+     用 var(--w-bg) 更安全 —— 将来改底色只要改变量定义，不用同时改两处声明。
+     html.screen-standalone > body 那两条仍写字面量（L113/L114）：body 是祖先，
+     看不到 #wmsScreen 作用域内的变量，技术约束。 */
+  background:var(--w-bg);
+}
+/* ---------- 独立页外壳：body 底色跟着本屏走 ----------
+   问题：独立页 /app/wms-screen/ 的 body 在模板里写死 #0b1220，切到日间后
+   "屏是白的、四周一圈黑边"。原来的做法是 JS 写 document.body.style.background ——
+   那是内联样式，胜过 app.css 的 body{background:var(--bg)}，而且**从不还原**；
+   SPA 切页又不重新加载文档，于是"看过一次大屏"之后整个系统一直是深色底
+   （2026-10-21 用户报的"系统其他页面日间模式底图是深色的"就是它）。
+
+   现在两道闸门，缺一不可：
+     ① 外壳类 `screen-standalone` 只写在独立页模板的 <html> 上（模板里声明，
+        不由 JS 猜）。SPA 里没有这个类，所以下面两条**在作业台永远不匹配**——
+        就算 screen-light 忘在 html 上，也污染不到别的页面。
+     ② `screen-light` 由 wms_screen.js 的 applyTheme 按本屏主题切换。
+   ⚠ 这两条**只能用字面量**，不能写 var(--w-bg)：`body` 是 #wmsScreen 的祖先，
+   看不到作用域内定义的变量（`--w-bg` 写在 #wmsScreen 上，只对它自己和后代可见）。
+   所以下面两个值必须**手工与 #wmsScreen 的 --w-bg 保持同值**：
+   夜间 #070d18 / 日间 #eef2f8。不同步的后果是独立页 /app/wms-screen/ 四周
+   露出一圈不同色的边 —— 而且**只在独立页可见**，SPA 里怎么点都看不出来。
+   日间值也不要抄 TOC 大屏的底色：两屏本来就不同，抄错就是在四周露出异色边。 */
+html.screen-standalone > body { background: #070d18; }
+html.screen-standalone.screen-light > body { background: #eef2f8; }
+
+/* 独立页不加载 app.css（那是 SPA 的全局样式），所以它**没有**
+   `* { box-sizing:border-box }` 这条全局规则 —— 于是 #wmsScreen 是 content-box：
+   `height:100vh` + 上下 padding 30px = 1110px，页面永远多出 32px 纵向滚动条。
+   （实测：1920×1080 上 documentElement.scrollHeight 1112 / clientHeight 1080。）
+   大屏是一屏制，出现滚动条就说明布局错了 —— 而这 32px 只让独立页出问题，
+   SPA 里因为 app.css 的全局 border-box 一直看不出来，属于同一类"只在某入口可见"的坑。
+   这里显式声明一次，让独立页与 SPA 的盒模型一致（TOC 大屏也是这么处理的）。 */
+#wmsScreen, #wmsScreen *, #wmsScreen *::before, #wmsScreen *::after { box-sizing:border-box; }
+
+/* 全屏时（元素本身被 requestFullscreen）去掉圆角与最大高度，真正占满屏 */
+#wmsScreen:fullscreen { border-radius:0; min-height:100vh; padding:1.4rem 1.8rem; }
+
+/* ---------------- 顶栏 ---------------- */
+#wmsScreen .ws-top { display:flex; align-items:center; gap:.9rem; flex:0 0 auto; }
+#wmsScreen .ws-top h2 {
+  margin:0; font-size:1.4rem; font-weight:800; letter-spacing:.04em;
+  /* 屏标题加 3px 主色条：整屏左上角需要一处"结构色"锚点，
+     否则视线落不到标题上（原来标题和副标题一样轻，远看是一行灰字）。 */
+  padding-left:.55rem; border-left:3px solid var(--w-accent);
+}
+#wmsScreen .ws-top .ws-sub { color:var(--w-text-3); font-size:.8rem; }
+#wmsScreen .ws-top .spacer { flex:1; }
+#wmsScreen .ws-conn {
+  display:flex; align-items:center; gap:.42rem; font-size:.78rem; color:var(--w-text-2);
+  padding:.28rem .75rem; border:1px solid var(--w-line); border-radius:999px;
+  background:var(--w-panel);
+}
+#wmsScreen .ws-dot { width:.5rem; height:.5rem; border-radius:50%; background:var(--w-text-3); }
+#wmsScreen .ws-dot.ok { background:var(--w-in); box-shadow:0 0 10px rgba(34,197,94,.7); }
+#wmsScreen .ws-dot.bad { background:var(--w-warn); box-shadow:0 0 10px rgba(239,68,68,.7); }
+
+/* 顶栏右侧的两个按钮（主题 / 全屏）：图标按钮，与系统其它图标按钮同尺寸 */
+#wmsScreen .ws-icon-btn {
+  display:inline-flex; align-items:center; justify-content:center;
+  width:2rem; height:2rem; padding:0; cursor:pointer;
+  border:1px solid var(--w-line); border-radius:.45rem;
+  background:var(--w-panel); color:var(--w-text-2);
+  transition:color .15s, border-color .15s, background .15s;
+}
+#wmsScreen .ws-icon-btn:hover { color:var(--w-accent); border-color:var(--w-accent); }
+#wmsScreen .ws-icon-btn .material-symbols-outlined { font-size:1.1rem; }
+/* 焦点环带一层 glow：0.9rem 的图标按钮在 5 米外太小，
+   键盘用户靠一个 2px 描边很难判断"现在停在哪"。
+   --w-glow 在日间是 none（白底上加投影只会脏），所以这里不用另写日间版。 */
+#wmsScreen .ws-icon-btn:focus-visible {
+  outline:2px solid var(--w-accent); outline-offset:1px; box-shadow:var(--w-glow);
+}
+
+/* ---------------- KPI ---------------- */
+#wmsScreen .ws-kpis { display:grid; grid-template-columns:repeat(6,1fr); gap:.8rem; flex:0 0 auto; }
+#wmsScreen .ws-kpi {
+  position:relative; background:var(--w-panel); border:1px solid var(--w-line);
+  border-radius:.85rem; padding:.85rem 1rem; overflow:hidden;
+}
+#wmsScreen .ws-kpi::before, #wmsScreen .ws-kpi::after {
+  content:""; position:absolute; width:.65rem; height:.65rem;
+  border:2px solid var(--w-accent); opacity:.5;
+}
+#wmsScreen .ws-kpi::before { left:.38rem; top:.38rem; border-right:0; border-bottom:0; }
+#wmsScreen .ws-kpi::after { right:.38rem; bottom:.38rem; border-left:0; border-top:0; }
+#wmsScreen .ws-kpi .t { color:var(--w-text-2); font-size:.76rem; letter-spacing:.03em; margin:0 0 .45rem; }
+/* ---------------------------------------------------------------- KPI 数字
+   ## 最终定稿（2026-10-22，用户拍板）：字号回到改前值，以后不再调
+   用户原话："恢复到修改之前的设置吧，字体大小别调了。"
+   所以下面全部回到 2026-10-22 之前的 .76rem / 1.95rem / .72rem / .7rem。
+
+   ## 这段留在代码里，是为了让下一个人别再走一遍
+   中间被改过两次，两次都错，错的不是数值大小，是**判据**：
+   1) 第一版按"5 米观看距离 × 4~5 = 字高 mm"推成 clamp(30px,4.1vh,58px)，
+      1080p 落到 44px —— 用户当天就报"比例失调"。
+      错在：**字号的上限不是观看距离决定的，是「最长那个值 + 卡片宽度」决定的。**
+      实测最长的真实值 "15.2万（混合单位）"（它长是因为跨单位不可相加，
+      单位位只能写口径说明），在 44.3px 下量得文字宽 251px / 卡片内宽 269px = 93%，
+      1600×900 下更到 97%。一个把卡片填满的数字，看得再清也读成"太大"。
+      （⚠ 别用 scrollWidth 量这个：.v 是块级元素，scrollWidth 恒等于容器宽，
+      量出来永远 100%，会得出"已经卡满了"的假结论。要用 Range 量文字。）
+   2) 第二版收成 clamp(22px,3.0vh,30px)，与标签的字号比 1.92~2.42，
+      和改前 rem 版实测的 2.03 同一量级 —— 但用户仍要求回原值。
+      **这说明"把比例算对"不等于"用户要的就是这个"，别拿自洽的比例替代用户判断。**
+
+   ## 所以：想再动这里，先拿到用户明确要求，不要靠推演
+   ## ⚠ rem 解析的是 html 的 16px，不是 #wmsScreen 的 clamp（2026-10-22 浏览器实测）
+   文件开头写了 `#wmsScreen { font-size:clamp(11px, .78vw, 15px) }`，
+   容易据此以为"数字随视口缩放"——**不成立**。rem 恒指根元素：
+     视口        html     #wmsScreen(实测)   .v(实测)   .hint(实测)
+     1366×768    16px     11.00px            31.2px     11.2px
+     1600×900    16px     12.48px            31.2px     11.2px
+     1920×1080   16px     14.976px           31.2px     11.2px
+   也就是说 **.v 在任何视口都是 1.95 × 16 = 31.2px，根本不会缩**；
+   .hint 同理固定 11.2px。那个 clamp 只影响 #wmsScreen 自己的 font-size
+   和用 em 的子元素，rem 一律绕过它。
+   这条要记住的原因：当初"数字太小、5 米外读不出"的推断，前提就是
+   "1080p 有 29px、1366 只有 21px"——**那个 21px 从来没有存在过**，
+   一直是 31.2px。判据建在错误的观测上，才会推出 44px 那种结论。
+   （证据等级：上表为浏览器 computed style 实测 [可重放]，
+   不是从 CSS 源码推的。CSS 源码推不出 rem 的最终值，因为要看 html。）
+   font-feature-settings "tnum" 是唯一保留的非尺寸改动：它只影响数字等宽，
+   不改变字号，防的是 30s 轮询刷新时整块左右跳。 */
+#wmsScreen .ws-kpi .v {
+  font-size:1.95rem; font-weight:800; line-height:1.05;
+  font-variant-numeric:tabular-nums; font-feature-settings:"tnum" 1;
+  /* 数字本身一律用 --w-hi（近白），语义交给左侧 3px 色条（见下面 .in/.out/.warn）。
+     整字上色会把"量级"和"语义"混在一起：近白的相对亮度约 0.87，
+     而 cyan 只有 0.44 —— 远看白字跳得多，先读到数再读到色才是对的顺序。 */
+  color:var(--w-hi);
+}
+/* 投影只在夜间：白底上黑投影会脏（日间 --w-hi 是深藏青，投影只会糊字边） */
+#wmsScreen.is-dark .ws-kpi .v { text-shadow:0 2px 10px rgba(0,0,0,.5); }
+/* 单位是数字的 0.72rem，用 --w-text-3。
+   （2026-10-22 用户定稿：字号回到改前值，不再调。实测 --w-text-3 在 --w-panel 上
+   夜间 4.68:1 / 日间 5.20:1，达 AA 4.5，所以这一处的淡色是安全的。） */
+#wmsScreen .ws-kpi .v small { font-size:.72rem; font-weight:500; color:var(--w-text-3); margin-left:.3rem; }
+/* 注释：hint 装的是**口径说明**（"按已建库位计""累计 N 单"），
+   口径比数字更不该糊 —— 数字读错能靠口径纠回来，口径读不清就只能靠猜。
+   .7rem 是改前值，浏览器实测**三个视口都是 11.2px**（0.7 × html 的 16px，
+   与 #wmsScreen 的 clamp 无关）。以前这里写着"1366 上只有 7.7px"，
+   那是把 rem 当成 #wmsScreen 的 11px 算出来的——**那个 7.7px 不存在**。 */
+#wmsScreen .ws-kpi .hint { color:var(--w-text-3); font-size:.7rem; margin-top:.3rem; }
+/* 语义色只上左侧 3px 色条，不上整字：
+   · 整字上色时"量级"和"语义"共用一种视觉量，最亮的那个未必是最要紧的；
+   · 3px 竖条在 5 米外的彩色面积虽然小，但**垂直对齐成一列**，比散落的彩色数字好认。
+   为什么不用 border-left：卡片有 overflow:hidden + 1px border，inset 影子能落在
+   边框内侧，不动几何（改了 padding/宽度会让 6 张卡列宽对不齐）。
+   为什么不用 ::before 画条：那个伪元素已经被角标占了（见上面的角标规则）。 */
+#wmsScreen .ws-kpi.hero { border-color:color-mix(in srgb, var(--w-accent) 45%, transparent); box-shadow:inset 3px 0 0 var(--w-accent); }
+#wmsScreen .ws-kpi.in   { box-shadow:inset 3px 0 0 var(--w-in); }
+#wmsScreen .ws-kpi.out  { box-shadow:inset 3px 0 0 var(--w-out); }
+#wmsScreen .ws-kpi.warn { box-shadow:inset 3px 0 0 var(--w-warn); }
+
+/* 库位占用率环形（2026-10-19，产品经理 P0-4）
+   ------------------------------------------------------------------
+   口径：分母是"库位总数"这个明确的整体，所以占用率是**真·部分-整体**，
+   换成环形图角度语义天然正确（这也是全屏唯一适合做环的地方）。
+   实现用 conic-gradient 而不是 ECharts：只画一个环，为它单独起一个
+   图表实例要多引运行时 + 一套 resize 生命周期，纯 CSS 零依赖且自动跟随容器。
+   两个变量由 JS 写入：--p 百分比、--c 当前阈值色。
+   ⚠ 环旁边必须有 7 仓拆解（在"仓库占用"面板里），否则全厂平均会掩盖单仓爆仓。
+
+   ## 分子口径（团队裁定）：环 = **有货的库位数**
+   `location_used` = 有货（`Inventory.quantity` 合计 > 0）的库位数；
+   分母 = 已建库位数。"不可放货"（有货 + 在途预占 + 锁定空闲）**不上环** ——
+   它进 hint 的四段分解，回答的是另一个问题（"还有几个位子能放货"）。
+   两个都画进同一张卡 = 一张卡两个口径，这正是要避免的那种错。
+
+   ## ⚠ 注释里**不记当时的百分比**（这个口径一天改过四次）
+   它走过"认 status → 只看库存 → 算上预占 → 又回正"四个版本，
+   每一版都"看起来像回归"。要核对就去看 `location_available` 与四个分项字段，
+   别把某个百分数当基准抄进注释 —— 带数字的注释在这个仓库活不过一小时。
+
+   ## hint 那一句是**后端拼的**，前端只搬运
+   形如 `有货 7 · 预占 5 · 锁定空闲 1 · 空闲 21（其中 2 格锁定）`：
+   四类互斥、相加 = 库位总数；正交 `location_locked` 只作括号附注、**不参与相加**
+   （用"另有"会被读成第五段，于是有人把五个数加起来 ≠ 总数）。
+   措辞（"锁定空闲"、"其中"）也归后端 —— 前端自己拼就会出现两套说法且不报错，
+   这个坑当天已经踩过一次。
+
+   ## 宽度实测（决定这一行还能不能再长）
+   这块卡的 hint 可用宽度只有约 190px（1920 下实测），11.2px 字号约 17 个汉字/行；
+   现在这句在 1366 上占 1 行、1920 上占 2 行，**KPI 行高不变**。
+   6 张 KPI 卡同处一行 grid：任何一张长高，整排一起长高、舞台被压矮 ——
+   所以 hint 想加内容，先量它会不会多出一行。 */
+#wmsScreen .ws-ring-wrap { display: flex; align-items: center; gap: .8rem; }
+#wmsScreen .ws-ring {
+  --p: 0;
+  --c: var(--w-accent);
+  position: relative; flex: 0 0 auto;
+  width: 3.4rem; height: 3.4rem; border-radius: 50%;
+  background: conic-gradient(var(--c) calc(var(--p) * 1%), var(--w-panel-2) 0);
+  display: flex; align-items: center; justify-content: center;
+  transition: background .5s;
+}
+/* 挖空中间做成"环"而不是实心饼：实心饼在小尺寸下会被读成色块 */
+#wmsScreen .ws-ring::before {
+  content: ""; position: absolute; inset: .38rem;
+  border-radius: 50%; background: var(--w-panel);
+}
+#wmsScreen .ws-ring-val {
+  position: relative; z-index: 1; display: flex; align-items: baseline; gap: .05rem;
+  font-variant-numeric: tabular-nums;
+}
+#wmsScreen .ws-ring-val b { font-size: 1.05rem; font-weight: 800; }
+#wmsScreen .ws-ring-val small { font-size: .62rem; color: var(--w-text-3); font-weight: 600; }
+
+/* ---------------- 三栏主体 ---------------- */
+#wmsScreen .ws-main { display:grid; grid-template-columns:1.15fr 1.15fr 1fr; gap:.8rem; flex:1 1 auto; min-height:0; }
+#wmsScreen .ws-panel {
+  background:var(--w-panel); border:1px solid var(--w-line); border-radius:.85rem;
+  display:flex; flex-direction:column; min-height:0; overflow:hidden;
+}
+#wmsScreen .ws-panel-hd {
+  display:flex; align-items:center; gap:.55rem; padding:.75rem 1rem;
+  border-bottom:1px solid var(--w-line); flex:0 0 auto;
+}
+#wmsScreen .ws-panel-hd h3 {
+  margin:0; font-size:.92rem; font-weight:700; letter-spacing:.03em;
+  /* 标题左侧 3px 结构色条（2026-10-22）：图表缩到两侧后标题只剩 11.5px，
+     不加锚点就会和右上角的 .ws-tag（"7 个仓库"）糊成一行灰字。
+     3px 竖条是"最小面积的彩色"，远看是一条竖线，不抢数字。 */
+  padding-left:.5rem; border-left:3px solid var(--w-accent);
+}
+/* 趋势是全场唯一的**图表面板**，用次级装饰色标出来。
+   --w-accent-2 全屏只此一处：次级色一多就变成第二主色，等于没有主色。 */
+#wmsScreen .ws-panel.ws-trend .ws-panel-hd h3 { border-left-color:var(--w-accent-2); }
+#wmsScreen .ws-tag {
+  margin-left:auto; font-size:.7rem; color:var(--w-text-3);
+  border:1px solid var(--w-line); border-radius:999px; padding:.1rem .5rem;
+}
+#wmsScreen .ws-bd { padding:.8rem 1rem; overflow:auto; flex:1 1 auto; min-height:0; }
+
+/* ---------- 滚动条（2026-10-21 用户报：夜间模式下是系统默认的白条）----------
+   深色底上挂一条「白槽 + 灰块」的系统滚动条，像一道裂缝 —— 而且它比屏里任何
+   一条线都亮，远看最先注意到的就是它。
+   为什么两套属性都写：scrollbar-width/color 是标准（Firefox 只认这两个），
+   webkit 伪元素在 Chrome/Edge 上更可控（能调圆角、悬停色）。两套都写才都好看。
+   颜色全部取本屏变量 → 明暗切换自动跟随，不需要第二份「日间滚动条」配置。 */
+#wmsScreen .ws-bd {
+  scrollbar-width: thin;
+  scrollbar-color: var(--w-line) transparent;
+}
+#wmsScreen .ws-bd::-webkit-scrollbar { width: 8px; height: 8px; }
+#wmsScreen .ws-bd::-webkit-scrollbar-track { background: transparent; }
+#wmsScreen .ws-bd::-webkit-scrollbar-thumb {
+  background: var(--w-line); border-radius: 4px;
+}
+#wmsScreen .ws-bd::-webkit-scrollbar-thumb:hover { background: var(--w-text-3); }
+#wmsScreen .ws-bd::-webkit-scrollbar-corner { background: transparent; }
+
+/* 仓库占用 */
+/* 列宽（2026-10-22 重排，实测 1366 上原来这一行是坏的）：
+   ⚠ 这里的 rem 是**根元素**的 16px，不是 #wmsScreen 的 font-size —— 所以
+   7.2rem+3.8rem 吃掉 176px，而 1366 上这块面板内宽只有 223px，
+   留给占用率条的 1fr 只剩 ~19px（实测条形宽 19px、明细那行被挤成 150px 高的竖排单字）。
+   改法：① 仓名可收缩（minmax(0,7.2rem)，超长本来就有 ellipsis）
+        ② 条形给 48px 下限（再窄就不成其为"条"，读不出占比）
+        ③ 百分比列用 rem 固定，跟着数字字号走
+        ④ 明细行 .q 改成跨整行（grid-column:1/-1）——它是整行的注脚，
+          塞在条形下面那 19px 里必然竖排。 */
+#wmsScreen .wh { display:grid; grid-template-columns:minmax(0,7.2rem) minmax(48px,1fr) 3.8rem; gap:.6rem; align-items:center; padding:.38rem 0; }
+#wmsScreen .wh .n { font-size:.83rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#wmsScreen .wh .n i { font-style:normal; color:var(--w-text-3); font-size:.7rem; margin-left:.28rem; }
+#wmsScreen .bar { height:.6rem; border-radius:99px; background:var(--w-panel-2); overflow:hidden; }
+#wmsScreen .bar > i { display:block; height:100%; border-radius:99px; background:var(--w-accent); transition:width .6s; }
+#wmsScreen .bar > i.high { background:var(--w-warn); }
+#wmsScreen .bar > i.mid { background:var(--w-out); }
+/* 面板内的数字回到改前值（2026-10-22 用户定稿）：.78rem / .84rem。
+   中间一度被统一提到 clamp(14px,1.55vh,22px)（1080p → 16.7px），
+   跟着 KPI 一起放大，用户视为"比例失调"的一部分，一并回退。
+   这一段记着原因，免得下一个人又"顺手统一字号"：
+   面板数字与 KPI 数字是两个观看距离（大屏远看总览 vs 走近看明细），
+   但它们**不该用同一个机制去调**——KPI 那排是 6 张等宽卡片、面板是列表行，
+   同一个 clamp 落到两种容器里，卡片能容下的量级和行高能容下的量级不一样。
+   要动就分开动、分开量，别一次改一个变量覆盖两处。 */
+#wmsScreen .wh .p { text-align:right; font-variant-numeric:tabular-nums; font-size:.78rem; color:var(--w-text-2); }
+#wmsScreen .wh .q { grid-column:1 / -1; font-size:.68rem; color:var(--w-text-3); margin-top:-.12rem; }
+
+/* 物料梳理 */
+/* 末列 4.6rem（改前值）。5.6rem 是为放大后的数字让的位，
+   字号回退后不必再让 —— 名字列和条形是这张图的信息主体，不该被数字列吃掉。 */
+#wmsScreen .mat { display:grid; grid-template-columns:1fr 2.2fr 4.6rem; gap:.55rem; align-items:center; padding:.34rem 0; }
+#wmsScreen .mat .n { font-size:.8rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#wmsScreen .mat .n em { font-style:normal; color:var(--w-text-3); font-size:.68rem; margin-left:.22rem; }
+#wmsScreen .mat .q { text-align:right; font-variant-numeric:tabular-nums; font-size:.78rem; }
+#wmsScreen .mat .bar { height:.48rem; }
+
+/* 三类单据完成度小环（P1-5）：三列并排，环上方是类别、下方是 done/total + 待办数 */
+#wmsScreen .ws-orders-rings {
+  display: grid; grid-template-columns: repeat(3, 1fr);
+  gap: .4rem; padding: .7rem 1rem .5rem;
+  border-bottom: 1px solid var(--w-line);
+}
+#wmsScreen .ws-or {
+  display: flex; flex-direction: column; align-items: center; gap: .15rem;
+  min-width: 0;
+}
+#wmsScreen .ws-ring-sm { width: 2.5rem; height: 2.5rem; }
+#wmsScreen .ws-ring-sm::before { inset: .28rem; }
+#wmsScreen .ws-ring-sm .ws-ring-val b { font-size: .82rem; }
+#wmsScreen .ws-ring-sm .ws-ring-val small { font-size: .5rem; }
+#wmsScreen .ws-or-t { font-size: .72rem; color: var(--w-text-2); }
+#wmsScreen .ws-or-s {
+  font-size: .66rem; color: var(--w-text-3);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+/* 有待办时那半个小字转红：一眼看出"这一类堵着" */
+#wmsScreen .ws-or-s.has-pending { color: var(--w-warn); }
+
+/* 最近单据 */
+#wmsScreen .rec { display:flex; flex-direction:column; gap:.45rem; }
+#wmsScreen .rec .it {
+  display:grid; grid-template-columns:1fr auto; gap:.5rem; align-items:center;
+  padding:.45rem .55rem; border-radius:.45rem; background:var(--w-panel-2);
+  border-left:3px solid var(--w-line);
+}
+#wmsScreen .rec .it.in { border-left-color:var(--w-in); }
+#wmsScreen .rec .it.out { border-left-color:var(--w-out); }
+/* 移库用 --w-info（中性信息色）而不是主色：主色代表"结构/可交互"，
+   用来标"移库"这个**业务类别**会和焦点环、角标撞语义。 */
+#wmsScreen .rec .it.tr { border-left-color:var(--w-info); }
+/* .no 的 nowrap + 省略号与字号无关，留着：单号是定长业务号，
+   窄格里它宁可截断也不许换行（换行 = 行高变 = 整列错位）。 */
+#wmsScreen .rec .no { font-size:.76rem; font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+/* ⚠ .meta 从 --w-text-3 提到 --w-text-2（2026-10-22 实测）：
+   这一行走在 --w-panel-2 底上（.rec .it 的背景），而 --w-text-3 在
+   --w-panel-2 上只有 4.23:1（夜间）/ 4.6:1，前者不达 AA 4.5。
+   与其为了这一处把整个三级文本调亮（那会让 hint 抢数字的注意力），
+   不如承认这条"类型 · 状态"本来就是**次级信息**，用二级色才对。 */
+#wmsScreen .rec .meta { font-size:.68rem; color:var(--w-text-2); }
+#wmsScreen .rec .qty { font-size:.84rem; font-weight:700; font-variant-numeric:tabular-nums; text-align:right; }
+
+/* 底部趋势 */
+#wmsScreen .ws-trend { flex:0 0 28%; min-height:8.5rem; }
+#wmsScreen .ws-trend .ws-bd { padding:.3rem .5rem; }
+#wmsScreen #wsChart { width:100%; height:100%; min-height:7.5rem; }
+/* 库区热力图：与趋势图同一套尺寸约定（ECharts 在 init 那一刻量高度，
+   容器高度为 0 会得到 canvas h=0 的空白图，且 resize 也救不回来）*/
+#wmsScreen #wsZoneHeat { width:100%; height:100%; min-height:8.5rem; }
+/* 这一列只有 ~200px 宽：标题必须不折行，否则"库区热力/图"两行会把图表挤矮 */
+#wmsScreen .ws-cell-2 .ws-panel-hd h3 { white-space:nowrap; }
+#wmsScreen .ws-cell-2 .ws-panel-hd .ws-tag { white-space:nowrap; }
+#wmsScreen .ws-cell-2 .ws-bd { padding:.3rem .5rem; }
+
+/* 空态：不能留空白（空白会被读成"加载失败"） */
+#wmsScreen .ws-empty {
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  gap:.35rem; color:var(--w-text-3); font-size:.8rem; padding:1.4rem 0; text-align:center;
+}
+#wmsScreen .ws-empty .material-symbols-outlined { font-size:1.5rem; opacity:.6; }
+
+/* 数据中断条：大屏白屏等于瞎子，宁可显示"旧数据 + 明确说中断" */
+#wmsScreen .ws-warn {
+  display:none; align-items:center; gap:.5rem; padding:.5rem .9rem; border-radius:.55rem;
+  background:rgba(239,68,68,.12); border:1px solid rgba(239,68,68,.45);
+  /* ⚠ 这条目前没有对应 token：警告条背景是 rgba(239,68,68,.12) 淡红，
+     前景要更淡的红（#fecaca）才够对比。--w-warn 在暗色是饱和红 #ef4444，
+     放在淡红底上对比度不够。留着不动，等规范层有"淡背景上的前景色" token 再说。 */
+  color:#fecaca; font-size:.8rem;
+}
+/* ✅ 这条可以收敛：#b91c1c 就是 is-light 主题里 --w-warn 的值（L88），
+   直接改成 var(--w-warn)，将来改 warn 色调只需改变量定义。 */
+#wmsScreen.is-light .ws-warn { color:var(--w-warn); }
+#wmsScreen .ws-warn.show { display:flex; }
+
+/* 窄屏（1366 大屏机常见）：KPI 六列压三列，三栏压两栏 */
+@media (max-width:1500px){
+  #wmsScreen .ws-kpis { grid-template-columns:repeat(3,1fr); }
+  #wmsScreen .ws-main { grid-template-columns:1fr 1fr; }
+  #wmsScreen .ws-main .ws-panel:nth-child(3) { grid-column:1 / -1; }
+}
+
+/* ---------- 舞台：模型当背景 + 面板半透明浮层（2026-10-21 用户要求）----------
+   用户原话："把立库 2.5D 图做成大图放在最底部，中间空出来显示模型，
+   可视化图表作为浮层加透明度显示在上层。"
+   所以这里不再给模型一个固定高度，而是让它**铺满整个舞台**：
+   舞台吃掉顶栏/KPI 之后的全部剩余高度，模型 absolute inset:0 铺底，
+   业务面板叠在上面做半透明浮层。 */
+#wmsScreen .ws-stage {
+  position: relative; flex: 1 1 auto; min-height: 0;
+  border-radius: .8rem; overflow: hidden;
+  /* 舞台底色（2026-10-22）：这是"三层"里真正成立的那一层 ——
+     屏底 --w-bg 最暗，舞台上浮一档 --w-stage，面板再浮一档 --w-panel。
+     原来这里是 color-mix(--w-panel 55%, transparent)，透出的是屏底色，
+     等于舞台和屏底是同一层（这也是"颜色单调"的一部分：三层压成两层看）。
+     现在给不透明底色：既保证首帧不白闪，也让模型有了自己的底。 */
+  background: var(--w-stage);
+}
+#wmsScreen .ws-twin-bg {
+  position: absolute; inset: 0; padding: 0; border: 0; background: transparent;
+}
+/* canvas 必须撑满舞台：min-height:0 不能省，否则内容高度会顶开容器 */
+#wmsScreen .ws-twin-bg .ws-twin-wrap {
+  position: absolute; inset: 0; height: 100%; min-height: 0;
+}
+#wmsScreen .ws-twin-bg .ws-twin-wrap canvas {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+}
+/* 3D 画布默认不占位也不显示：WebGL 建成功才由 js 给 wrap 加 .use3d 切过去。
+   为什么不是"建失败时把 3D 藏起来"：顺序反了 —— 先藏 2D 再建 3D，
+   一旦 WebGL 不可用中间会闪一下空屏；先 2D 在线、3D 起来了再替，任何时刻都有图。 */
+#wmsScreen .ws-twin-bg .ws-twin-wrap #wsTwin3dCanvas { display: none; }
+#wmsScreen .ws-twin-bg .ws-twin-wrap.use3d #wsTwin3dCanvas { display: block; }
+#wmsScreen .ws-twin-bg .ws-twin-wrap.use3d #wsTwinCanvas { display: none; }
+/* 模型标签：它是背景注脚，不该有标题栏那种存在感。
+   ⚠ 位置从"左上角"改成"**顶部居中**"（2026-10-31 接新模型时改，实测数据）：
+     左上角会整块压在「仓库占用」浮层面板底下 —— 1600×900 实测重叠 3701px²、
+     1366×768 重叠 3125px²，等于"当前是哪座库"完全看不见。
+     舞台中间那一列本来就是**留给模型**的（设计如此，见上面浮层网格注释），
+     标签贴着它的上沿居中，两侧面板都压不到。 */
+#wmsScreen .ws-twin-label {
+  position: absolute; left: 50%; top: 8px; transform: translateX(-50%);
+  z-index: 2; text-align: center;
+  max-width: min(72%, 900px);
+  font-size: 11.5px; color: var(--w-text-2); letter-spacing: .2px;
+}
+/* 投影只在夜间（压在模型线条上也能读）；日间文字是深藏青 + 白底，
+   加黑投影只会糊出一圈脏边。 */
+#wmsScreen.is-dark .ws-twin-label { text-shadow: 0 1px 3px rgba(0, 0, 0, .35); }
+
+/* ---------- 立库 3D 的"当前是哪座库"指示（2026-10-31） ----------
+   三个小方块 A / B / 四向，当前那座用强调色实心。
+   为什么用**文字**而不是纯色圆点：色觉障碍用户读不出"蓝点是 A、橙点是 B"；
+   字是 A/B/四向，谁都读得出来。它是模型的注脚，不跟 KPI 抢注意力（11px）。 */
+#wmsScreen .ws-asrs-libs {
+  display: inline-flex; align-items: center; gap: 4px; margin-right: 8px;
+  vertical-align: 1px;
+}
+#wmsScreen .ws-asrs-libs i {
+  font-style: normal; font-size: 10.5px; line-height: 1; font-weight: 600;
+  padding: 2px 5px; border-radius: 4px;
+  color: var(--w-text-2); border: 1px solid var(--w-line);
+  background: var(--w-panel-2, transparent);
+}
+#wmsScreen .ws-asrs-libs i.is-on {
+  color: var(--w-accent-ink, #fff);
+  background: var(--w-accent, #2563eb);
+  border-color: var(--w-accent, #2563eb);
+}
+/* 标签可能折成两行（库名 + 计数），行高留够，避免和顶部边缘贴死 */
+#wmsScreen .ws-twin-label { line-height: 1.5; }
+
+/* ---------- 3D 模型的交互件（缩放提示 + 部件卡片，2026-10-21 新增） ----------
+   两者都挂在 .ws-twin-wrap 里（画布的同级），所以 position:absolute 相对的是
+   画布区域，不是整屏 —— 屏幕缩放/全屏时它们跟着模型走，不会飘到浮层面板上。 */
+
+/* 3D 画布可以拖：光标是唯一的"这里能拖"的提示 ——
+   没有它，用户不会想到去拖（屏幕上没有任何其它线索）。
+   拖动中换成 grabbing，让"手抓住了画面"这件事有反馈。 */
+#wmsScreen .ws-twin-bg .ws-twin-wrap.use3d #wsTwin3dCanvas { cursor: grab; }
+#wmsScreen .ws-twin-bg .ws-twin-wrap.use3d #wsTwin3dCanvas.is-panning { cursor: grabbing; }
+#wmsScreen .ws-twin-bg .ws-twin-wrap.use3d #wsTwin3dCanvas.is-orbiting { cursor: move; }
+
+/* 缩放倍数：左下角小徽标。没有它，用户不知道缩到了几倍、也不知道能不能回去。 */
+#wmsScreen .ws-twin-zoom {
+  position: absolute; left: 14px; bottom: 12px; z-index: 3;
+  padding: 2px 8px; border-radius: 999px;
+  font: 600 11px/1.6 ui-monospace, Consolas, monospace;
+  color: var(--w-text-2);
+  background: color-mix(in srgb, var(--w-panel) 72%, transparent);
+  border: 1px solid color-mix(in srgb, var(--w-text-2) 26%, transparent);
+  pointer-events: none;          /* 别挡住画布的双击复位 */
+}
+
+/* 部件卡片：点中模型里的货架/输送线/站台后弹出。
+   为什么放右侧而不是跟着鼠标：跟着鼠标会挡住刚点的那个部件，
+   而用户点它就是为了看清它。 */
+#wmsScreen .ws-twin-pop {
+  /* 位置由 JS 按**点击点 + 真实面板边界**算出来（见 wms_screen.js placeTwinPop）。
+     原来写死 `right:14px; top:40px` 有两个问题：
+       ① 相对的是整块舞台，而右侧约 19% 被「最近出入库任务」浮层占着，
+          300px 的卡片直接把人家盖住了（2026-10-21 用户截图报的就是这个）；
+       ② 固定贴右上，和我点的"左边那台堆垛机"没有任何关系，看完不知道对应谁。
+     下面的 left/top 只是兜底值：JS 量不到几何（面板还没渲染）时才会用到。 */
+  position: absolute; left: 14px; top: 14px; z-index: 4;
+  width: 300px; max-height: 62%; overflow: auto;
+  padding: 12px 14px 14px;
+  border-radius: var(--w-radius, 8px);
+  background: color-mix(in srgb, var(--w-panel) 94%, transparent);
+  border: 1px solid color-mix(in srgb, var(--w-text-2) 22%, transparent);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .28);
+  display: none;
+}
+#wmsScreen .ws-twin-pop.on { display: block; }
+#wmsScreen .ws-twin-pop h4 {
+  margin: 0 26px 10px 0; font-size: 13.5px; line-height: 1.4; color: var(--w-text);
+}
+#wmsScreen .ws-twin-pop .x {
+  position: absolute; right: 8px; top: 6px;
+  width: 22px; height: 22px; line-height: 1; padding: 0;
+  border: 0; border-radius: 6px; cursor: pointer;
+  background: transparent; color: var(--w-text-2); font-size: 16px;
+}
+#wmsScreen .ws-twin-pop .x:hover { background: color-mix(in srgb, var(--w-text-2) 16%, transparent); }
+#wmsScreen .ws-twin-pop dl { margin: 0; }
+#wmsScreen .ws-twin-pop dt {
+  font-size: 11px; color: var(--w-text-2); margin-top: 8px;
+}
+#wmsScreen .ws-twin-pop dd {
+  margin: 2px 0 0; font-size: 12.5px; color: var(--w-text); line-height: 1.5;
+  word-break: break-all;
+}
+
+/* 浮层：3 列 × 2 行的网格（2026-10-21 用户要求"4 个图表缩小放两侧，一边 2 个"）
+   ┌──────┬──────┬──────┐
+   │ 仓库 │      │ 单据 │
+   ├──────┤ 模型 ├──────┤
+   │ 物料 │      │ 趋势 │
+   └──────┴──────┴──────┘
+   中间一列**故意留空**：模型是主角，图表是两侧注脚。
+   中间列给 1.25fr —— 比两侧略宽，让立库的排布能看清。 */
+#wmsScreen .ws-overlay {
+  position: absolute; inset: 0; z-index: 3;
+  display: grid;
+  /* 2026-10-21：中间列再放一档到 ~61.7%（0.62 : 2 : 0.62）。
+     为什么还要加宽：模型是画在**整个舞台**上的，而两侧面板会盖住左右各约 19%
+     —— 于是模型实际只有中间 48% 露出来，看着永远偏小。
+     现在把中间列放到 61.7%，同时 JS 里把绘制区限制在这个范围内（见 asrs_model.js
+     的 MID_COL），两边必须同步改，否则模型会被盖住或浪费画布。 */
+  grid-template-columns: minmax(0, 0.62fr) minmax(150px, 2fr) minmax(0, 0.62fr);
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  gap: .9rem;
+  padding: .9rem;
+  pointer-events: none;          /* 中间空白让点击穿透到模型（将来做下钻用） */
+}
+#wmsScreen .ws-overlay > * { pointer-events: auto; min-height: 0; }
+/* 格位：左列 1/2，右列 3/4；第 2 列整列空着 */
+#wmsScreen .ws-cell-1 { grid-column: 1; grid-row: 1; }
+#wmsScreen .ws-cell-2 { grid-column: 1; grid-row: 2; }
+#wmsScreen .ws-cell-3 { grid-column: 3; grid-row: 1; }
+#wmsScreen .ws-cell-4 { grid-column: 3; grid-row: 2; }
+/* 趋势图原来是 flex-basis 28% + min-height，进网格后这两条都会顶高行高 */
+#wmsScreen .ws-overlay .ws-trend { flex: none; min-height: 0; }
+/* 半透明 + 毛玻璃：透出模型轮廓，但数字仍然清楚。
+   为什么不用纯 transparent：那样文字会跟模型线条糊在一起，读数变成猜数。 */
+#wmsScreen .ws-overlay .ws-panel {
+  /* 72% + blur 6：模型轮廓能透出来，但数字仍然清楚。
+     ⚠ 2026-10-22 从 58% 提到 72%（"数字不显眼"的第二个成因）：
+     58% 时数字底下是**会动的东西** —— 3D 模型逐格上色后会出现大片亮色带，
+     面板恰好压在上面时，某几秒数字直接读不出来（不是"对比度不够"，
+     是背景亮度和数字一样亮）。投影文字在动态亮背景上不可救，只能靠底衬。
+     74% 试过：模型几乎完全被盖住，等于没做成"背景大图"。
+     72% 是"模型还能认出轮廓"和"数字任何时刻都读得出"两条线的交界，
+     再往下（<70%）就会在某些模型配色下失守。 */
+  background: color-mix(in srgb, var(--w-panel) 72%, transparent);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+#wmsScreen .ws-overlay .ws-main { flex: 1 1 auto; min-height: 0; }
+
+/* ---------- 4 个图表缩到两侧后（2026-10-21）----------
+   每块宽度从原来 1/3 屏降到约 1/4，高度减半。不收紧的话标题挤成两行、
+   列表只剩两行可看，"缩小"就变成了"看不清"。 */
+#wmsScreen .ws-overlay .ws-panel { padding: .55rem .7rem; }
+#wmsScreen .ws-overlay .ws-panel-hd { margin-bottom: .35rem; }
+#wmsScreen .ws-overlay .ws-panel-hd h3 { font-size: 12.5px; }
+#wmsScreen .ws-overlay .ws-tag { font-size: 10.5px; }
+#wmsScreen .ws-overlay .ws-bd { padding: .3rem .4rem; }
+/* 单据三段环图在小格里等比缩一点 */
+#wmsScreen .ws-overlay .ws-orders-rings { gap: .4rem; }
+
+/* ---------- 图表再小一档（2026-10-21 用户第二次要求）----------
+   再收一轮内边距与字号。注意 11px 是下限：大屏远看 10px 以下就成糊点。 */
+#wmsScreen .ws-overlay .ws-panel { padding: .45rem .55rem; }
+#wmsScreen .ws-overlay .ws-panel-hd h3 { font-size: 11.5px; }
+#wmsScreen .ws-overlay .ws-tag { font-size: 10px; }
+#wmsScreen .ws-overlay .ws-bd { padding: .2rem .25rem; }
+/* 列表项行高收紧：窄格里多显示几行，比"字大但只有两行"有用 */
+#wmsScreen .ws-overlay .ws-bd .row,
+#wmsScreen .ws-overlay .ws-bd .rec-row,
+#wmsScreen .ws-overlay .ws-bd li { line-height: 1.35; }
+#wmsScreen #wsImportedScene{position:absolute;inset:0;z-index:1;touch-action:none}#wmsScreen #wsImportedScene[hidden],#wmsScreen #wsSceneTree[hidden],#wmsScreen .ws-scene-controls [hidden]{display:none!important}#wmsScreen #wsImportedScene canvas{width:100%;height:100%;display:block}
+#wmsScreen .ws-scene-controls{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);z-index:8;display:flex;align-items:center;gap:8px;max-width:90%;padding:7px 10px;background:var(--w-panel);border:1px solid var(--w-line);border-radius:6px;font-size:12px;color:var(--w-text)}
+#wmsScreen .ws-scene-controls button,#wmsScreen .ws-scene-tree button{background:var(--w-panel-2);color:var(--w-text);border:1px solid var(--w-line);border-radius:4px;cursor:pointer;padding:4px 8px;white-space:nowrap}
+#wmsScreen .ws-scene-tree{position:absolute;z-index:9;bottom:56px;left:50%;transform:translateX(-50%);width:360px;max-width:90%;max-height:55%;overflow:auto;background:var(--w-panel);color:var(--w-text);border:1px solid var(--w-line);border-radius:6px;padding:12px;font-size:12px}
+#wmsScreen .hierarchy-tools{display:flex;gap:6px;flex-wrap:wrap}#wmsScreen .hierarchy-tools input{width:100%;background:var(--w-panel-2);color:var(--w-text);border:1px solid var(--w-line);padding:6px}#wmsScreen .hierarchy-node{margin-left:10px}#wmsScreen .hierarchy-node summary{cursor:pointer;white-space:nowrap}#wmsScreen .hierarchy-node button{border:none;background:transparent;max-width:85%;overflow:hidden;text-overflow:ellipsis;text-align:left}#wmsScreen .hierarchy-node input{vertical-align:middle;margin-right:5px}#wmsScreen .hierarchy-node .is-selected{background:var(--w-panel-2)}
+
+#wmsScreen[data-imported-active="1"] #wsTwinLabel{display:none}
+#wmsScreen .ws-component-data{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5;font-size:11px;border-top:1px solid var(--w-line);padding-top:10px}

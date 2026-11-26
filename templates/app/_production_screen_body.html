@@ -1,0 +1,132 @@
+{% comment %}
+  生产总览 —— 内容本体（SPA 内嵌页与独立页共用这一份）
+  ==========================================================================
+  2026-11-19 第四次改版：**全部改用现有组件**（ui_spec §3.1 的 13 类）。
+  上一版自造了 31 个 .ps-*（连「四个等宽卡片」这种最基础的结构都重造了一遍），
+  那是第二套规范，必然与作业台漂移。
+
+  ## 这一版用了什么
+    .banner                四态横幅（只有 .mute 是新增变体）
+    .stat / .stat-grid     四个指标（auto-fit，自己会折行）
+    .panel / .panel-hd     两个区块
+    .chart-panel .chart-body .chart-box   ECharts 横向堆叠条
+    .tbl                   车间明细
+    .empty                 空态
+    .badge / .btn / .material-symbols-outlined
+
+  ## 渲染方式
+  Alpine `x-for` 循环，与生产总览（base.html）同一套；
+  不再用 innerHTML 拼字符串 —— 那是第二个渲染器。
+  数据由 window.prodScreen() 提供（js/production_screen.js）。
+
+  ## 保留与尺寸无关的规则
+  四态横幅（data_mode，缺字段兜底 unverified）、缺数显「—」不显 0、
+  业务严重度染色、阈值从 payload 读（thresholds.interrupt_min）。
+{% endcomment %}
+<div id="prodScreen" x-data="prodScreen()" x-cloak>
+  <div class="ps-wrap">
+
+    <!-- ================= 页头 ================= -->
+    <div class="ps-hd">
+      <h2>生产总览</h2>
+      <span class="badge" :class="modeBadge" x-text="modeTag"></span>
+      <span class="ps-hd-sub" x-text="subtitle"></span>
+      <span class="ps-hd-sp"></span>
+      <span class="ps-conn">
+        <span class="ps-dot" :class="conn.cls"></span>
+        <span x-text="conn.text"></span>
+      </span>
+      <span class="ps-clock" x-text="clock"></span>
+      <button type="button" class="btn" id="psTheme" @click="toggleTheme()"
+              aria-pressed="true" aria-label="切换日间或夜间模式">
+        <span class="material-symbols-outlined" id="psThemeIcon" x-text="themeIcon"></span>
+      </button>
+      <button type="button" class="btn" @click="reload()">刷新</button>
+      <button type="button" class="btn" @click="fullscreen()">全屏</button>
+    </div>
+
+    <!-- ================= A1 四态横幅 =================
+         .mute 是本页唯一新增的变体：数据来源未校准既不是成功也不是错误，
+         用 .ok/.warn/.err 都会被误读成「系统状态」。 -->
+    <div class="banner" :class="banner.cls">
+      <span class="material-symbols-outlined" x-text="banner.icon"></span>
+      <div class="ps-banner-body">
+        <p class="ps-banner-l1" x-text="banner.l1"></p>
+        <p class="ps-banner-l2" x-show="banner.l2" x-text="banner.l2"></p>
+      </div>
+    </div>
+
+    <!-- ================= A2 九个指标 =================
+         用 .kpi（与生产总览同一组件）：图标 + 标签 + 数字 + 备注，8 个可点进对应列表，
+         不可点的（当前瓶颈）加 disabled —— 与生产总览的 `:disabled="!k.to"` 同一用法。 -->
+    <div class="kpi-grid">
+      <template x-for="k in kpis" :key="k.key">
+        <button type="button" class="kpi" :disabled="!k.to" @click="go(k)">
+          <div class="kpi-ico">
+            <span class="material-symbols-outlined" x-text="k.icon"></span>
+          </div>
+          <div class="grow">
+            <p class="kpi-t" x-text="k.t"></p>
+            <p class="kpi-v num" :class="k.tone" x-text="k.v"></p>
+            <p class="kpi-sub" x-show="k.s" x-text="k.s"></p>
+          </div>
+        </button>
+      </template>
+    </div>
+
+    <!-- ================= A3 分布 + 明细 ================= -->
+    <div class="chart-grid">
+
+      <section class="panel">
+        <div class="panel-hd">
+          <h3>在制按车间</h3>
+          <small class="chart-sub" x-text="wipSum"></small>
+        </div>
+        <div class="ps-share">
+          <template x-for="r in wipRows" :key="r.label">
+            <div class="ps-share-row">
+              <span class="ps-share-k" x-text="r.label"></span>
+              <div class="prog"><i :style="'width:' + r.share + '%;background:' + r.color"></i></div>
+              <span class="ps-share-v" x-text="r.v + ' 张 · ' + r.pct"></span>
+            </div>
+          </template>
+          <div class="empty sm" x-show="!wipRows.length"><p>接口未返回车间分布</p></div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-hd">
+          <h3>车间明细</h3>
+          <small class="chart-sub">在制 · 占全部</small>
+        </div>
+        <table class="tbl">
+          <thead>
+            <tr>
+              <th>车间</th>
+              <th class="num">在制</th>
+              <th class="num">占比</th>
+            </tr>
+          </thead>
+          <tbody>
+            <template x-for="r in wipRows" :key="r.label">
+              <tr>
+                <td x-text="r.label"></td>
+                <td class="num" x-text="r.v"></td>
+                <td class="num" x-text="r.pct"></td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+        <p class="ps-note" x-text="wipNote"></p>
+      </section>
+    </div>
+
+    <!-- ================= 页脚 ================= -->
+    <div class="ps-foot">
+      <span class="ps-foot-strong" x-text="foot.fresh"></span>
+      <span class="ps-foot-sep">·</span>
+      <span x-text="foot.scope"></span>
+      <span class="ps-foot-right" x-text="foot.meta"></span>
+    </div>
+  </div>
+</div>
