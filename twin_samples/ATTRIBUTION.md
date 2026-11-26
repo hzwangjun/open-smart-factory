@@ -23,9 +23,12 @@
 
 ## 本仓库分发范围
 
-**本仓库不包含任何 `.glb` 二进制文件**（`.gitignore` 已排除 `twin_samples/clean/*.glb`）。
+**本仓库不包含任何第三方 `.glb` 二进制文件**（`.gitignore` 已排除 `twin_samples/clean/*.glb`）。
 此处仅保留许可原文与署名，作为合规证据；模型由使用者按 `tools/fetch_sample_models.py`
 自行下载，下载后的使用义务由下载者按上表承担。上述「不可商用」两项在开源仓库中
 **不得以任何形式重新分发**。
+
+例外：`twin_samples/dirty/*.glb` 两个文件是**本仓库自有产物**，由 `tools/make_dirty_models.py`
+在内存中构造基础几何与测试扩展生成，不读取任何第三方模型，可随仓库分发。
 
 来源仓库：https://github.com/KhronosGroup/glTF-Sample-Assets
