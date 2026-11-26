@@ -396,11 +396,15 @@
             v: (s.running_machines === null || s.running_machines === undefined) ? "—"
                : fmt(s.running_machines) + "/" + fmt(s.total_machines),
             icon: "precision_manufacturing", s: "运行中 / 在册", to: "machines",
-            full: "在线 " + fmt(s.running_machines) + " 台；在册 " + fmt(s.total_machines) + " 台" },
-          { key: "achievement", t: "车间达成率", unit: "",
-            v: (s.achievement_rate === null || s.achievement_rate === undefined)
-               ? "—" : (Number(s.achievement_rate) * (Number(s.achievement_rate) <= 1 ? 100 : 1)).toFixed(1) + "%",
-            icon: "trending_up", s: s.achievement_rate === null ? "未上报（分母缺失）" : "按车间计划口径" }
+            full: "在线 " + fmt(s.running_machines) + " 台；在册 " + fmt(s.total_machines) + " 台" }
+          /* 「车间达成率」这一卡 2026-11-26 移除（用户要求"卡片改成 8 个一组"）。
+             两个理由，第二个才是主因：
+             ① 它长期显示「—」+「未上报（分母缺失）」—— 分母（车间计划量）还没有
+                来源，卡片上等于挂了一条永远填不上的待办；
+             ② 指标卡栅格在 ≥1024px 是 4 列，9 个卡必然剩 1 个单独占第 3 行、
+                右边 3 格空着，比少一个卡更难看。8 个正好两行。
+             数据没删：`summary.stats.achievement_rate` 仍在响应里（契约不动），
+             分母有了以后加回来就是一行数组元素。 */
         ];
       },
 

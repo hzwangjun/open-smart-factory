@@ -35,6 +35,14 @@ html.screen-standalone.screen-light > body { background: var(--color-base-100); 
   height: 100%;
   overflow: auto;                 /* PC 页面：宁可滚，也不压字 */
   box-sizing: border-box;
+  /* SPA 内嵌时靠 flex 撑满（父级 `.content` 由 app.css 的
+     `.content:has(> #prodScreen)` 变成 flex 列）。百分比高度在 flex 子项里
+     解析不出确定值，只靠 `height: 100%` 会让整页缩在上半、下方大片空白。
+     独立页仍是 `height: 100vh`（见下一行），那里没有 flex 父，flex 属性无效但无害。 */
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 html.screen-standalone #prodScreen { height: 100vh; }
 html.screen-standalone #prodScreen .ps-wrap { padding: 20px 24px 16px; }
@@ -45,7 +53,11 @@ html.screen-standalone #prodScreen .ps-wrap { padding: 20px 24px 16px; }
   /* SPA 里 .content 已经有 24px 内距，这里再加就是 48px（左右会多出一条白边）；
      独立页没有 .content，才由本容器自己留 24px。 */
   width: 100%; padding: 0; box-sizing: border-box;
-  min-height: 100%;
+  /* 用 flex 而不是 min-height:100%（2026-11-26）：父 `#prodScreen` 的高度由
+     flex 分配得来，百分比高度解析不出确定值，`min-height: 100%` 会退化成 auto，
+     于是这里也不撑满、下方 chart-grid 的 flex:1 就分不到空间。 */
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex; flex-direction: column; gap: 12px;
 }
 
