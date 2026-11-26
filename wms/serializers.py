@@ -55,6 +55,12 @@ class UnitDisplayMixin:
 
 class InventorySerializer(UnitDisplayMixin, serializers.ModelSerializer):
     unit_display = serializers.SerializerMethodField()
+    #: 数量 + 双单位展示（2026-11-26 多单位 P1）："2000 米（2 卷）"。
+    #
+    # 为什么由后端算而不是前端拼：换算要查 `MaterialUom`，前端没有那份数据；
+    # 而且 C-004 明确"前端不把后端算过的结论再算一遍"（两份四舍五入必然不一致）。
+    # 展示串只用于**看**，任何计算仍用 `quantity` + 基本单位。
+    quantity_display = serializers.SerializerMethodField()
     location_code = serializers.CharField(source="location.code", read_only=True)
     warehouse_name = serializers.CharField(
         source="location.warehouse.name", read_only=True)
@@ -72,6 +78,37 @@ class InventorySerializer(UnitDisplayMixin, serializers.ModelSerializer):
     # 让人知道"为什么我看到 2.8 却发不了"——否则它会变成新的困惑。
     shippable_by_me = serializers.SerializerMethodField()
 
+    def get_quantity_display(self, obj):
+        """基本单位数量 → "2000 米（2 卷）"。
+
+        性能：`Inventory.material_code` 是字符串（没有外键），无法 select_related，
+        所以按物料做**实例级缓存**（DRF 的 ListSerializer 复用同一个 child 实例，
+        缓存天然跨行生效）。59 行库存约 30 个物料 = 30 次查询，可接受；
+        库存行数上到几百再改批量预取（别提前抽象）。
+        """
+        from common.uom import display
+        from mdm.models import Product
+
+        cache = getattr(self, "_uom_product_cache", None)
+        if cache is None:
+            cache = self._uom_product_cache = {}
+        code = obj.material_code
+        if code not in cache:
+            cache[code] = (Product.objects.filter(code=code)
+                           .prefetch_related("uoms").first())
+        product = cache[code]
+        # ⚠ `unit_display` 是**序列化器方法**（UnitDisplayMixin 提供的），不是模型属性。
+        # 直接读 `obj.unit_display` 会 AttributeError → 整个列表 500，
+        # 而报错在 method field 里，看起来像"库存接口挂了"，与单位毫无关系。
+        fallback = f"{obj.quantity} {self.get_unit_display(obj)}".strip()
+        if product is None:
+            # 原料身份就是字符串，没有档案 → 按库里存的单位原样显示
+            return fallback
+        try:
+            return display(obj.quantity, product)
+        except Exception:      # 展示失败不能把整个列表打挂
+            return fallback
+
     def get_shippable_by_me(self, obj):
         """与 `finished_stock_available` 同一口径：按库存行的 workshop 判。
 
@@ -88,6 +125,7 @@ class InventorySerializer(UnitDisplayMixin, serializers.ModelSerializer):
         model = Inventory
         fields = ["id", "material_code", "material_name", "batch_no",
                   "location", "location_code", "warehouse_name", "quantity",
+                  "quantity_display",
                   "unit", "unit_display", "workshop", "workshop_display",
                   "shippable_by_me", "updated_at"]
 

@@ -8,6 +8,32 @@
 
 ---
 
+## [未发布]
+
+### 新增
+
+**物料多单位（multi-UoM，P1）**
+
+- `MaterialUom` 换算表 + `common/uom.py` 作为**全站唯一换算入口**（此前换算逻辑埋在
+  `mes/handlers.py::_UNIT_BASE`，只服务倒扣，出入库只能复制一份，两份必然漂移且不报错）
+- 销售订单支持指定下单单位；批次（`MaterialLot`）记录按 UoM 计的实收数量
+- 迁移：`mdm/0050_merge_duplicate_strap`（合并重复的提手物料）、`mdm/0051_materiallot_uom_qty`、
+  `om/0009_salesorder_entry_unit`
+
+**入库逐卷称重（catch weight）**
+
+- 入库收货支持按卷登记毛重 / 皮重 / 净重，实收数量以称重结果为准
+- 迁移：`wms/0033_task_actual_qty`（任务实收量）、`wms/0034_task_weights`（任务称重明细）
+- 收货页按卷展开录入，与「收货不写库存」的既有口径一致（仍只登记实收并生成上架任务）
+
+### 测试
+
+- `mdm/tests_lot_actual_uom.py`（批次按单位计量）、`om/tests_order_entry_unit.py`（下单单位）、
+  `wms/tests_uom_inbound.py`（按单位入库换算）、`wms/tests_receive_weights.py`（逐卷称重）
+- 四个模块共 26 条用例全绿
+
+---
+
 ## [0.1.0] - 2026-11-26
 
 首个开源版本。

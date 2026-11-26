@@ -117,6 +117,7 @@
 | 替代单位 | alternative unit of measure（alt UoM） | 采购/销售/生产时更顺手的单位（卷、桶、托盘），只在**单据录入与界面显示**出现，不参与库存记账。一个物料可配多个（`MaterialUom`） |
 | 单位倍数 | UoM multiple | **全局**换算：1 万个 = 10000 个、1 吨 = 1000 kg。所有物料一样，写在代码常量 `common/uom.py::_UNIT_BASE` 里，**不要**配成物料级换算 |
 | 单位换算率 | conversion factor | **物料级**换算：1 卷打包带 = 1000 米、1 桶胶 = 25 kg。因物料而异，存 `MaterialUom.factor`，方向恒为"1 个该单位 = N 个基本单位" |
+| 浮动换算（逐卷称重） | catch weight / variable UoM | 同一物料的换算率**随批次变化**（每卷实重不同），所以真实值记在批次上（`MaterialLot.qty` 实称 + `uom_qty` 卷数，`actual_factor` 由两者反算）。主数据的 `factor` 只是计划值，两者不同**是正常的**。**不要**用主数据 factor 顶替实称 |
 | 生产方案 | production version / manufacturing configuration | 把一个产品版本、一张 BOM 单、一条工艺路线组合成的**定义类配置**（`ProductionPlan`）；人工确认后工单选用并冻结快照。**非生产执行、非销售**：车间执行只消费它，销售订单不关心用哪套生产 |
 | 工厂 | plant | **独立核算**的生产单位（2026-11-24 确认：11 个工厂各自独立核算）。本项目复用 `OrgUnit(kind='site')`，**不是**独立的 Plant 主数据表。同一产品的不同工厂各建一个生产方案（`ProductionPlan.plant`）组合不同 BOM/路线。**不要用产品版本或 BOM 版本冒充工厂**；也不要叫"基地"——统一叫工厂 |
 | 厂区（物理） | site / campus | **地理空间范围**，本项目属数字孪生场地树（`Building`/`FloorLevel`/`SpaceZone`，坐标原点在厂区西南角）。**与组织树的"工厂"不是一回事**：一个厂区里可以有多个工厂，也可以一个工厂跨几处；不许互相代入 |

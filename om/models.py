@@ -142,6 +142,18 @@ class SalesOrder(TimestampMixin, OperatorMixin):
         "超交允收率(%)", max_digits=5, decimal_places=2, default=0,
         help_text="允许超出订单数量交付的百分比，0 表示不允许超交")
     unit = models.CharField("单位", max_length=16, default="个")
+    #: 录入单位（2026-11-26 多单位）：客户按"卷/桶"下单时记下它，仅供**显示**。
+    #
+    # ⚠ 关键口径：`total_qty` **恒以产品基本单位存储**，`unit` 也恒为基本单位。
+    # 为什么不把 unit 改成替代单位：`max_deliverable_qty = total_qty × (1+超交率)`
+    # 要和工单 `plan_qty`（基本单位）比较 —— 一边卷一边米，2 卷永远"超过"2000 米，
+    # 转工单会被硬性拦住，而报错只说"超过排产上限"，看不出是单位混了。
+    #
+    # 所以：客户填"2 卷" → 后端换算成 2000 米存 total_qty，同时记 entry_unit=roll。
+    # 界面显示 `display(2000)` = "2000 米（2 卷）"，两边都对。
+    entry_unit = models.CharField(
+        "录入单位", max_length=16, blank=True,
+        help_text="客户下单时选的单位（如 roll）；留空=按基本单位录入。仅影响显示")
     price = models.DecimalField("单价(元)", max_digits=12, decimal_places=2,
                                 null=True, blank=True)
     delivery_date = models.DateField("交付日期")

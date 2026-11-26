@@ -992,11 +992,13 @@ class SerializerWhitelistTests(TestCase):
         #     不靠"锁字段"来实现。
         #   · 业务日期（business_date）：与下单日期（created_at）区分，
         #     用于账期。补录历史单、按实际发生日记账都靠它。
+        # 2026-11-26 多单位：entry_unit（下单单位）——客户按"卷/桶"下单时记下来，
+        # 只影响显示；数量仍折成产品基本单位存储（见 SalesOrderSerializer.validate）。
         "SalesOrderSerializer": {"total_qty", "delivery_date", "priority",
                                  "salesperson", "remark", "price",
                                  "sales_owner", "business_date",
                                  "ship_to_address", "ship_to_contact",
-                                 "ship_to_phone"},
+                                 "ship_to_phone", "entry_unit"},
         "CustomerSerializer": {"name", "short_name", "contact", "phone",
                                "address", "tax_no", "payment_days",
                                "credit_limit", "is_active", "remark"},

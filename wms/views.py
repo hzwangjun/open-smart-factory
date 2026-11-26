@@ -185,14 +185,20 @@ class InboundOrderViewSet(viewsets.ModelViewSet):
     def receive(self, request, pk=None):
         """收货：{line: <行id>, qty: 数量, target_location?: id}
 
+        **逐卷称重**（2026-11-26）：传 `weights: [287.5, 280, 291.5]` 代替 `qty`
+        —— 每卷一个上架任务 + 一个批次，数量 = 卷数。适用于原纸/膜卷这类
+        "采购按卷、消耗按 kg、每卷重量不同"的料。
+
         **收货不写库存** —— 只登记实收并生成上架任务；库存等任务完成才增加。
         """
         from wms.models import InboundOrderLine, Location
-        from wms.services import receive_inbound_line
+        from wms.services import (receive_inbound_line,
+                                  receive_inbound_line_by_weights)
 
         order = self.get_object()
         line_id = request.data.get("line")
         qty = request.data.get("qty")
+        weights = request.data.get("weights")
         line = InboundOrderLine.objects.filter(pk=line_id, order=order).first()
         if line is None:
             return Response({"detail": "行不存在或不属于该入库单"}, status=400)
@@ -205,14 +211,23 @@ class InboundOrderViewSet(viewsets.ModelViewSet):
             if target is None:
                 return Response({"detail": "目标货位不存在"}, status=400)
         try:
-            line, task = receive_inbound_line(
-                line, qty, actor=request.user.username, target_location=target)
+            if weights:
+                line, task = receive_inbound_line_by_weights(
+                    line, weights, actor=request.user.username,
+                    target_location=target)
+            else:
+                line, task = receive_inbound_line(
+                    line, qty, actor=request.user.username, target_location=target)
         except ValueError as e:
             return Response({"detail": str(e)}, status=400)
         return Response({
             "line": self.get_serializer(order).data["lines"],
             "task_no": task.task_no,
             "task_id": task.pk,
+            # 逐卷称重时把每卷实重回显：只给任务号，现场无法确认"系统记的是不是
+            # 我刚才称的那三个数"。
+            "weights": task.weights,
+            "actual_qty": None if task.actual_qty is None else str(task.actual_qty),
         })
 
 

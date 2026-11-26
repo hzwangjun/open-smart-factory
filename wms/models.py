@@ -1019,6 +1019,28 @@ class WarehouseTask(TimestampMixin, OperatorMixin):
     quantity = models.DecimalField("数量", max_digits=14, decimal_places=3)
     unit = models.CharField("单位", max_length=16, default="个")
     batch_no = models.CharField("批次号", max_length=64, blank=True)
+    #: 实称数量（2026-11-26 逐卷称重）：按替代单位收货时的**实际基本单位数量**。
+    #
+    # 为什么不能只用 `quantity` 表达：`quantity` 必须与单据单位同口径（"1 卷"），
+    # 否则入库单行的 `putaway_qty`（已上架卷数）与 `received_qty`（已收卷数）
+    # 就对不平，界面会显示"收了 3 卷、上架 287.5"。实重另存一列，两边各记各的。
+    #
+    # 库存落库时（`complete_warehouse_task`）优先用它，而不是按主数据换算率折算 ——
+    # 因为每卷重量不同（catch weight），`MaterialUom.factor` 只是计划值。
+    actual_qty = models.DecimalField(
+        "实称数量", max_digits=14, decimal_places=3, null=True, blank=True,
+        help_text="逐卷称重时的实际基本单位数量（如 1 卷实称 287.5 米）；空=按换算率折算")
+    #: 逐卷实重明细（2026-11-26）：如 [287.5, 280, 291.5]，与数量是**总量**关系。
+    #
+    # 为什么不给每卷生成一条任务：`uniq_open_inbound_task_per_location` 约束
+    # 规定"同一货位未完成的入库任务只能一条"（货位预占）。3 卷上同一个货位
+    # 物理上也是排队搬，系统里就必须排队执行 —— 一次生成 3 条会当场撞约束。
+    #
+    # 所以：一个任务搬 N 卷（`quantity` = N 卷），`actual_qty` = 实称合计，
+    # 每卷各自的重量记在这里。追溯"第 2 卷多重"查这个列表，不查任务条数。
+    weights = models.JSONField(
+        "逐卷实重", default=list, blank=True,
+        help_text='如 [287.5, 280, 291.5]；空=未逐卷称重')
 
     from_location = models.ForeignKey(
         Location, on_delete=models.PROTECT, null=True, blank=True,

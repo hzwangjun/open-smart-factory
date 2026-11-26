@@ -2089,6 +2089,14 @@ const PAGES = {
       { key: "product", label: "产品", type: "select", required: true,
         createOnly: true },
       { key: "total_qty", label: "订单数量", type: "number", required: true, min: 0.01 },
+      /* 下单单位（2026-11-26 多单位）：客户按"卷/桶"下单时选它。
+         ⚠ 数量仍按**该单位**填 —— 后端在 validate 里折成产品基本单位存储，
+         所以列表上看到的订单数量始终是基本单位口径（可直接对比工单计划量）。
+         选项给全量单位字典（choices.units），后端再校验"该物料是否配了这个单位"：
+         前端拿不到"选定产品的可用单位"（要发第二次请求），与其做一个会过期的
+         联动下拉，不如让后端在保存时明确拒绝并说明。 */
+      { key: "entry_unit", label: "下单单位（留空=基本单位）", type: "select",
+        choices: "units", nullWhenBlank: true },
       { key: "price", label: "单价(元)", type: "number" },
       { key: "delivery_date", label: "交付日期", type: "date", required: true },
       { key: "over_delivery_rate", label: "超交允收率", type: "number",
@@ -2703,8 +2711,12 @@ const PAGES = {
       { prop: "batch_no", label: "批次" },
       { prop: "location_code", label: "库位" },
       { prop: "warehouse_name", label: "仓库" },
-      { prop: "quantity", label: "数量", align: "r" },
-      { prop: "unit_display", label: "单位", align: "r" },
+      /* 数量与单位合并成一列（2026-11-26 多单位 P1）：后端下发
+         "3090.6 米（3.091 卷）" —— 基本单位 + 替代单位一起给。
+         为什么不拆两列：拆开就要前端自己做除法（C-004 禁止前端重算后端结论），
+         而且"数量 3090.6 / 单位 米 / 替代 3.091 卷"三列读起来比一句话慢。
+         数值仍可从接口的 quantity 字段拿到（导出/统计用它）。 */
+      { prop: "quantity_display", label: "数量", align: "r" },
     ],
     filters: [],
     /* 库存查询**刻意没有**入库/出库入口（2026-10-19 用户拍板）：
@@ -12784,7 +12796,11 @@ this.charts[d.key] = { loading: false, err: "", empty: true };
           return { id: l.id, material: l.material_name || l.material_code, unit: l.unit || "",
                    plan: l.plan_qty,
                    /* 默认"计划−已收"，但**可改**：短装/破损的差异正是收货要记的东西 */
-                   qty: Number(l.plan_qty) - Number(l.received_qty || 0) };
+                   qty: Number(l.plan_qty) - Number(l.received_qty || 0),
+                   /* 逐卷称重（2026-11-26）：空串=不启用。必须显式初始化，
+                      否则 Alpine 的 x-model 绑到 undefined 上，第一次输入
+                      可能不触发更新（用户填了数但提交时说"都为 0"）。 */
+                   weights: "" };
         }) };
     },
 
@@ -12793,15 +12809,32 @@ this.charts[d.key] = { loading: false, err: "", empty: true };
     async submitReceive() {
       const r = this.recv;
       if (!r.row) return;
-      const todo = (r.lines || []).filter(function (l) { return Number(l.qty) > 0; });
+      /* 逐卷称重（2026-11-26）：填了「逐卷实重」的行走 weights 通道，
+         qty 由后端按卷数推导（收几卷就传几个数）—— 两个来源一起传一定对不上。
+         没填的行保持原样，存量调用零影响。 */
+      const parseWeights = function (raw) {
+        return String(raw || "")
+          .split(/[,，\s]+/)
+          .map(function (x) { return Number(x); })
+          .filter(function (x) { return !isNaN(x) && x > 0; });
+      };
+      const todo = (r.lines || []).filter(function (l) {
+        return parseWeights(l.weights).length > 0 || Number(l.qty) > 0;
+      });
       if (!todo.length) { this.toastMsg("实收都为 0，没有可收货的行", "warn"); return; }
+      let weighed = 0;
       try {
-        for (const l of todo) {   /* 一行一次 POST：后端入参是 {line, qty}，不是批量数组 */
-          await API.post(B + "/wms/inbound-orders/" + r.row.id + "/receive/",
-            { line: l.id, qty: Number(l.qty) });
+        for (const l of todo) {   /* 一行一次 POST：后端入参是 {line, qty|weights} */
+          const weights = parseWeights(l.weights);
+          const body = weights.length
+            ? { line: l.id, weights: weights }
+            : { line: l.id, qty: Number(l.qty) };
+          const res = await API.post(B + "/wms/inbound-orders/" + r.row.id + "/receive/", body);
+          if (weights.length && res && res.actual_qty) weighed += 1;
         }
         this.closeReceiveDlg();
-        this.toastMsg("已收货 " + todo.length + " 行（上架任务已生成）", "ok");
+        const tail = weighed ? ("，其中 " + weighed + " 行按逐卷实称计") : "";
+        this.toastMsg("已收货 " + todo.length + " 行（上架任务已生成）" + tail, "ok");
         await this.loadView();
       } catch (e) { this.toastMsg(this.failMsg(e) || "收货失败", "err"); }
     },

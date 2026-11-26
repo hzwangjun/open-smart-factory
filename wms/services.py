@@ -763,6 +763,119 @@ def receive_inbound_line(line, qty, actor="", target_location=None):
     return line, task
 
 
+def _inventory_qty(material_code, qty, unit, actual_qty=None):
+    """把单据单位的数量折算成**物料基本单位**（多单位 P1，2026-11-26）。
+
+    优先级（顺序不能反）：
+      1. **实称数量**（`actual_qty`）—— 逐卷称重的真实值，最高优先。
+         每卷重量不同，用主数据换算率折算会把账面越算越偏；
+      2. 单位相同 → 原样；
+      3. 单位不同 → 走 `common.uom.to_base`（物料表 → 全局倍数）；
+      4. 物料没有档案（原料身份是字符串）→ 原样，不强行换算。
+
+    返回 `(数量, 单位)`，单位恒为物料基本单位（或原单位）。
+    """
+    from mdm.models import Product
+
+    product = Product.objects.filter(code=material_code).only("unit").first()
+    base_unit = (product.unit or "").strip() if product is not None else ""
+
+    # 1) 实称优先：它已经是基本单位数量，不再折算
+    if actual_qty is not None and base_unit:
+        return actual_qty, product.unit
+
+    if product is None or not base_unit:
+        return qty, unit
+    if (unit or "").strip() == base_unit:
+        return qty, unit
+
+    from common.uom import to_base
+
+    return to_base(qty, unit, product), product.unit
+
+
+def receive_inbound_line_by_weights(line, weights, actor="", target_location=None):
+    """逐卷称重收货（2026-11-26）：一次收货生成**一个上架任务 + 逐卷实重明细**。
+
+    ## 为什么不是"每卷一个任务"
+
+    `WarehouseTask` 上有约束 `uniq_open_inbound_task_per_location`：**同一货位
+    未完成的入库任务只能一条**（这就是货位预占，完成/取消自动释放）。
+    3 卷都上同一个货位时会当场撞约束 —— 而这条约束不能放宽：放宽等于允许
+    两条任务抢同一格，货就乱了。
+
+    物理上也确实是排队：叉车一次搬一卷，上完再搬下一卷。所以系统里就是
+    **一个任务搬 N 卷**（`quantity` = N 卷），逐卷重量记在 `weights` 里，
+    `actual_qty` 记实称合计 —— 库存按合计增加，追溯按明细查。
+
+    ## 参数
+
+    :param weights: 每卷的**实称基本单位数量**（如 [287.5, 280, 291.5]）。
+       收几卷就传几个数：`qty = len(weights)`，不另外传数量 ——
+       两个来源一起传一定会不一致（"收 3 卷、称了 2 个数"没人拦）。
+
+    :return: `(line, task)`，task 是单个任务（与 `receive_inbound_line` 同形状）。
+    """
+    from common.models import next_no
+    from wms.models import (InboundOrderLine, InboundStatus, TaskType,
+                            WarehouseTask)
+
+    weights = [Decimal(str(w or 0)) for w in (weights or [])]
+    if not weights:
+        raise ValueError("逐卷称重至少要有一卷的实称数量")
+    if any(w <= 0 for w in weights):
+        raise ValueError("每一卷的实称数量都必须大于 0 —— 0 或负数是称错或称漏了")
+
+    qty = Decimal(len(weights))
+    total = sum(weights)
+    with transaction.atomic():
+        line = InboundOrderLine.objects.select_for_update().select_related(
+            "order").get(pk=line.pk)
+        order = line.order
+        if hasattr(order, 'production_request'):
+            raise ValueError('生产入库申请请通过对应搬运任务确认到达。')
+        if order.status not in (InboundStatus.CONFIRMED, InboundStatus.RECEIVING):
+            raise ValueError(
+                f"入库单 {order.order_no} 当前「{order.get_status_display()}」，"
+                f"不能收货（需先确认）")
+        remaining = Decimal(str(line.plan_qty)) - Decimal(str(line.received_qty))
+        if qty > remaining:
+            raise ValueError(
+                f"{line.material_code} 应收 {line.plan_qty}、"
+                f"已收 {line.received_qty}，本次 {qty} 超过剩余 {remaining}。"
+                f"请减少本次卷数，或先调整单据的应收数量")
+
+        line.received_qty = Decimal(str(line.received_qty)) + qty
+        line.save(update_fields=["received_qty", "updated_at"])
+        if target_location is not None:
+            line.target_location = target_location
+            line.save(update_fields=["target_location"])
+
+        assert_inbound_slot_free(line.target_location, TaskType.PUTAWAY,
+                                 incoming_qty=qty, incoming_unit=line.unit)
+
+        if order.status == InboundStatus.CONFIRMED:
+            order.move_to("receiving", actor)
+
+        detail = "、".join(str(w) for w in weights)
+        task = WarehouseTask.objects.create(
+            task_no=next_no("WT"),
+            task_type=TaskType.PUTAWAY,
+            source_type="inbound_order", source_no=order.order_no,
+            inbound_line=line,
+            material_code=line.material_code,
+            # quantity/unit 保持**单据口径**（3 卷）：入库单行的 putaway_qty
+            # 要能跟 received_qty 对上，否则界面显示"收了 3 卷、上架 858.5"。
+            quantity=qty, unit=line.unit,
+            actual_qty=total,
+            weights=[str(w) for w in weights],
+            batch_no=line.batch_no,
+            to_location=line.target_location,
+            created_by=_user(actor),
+            remark=f"{order.order_no} 收货上架（{len(weights)} 卷，逐卷实称 {detail}）")
+    return line, task
+
+
 def complete_warehouse_task(task, executor="", actor="", location=None,
                             ref_type=None, ref_no=None):
     """完成任务 → **这一步才写库存**。
@@ -835,17 +948,26 @@ def complete_warehouse_task(task, executor="", actor="", location=None,
         task.executor = executor
         task.save(update_fields=["status", "executor", "started_at", "updated_at"])
 
+        # 入库换算（2026-11-26 多单位 P1）：单据可能按**替代单位**（卷/桶）录入，
+        # 而 `Inventory` 只存物料基本单位 —— 落库前折算，库存账保持单一基准。
+        #
+        # 为什么在**写库存这一步**而不是收单时：收货数量 `received_qty` 要与单据
+        # 单位同口径（"应收 2 卷、已收 2 卷"才对得上）；只有进库存账才需要换算。
+        # 早一步换会让"收了 2000 米"和"应收 2 卷"永远对不平。
+        inv_qty, inv_unit = _inventory_qty(task.material_code, task.quantity,
+                                           task.unit, task.actual_qty)
+
         # 库存 + 流水：复用 wms_service.inbound，不自己写 Inventory ——
         # 那里已经有"库存行 upsert + 流水落一条"的完整逻辑，
         # 复制一份出来早晚分叉（分叉的表现是"库存动了、流水没记"）。
         wms_service.inbound(
             material_code=task.material_code,
             location=target,
-            quantity=task.quantity,
+            quantity=inv_qty,
             batch_no=task.batch_no,
             material_name=(task.inbound_line.material_name
                            if task.inbound_line else ""),
-            unit=task.unit,
+            unit=inv_unit,
             # workshop 必须从**目标库位所属仓库**推导（与旧端点同一条规则）。
             # 漏传的后果不报错：库存行 workshop 为空 = "全厂共用"，
             # 车间用户从此看不到这批货 —— 少了一半数据，而账面看不出异常。

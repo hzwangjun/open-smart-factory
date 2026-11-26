@@ -142,7 +142,8 @@ class SalesOrderSerializer(WhitelistModelSerializer):
         fields = ["id", "order_no", "customer", "customer_code", "customer_name",
                   "supplier", "supplier_name", "product", "product_code",
                   "product_name", "product_unit", "total_qty", "delivered_qty",
-                  "remaining_qty", "progress_pct", "unit", "price", "amount",
+                  "remaining_qty", "progress_pct", "unit", "entry_unit", "price",
+                  "amount",
                   "delivery_date", "ship_to_address", "ship_to_contact",
                   "ship_to_phone", "priority", "priority_display", "status",
                   "status_display", "is_overdue", "salesperson", "remark",
@@ -166,8 +167,48 @@ class SalesOrderSerializer(WhitelistModelSerializer):
     # price 可改：议价在制造业是常态，且它不参与任何上限计算。
     WRITABLE_FIELDS = {"total_qty", "delivery_date", "priority",
                        "salesperson", "remark", "price", "sales_owner", "business_date",
-                       "ship_to_address", "ship_to_contact", "ship_to_phone"}
+                       "ship_to_address", "ship_to_contact", "ship_to_phone",
+                       # 录入单位（2026-11-26 多单位）：客户按"卷/桶"下单时记下它，
+                       # 只影响显示；数量恒以产品基本单位存储（见 validate）。
+                       "entry_unit"}
     CREATE_ONLY_FIELDS = {"customer", "product", "supplier"}
+
+    def validate(self, attrs):
+        """把"按录入单位填的数量"折算成基本单位（2026-11-26 多单位）。
+
+        为什么在 validate 而不是 create：改单（PATCH）同样可能改数量，
+        只堵住 create 会让"建单对、改单错"，而且改单错不报错。
+
+        规则：
+          · `entry_unit` 为空或等于产品基本单位 → 不动数量；
+          · 否则 `total_qty` 视为**按 entry_unit 的数量**，折算成基本单位后落库；
+          · entry_unit 必须是该物料的可用单位（基本单位 + 启用的换算行），
+            否则报错 —— 否则前端传个 "箱"，后端既不会换也不知道该换多少。
+        """
+        from common.uom import to_base
+
+        attrs = super().validate(attrs)
+        product = attrs.get("product") or getattr(self.instance, "product", None)
+        entry_unit = (attrs.get("entry_unit") or "").strip()
+        qty = attrs.get("total_qty")
+        if not entry_unit or product is None:
+            return attrs
+        if entry_unit != (product.unit or "").strip():
+            from mdm.models import MaterialUom
+
+            allowed = {product.unit} | set(
+                MaterialUom.objects.filter(product=product, is_active=True)
+                .values_list("unit", flat=True))
+            if entry_unit not in allowed:
+                raise serializers.ValidationError(
+                    {"entry_unit": f"「{entry_unit}」不是该物料的可用单位，"
+                                   f"请先在物料档案里配置单位换算。"})
+            if qty is not None:
+                try:
+                    attrs["total_qty"] = to_base(qty, entry_unit, product)
+                except ValueError as error:
+                    raise serializers.ValidationError({"entry_unit": str(error)})
+        return attrs
 
     def get_supplier_name(self, obj):
         return obj.supplier.name if obj.supplier_id else ""
@@ -179,10 +220,13 @@ class SalesOrderSerializer(WhitelistModelSerializer):
         1. 收货信息：客户没指定就取客户主档的默认值。判断用 `not value`
            而不是 `value is None` —— 前端表单没填会送空字符串 ""，
            用 None 判断会把 "" 当成"用户填了空"，收货地址就丢了。
-        2. 单位：一律取产品的基本单位。单位不是订单字段（它是产品的属性），
-           让人手填只会填出"个/只/包"三种写法，最后没法汇总。
-           注意 A4（单位换算：上机/下机单位 + 分子分母）还没做，
-           所以这里只能取基本单位，采购/发货单位等 A4 落地后再补。
+        2. 单位：`unit` 一律取产品的基本单位 —— 因为 `total_qty` 恒以基本单位
+           存储（见 `validate` 的折算）。客户按"卷"下单时记在 `entry_unit` 里，
+           数量已在 validate 阶段折算成基本单位。
+           ⚠ 历史注释说"A4（单位换算）还没做"是**误用编号**：A4 是
+           `mdm/bom_tree.py` 的 BOM 检查告警码（"半成品根行用计件单位 →
+           1 万个布 = 950 kg 是循环定义"），不是需求编号。
+           单位换算已由 `mdm.MaterialUom` + `common.uom` 落地（2026-11-26）。
         3. supplier 是可选：空 = 不指定，走通用 BOM。
         """
         from .models import SalesOrder as _SO

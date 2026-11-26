@@ -912,6 +912,10 @@ class MaterialLotSerializer(WhitelistModelSerializer):
             "supplier_code", "supplier_name", "produced_at", "expiry_at",
             "coa_no", "coa_ok", "status", "status_display",
             "qty", "unit", "remark",
+            # 批次级浮动换算（2026-11-26 "每卷称重"）：这一批对应几卷、
+            # 实际换算率多少。前端要能显示"1 卷 / 287.5 kg"，
+            # 而不是拿主数据的固定 factor 猜。
+            "uom_qty", "uom_unit", "actual_factor",
             "days_to_expiry", "is_expiring", "coa_state",
         ]
         read_only_fields = fields

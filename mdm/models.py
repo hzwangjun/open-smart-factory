@@ -2380,7 +2380,45 @@ class MaterialLot(TimestampMixin, OperatorMixin):
                               default=LotStatus.RECEIVED, db_index=True)
     qty = models.DecimalField("数量", max_digits=12, decimal_places=2, default=0)
     unit = models.CharField("单位", max_length=16, default="kg")
+
+    # ---------- 批次级浮动换算（2026-11-26，用户"每卷都要称重"）----------
+    #: 这个批次在**替代单位**下的数量（如 1 卷）；空 = 只有基本单位口径。
+    #:
+    # # 解决什么（catch weight / variable UoM）
+    #
+    # 物料级的 `MaterialUom.factor` 是**固定**换算率（1 卷=1000 米）。但原纸/膜卷
+    # 每卷重量不同，用户明确"每卷都要称重" —— 固定换算率在这里是错的：
+    # 按 1000 记会让账面的米数与实称严重不符，越积越偏。
+    #
+    # 所以真实重量记在**批次**上：`qty`（基本单位，实称）+ `uom_qty`（卷数）。
+    # 一车卷料就是 N 个批次（每卷一个 lot），每卷各自记自己的实重。
+    # `actual_factor` 由此反算，任何需要"这一卷多少米"的地方都用它，而不是主数据的 factor。
+    #
+    # 为什么不做"库存同时记两个数"（SAP dual UoM）：两个数会漂移，对账翻倍。
+    # `Inventory` 仍只存基本单位，替代单位在批次上有依据、可反查。
+    uom_qty = models.DecimalField(
+        "替代单位数量", max_digits=12, decimal_places=3, null=True, blank=True,
+        help_text="本批次对应几个替代单位（如 1 卷）；留空=只有基本单位口径")
+    uom_unit = models.CharField(
+        "替代单位", max_length=16, blank=True,
+        help_text="与 uom_qty 配对，如 roll")
+
     remark = models.TextField("备注", blank=True)
+
+    @property
+    def actual_factor(self):
+        """本批次的**实际换算率** = 基本单位数量 ÷ 替代单位数量。
+
+        这就是"每卷称重"的落点：1 卷 287.5 kg 的批次返回 287.5，
+        而主数据里的 1000 只是**计划/默认**值。两者不同是正常的，
+        不是数据错 —— 因为卷重本来就不一样。
+        """
+        if not self.uom_qty or not self.uom_unit:
+            return None
+        try:
+            return self.qty / self.uom_qty
+        except Exception:
+            return None
 
     class Meta:
         verbose_name = verbose_name_plural = "物料批次"

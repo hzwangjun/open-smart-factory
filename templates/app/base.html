@@ -6491,7 +6491,8 @@
       </div>
       <div class="modal-bd">
         <table class="tbl">
-          <thead><tr><th>物料</th><th class="num">计划</th><th class="num">实收</th><th>单位</th></tr></thead>
+          <thead><tr><th>物料</th><th class="num">计划</th><th class="num">实收</th>
+            <th>逐卷实重（可选）</th><th>单位</th></tr></thead>
           <tbody>
             <template x-for="(l, i) in recv.lines" :key="l.id">
               <tr>
@@ -6499,13 +6500,21 @@
                 <td class="num" x-text="l.plan"></td>
                 <td class="num"><input autocomplete="off" class="pd-inp" type="number" step="any" min="0"
                        :data-testid="'recv-qty-' + i" x-model="l.qty"></td>
+                <!-- 逐卷称重（2026-11-26）：原纸/膜卷每卷重量不同，填了就按卷逐一生成
+                     上架任务与批次（库存按实称累加，不按主数据换算率折算）。
+                     用逗号分隔比做 N 个输入框省事：3 卷、10 卷都是同一个框。 -->
+                <td><input autocomplete="off" class="pd-inp" type="text"
+                       placeholder="如 287.5,280,291.5"
+                       :data-testid="'recv-weights-' + i" x-model="l.weights"
+                       :title="'按卷填写实称数量（' + l.unit + '）；填了就忽略左侧「实收」，卷数=数字个数'"></td>
                 <td x-text="l.unit"></td>
               </tr>
             </template>
           </tbody>
         </table>
         <p class="muted" style="margin-top:8px">
-          收货**不写库存**：只登记实收并生成上架任务，库存等任务完成才增加。
+          收货**不写库存**：只登记实收并生成上架任务，库存等任务完成才增加。<br>
+          每卷重量不同的料（原纸 / 膜卷）请填「逐卷实重」：每卷一个上架任务、一个批次，库存按实称累加。
         </p>
       </div>
       <div class="modal-ft">

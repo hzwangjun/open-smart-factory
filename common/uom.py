@@ -163,13 +163,19 @@ def display(qty_base, product, precision=3):
     def _label(unit):
         return label_of("uom", unit) or unit
 
+    def _num(value):
+        """数量 → 干净的数字串：整数不带小数点，小数去掉尾零。
+
+        为什么要处理尾零：`Decimal("3090.600")` 直接格式化出来是 "3090.600"，
+        现场读数会以为是精度声明（"精确到 0.001"），而实际只是存储位宽。
+        """
+        if value == value.to_integral_value():
+            return f"{int(value):,}"
+        return f"{value:.{precision}f}".rstrip("0").rstrip(".")
+
     qty_base = _decimal(qty_base)
     base_unit = (product.unit or "").strip() if product is not None else ""
-    if qty_base == qty_base.to_integral_value():
-        num = f"{int(qty_base):,}"
-    else:
-        num = f"{qty_base.normalize():.{precision}f}"
-    text = f"{num} {_label(base_unit)}".strip()
+    text = f"{_num(qty_base)} {_label(base_unit)}".strip()
     if product is None or not product.pk:
         return text
     extras = []
@@ -179,5 +185,5 @@ def display(qty_base, product, precision=3):
         except ValueError:
             continue
         if value >= 1:
-            extras.append(f"{value.normalize():.{precision}f} {_label(unit)}")
+            extras.append(f"{_num(value)} {_label(unit)}")
     return f"{text}（{' / '.join(extras)}）" if extras else text
