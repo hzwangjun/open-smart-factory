@@ -8346,8 +8346,14 @@ function routesApp() {
     ok(/:disabled="it\.locked"/.test(TPL), "locked 项开关置灰");
     ok(TPL.indexOf("moveMenu(it.key, -1)") >= 0 &&
        TPL.indexOf("moveMenu(it.key, 1)") >= 0, "组内上移/下移按钮在模板里");
-    ok(TPL.indexOf("移不动分组") >= 0 || TPL.indexOf("分组顺序由系统定义") >= 0,
-       "界面上写明「只能调组内顺序」（否则用户以为能移分组）");
+    /* 2026-11-26 方向反转：原来这条守"界面必须写明只能调组内"（当时分组确实移不动）。
+       分组顺序 2026-10-22 就能调了，而这句提示语一直没改 —— 用户读到它就
+       以为没法调，报的需求正是"模块顺序没法直接调整"。所以现在守反向：
+       **不许再写"移不动分组"**，且必须讲清分组也能调。 */
+    ok(TPL.indexOf("移不动分组") < 0 && TPL.indexOf("分组顺序由系统定义") < 0,
+       "界面不再声称「分组移不动」（功能支持，这句话会把人劝退）");
+    ok(TPL.indexOf("moveGroup(g, -1)") >= 0 && TPL.indexOf("moveGroup(g, 1)") >= 0,
+       "分组上移/下移按钮在模板里（触屏唯一可靠路径）");
   }
 
   /* --- 25. 派工单页：左车间树 + 右列表联动 + hash 深链（本轮不含计数徽标） --- */
@@ -17993,4 +17999,58 @@ function routesApp() {
     const pbody = (ps >= 0 && pe > ps) ? APP_SRC.slice(ps, pe) : "";
     ok(pbody.indexOf("Object.keys(result)") >= 0,
        "patch 按 result 键覆盖（保住 annotate 字段）");
+  }
+  /* ========== R18. 菜单配置：分组顺序可调（2026-11-26）==========
+     需求原话："菜单管理，要支持模块的排序，现在顺序有点乱了，没法直接调整顺序"。
+     排查结果：功能 2026-10-22 就做了（group_order 字段 + 拖动 + 保存），
+     但页面上那句提示语写着"分组顺序由系统定义，移不动分组" —— **把人劝退了**，
+     而且触屏上拖动根本不触发。所以这一节守两件事：
+       1. 提示语必须说清"能调、怎么调"（否则功能再全也没人用）
+       2. 必须有不依赖指针设备的路径（按钮），且移动要真的被提交 */
+  section("R18 菜单配置：分组顺序可调（拖 + 按钮）");
+  {
+    const fsm = require("fs"), pm = require("path");
+    const rd = (rel) => fsm.readFileSync(pm.join(__dirname, "..", rel), "utf8");
+    const tpl = rd("templates/app/base.html");
+    const appjs = rd("static/js/app.js");
+    const mlcss = rd("static/css/app.css");
+
+    /* ---- 1. 提示语：这句话是本次需求的根因 ---- */
+    ok(tpl.indexOf("移不动分组") < 0,
+       "提示语不再声称「分组移不动」（功能早已支持，这句话把用户劝退）");
+    ok(/拖/.test(tpl) && tpl.indexOf("组内") >= 0 && tpl.indexOf("分组") >= 0,
+       "提示语同时讲清「分组怎么调」与「组内怎么调」");
+
+    /* ---- 2. 分组卡片：序号 + 上移/下移按钮 ---- */
+    ok(tpl.indexOf("'ml-gup-'") >= 0 && tpl.indexOf("'ml-gdown-'") >= 0,
+       "分组卡片有上移 / 下移按钮（触屏上拖动不触发，这是唯一可靠路径）");
+    ok(tpl.indexOf('@click="moveGroup(g, -1)"') >= 0
+       && tpl.indexOf('@click="moveGroup(g, 1)"') >= 0,
+       "两个按钮都接了 moveGroup");
+    ok(/x-for="\(g,\s*gi\) in menuLayout\.groups"/.test(tpl),
+       "分组循环带 index（序号与「首/末禁用」都要用它）");
+    ok(tpl.indexOf("'ml-gidx-'") >= 0,
+       "分组显示序号（只有拖动时看不出当前第几组，得数手指）");
+    ok(/:disabled="gi === 0"/.test(tpl) && /:disabled="gi === menuLayout\.groups\.length - 1"/.test(tpl),
+       "首组不能上移、末组不能下移（点了没反应才叫「没法调」）");
+
+    /* ---- 3. JS：移动必须置 dirty，否则保存时不提交 group_order ---- */
+    const ms = appjs.indexOf("moveGroup(g, dir) {");
+    const me = appjs.indexOf("dragGroupStart(ev, g) {");
+    ok(ms > 0 && me > ms, "moveGroup 与拖动三件套相邻定义（同一处维护）");
+    const mbody = ms > 0 ? appjs.slice(ms, me > ms ? me : ms + 1200) : "";
+    ok(mbody.indexOf("groupOrderDirty = true") >= 0,
+       "moveGroup 置 groupOrderDirty —— 不置的话保存时不提交顺序，等于白调");
+    ok(appjs.indexOf("const groupOrder = st.groupOrderDirty") >= 0,
+       "保存时按 dirty 提交 group_order（空数组 = 没配过，回落到代码默认顺序）");
+
+    /* ---- 4. 复用而不是新造 ----
+       分组按钮用 .ml-arrow（组内那三个的同一个类）：同一页两种箭头按钮长得不一样
+       是最没道理的差异；而且 ml- 前缀有条数预算（check_class_prefix 按前缀计）。 */
+    /* 必须**先剥 HTML 注释**再查类名 —— 模板注释里正好写着"不新造 .ml-gbtn"，
+       不剥就会把解释性文字当成代码命中（第 65/66 节栽过两次的同一个坑）。 */
+    const tplCode = tpl.replace(/<!--[\s\S]*?-->/g, "");
+    ok(/class="ml-arrow"/.test(tplCode), "分组上下移按钮复用 .ml-arrow");
+    ok(tplCode.indexOf("ml-gbtn") < 0, "没有新造 .ml-gbtn（组内已有一套箭头按钮样式）");
+    ok(/\.ml-arrow:disabled/.test(mlcss), "按钮有 disabled 观感（首/末位置要看得出来）");
   }

@@ -117,3 +117,70 @@ class MenuLayoutApiTests(TestCase):
         self.assertNotIn("org", ids)
         self.assertNotIn("org", body["hidden"],
                          "把别的角色的菜单 key 泄露出来了")
+
+
+class MenuGroupOrderTests(TestCase):
+    """一级分组的顺序（2026-11-26 用户："模块顺序乱了，没法直接调"）。
+
+    功能其实 2026-10-22 就做了（`group_order` 字段 + 拖动），但一直**没有测试**：
+    后端 PUT 支持它、前端提交它，中间任何一环写错都不会红，只会表现为
+    "拖了没反应""保存完刷新又回去"。用户这次报的就是这个手感。
+
+    守四件：能存、能读回、越权分组拒绝、重复项去重（重复会让排序未定义）。
+    """
+
+    def setUp(self):
+        self.admin = _user("qa_gorder_admin", superuser=True)
+        self.client.force_login(self.admin)
+
+    def _get(self):
+        r = self.client.get("/api/v1/common/menu-layout/")
+        self.assertEqual(r.status_code, 200, r.content[:300])
+        return r.json()
+
+    def _put(self, **body):
+        return self.client.put("/api/v1/common/menu-layout/", body,
+                               content_type="application/json")
+
+    def _group_keys(self):
+        body = self._get()
+        keys = []
+        for m in body["menus"]:
+            g = m.get("group_key") or m.get("group")
+            if g and g not in keys:
+                keys.append(g)
+        return keys
+
+    def test_group_order_round_trip(self):
+        """存进去什么、读回来就是什么 —— 顺序本身是唯一内容。"""
+        keys = self._group_keys()
+        self.assertGreaterEqual(len(keys), 3, "菜单分组太少，这条测不出顺序")
+        want = [keys[2], keys[0], keys[1]]
+        r = self._put(hidden=[], order=[], group_order=want)
+        self.assertEqual(r.status_code, 200, r.content[:300])
+        self.assertEqual(self._get()["group_order"], want,
+                         "分组顺序没存住 —— 页面拖完保存，刷新会回到原样")
+        self.assertEqual(MenuLayout.load().group_order, want, "库里也没落")
+
+    def test_unknown_group_is_rejected(self):
+        """拿别的角色才有的分组名来排序，属于越权信息 → 400 且不落库。"""
+        r = self._put(hidden=[], order=[], group_order=["不存在的分组"])
+        self.assertEqual(r.status_code, 400, r.content[:300])
+        self.assertIn("不可见", r.json()["detail"])
+        self.assertEqual(MenuLayout.load().group_order, [])
+
+    def test_duplicates_are_deduped_keeping_first(self):
+        """重复项必须去掉：留着会让"谁在前"变成未定义（排序函数不稳定）。"""
+        keys = self._group_keys()
+        dup = [keys[1], keys[0], keys[1]]
+        r = self._put(hidden=[], order=[], group_order=dup)
+        self.assertEqual(r.status_code, 200, r.content[:300])
+        self.assertEqual(self._get()["group_order"], [keys[1], keys[0]],
+                         "重复分组没被去掉，或去重时丢了首次出现的位置")
+
+    def test_partial_group_order_is_allowed(self):
+        """只列一部分合法：没列到的按代码原始顺序排在后面，新增分组不会跑到最前。"""
+        keys = self._group_keys()
+        r = self._put(hidden=[], order=[], group_order=[keys[-1]])
+        self.assertEqual(r.status_code, 200, r.content[:300])
+        self.assertEqual(self._get()["group_order"], [keys[-1]])

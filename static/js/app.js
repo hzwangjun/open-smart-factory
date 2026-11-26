@@ -6086,7 +6086,8 @@ function mesAppCore() {
       this.applyMenuLayout();
     },
 
-    /* 组内上/下移（跨组不允许：分组顺序是后端口径） */
+    /* 组内上/下移。跨组不允许 —— 每一项的身份挂在它所属分组上，
+       跨组移等于改分组语义；分组本身用 moveGroup / 拖动调。 */
     /* ==================== 一级分组拖动排序（2026-10-22）====================
        用原生 HTML5 drag 而不是引库：项目无构建链、不许加依赖，
        而"拖动几个块换位置"不需要库。
@@ -6095,6 +6096,34 @@ function mesAppCore() {
          dragGroupOver   允许放下（不 preventDefault 浏览器不让 drop）
          dropGroup       真正换位置，并把 groupOrderDirty 置真
        ⚠ 只有 drop 成功才算"用户改过顺序" —— dragover 不算。 */
+    /* 分组上移 / 下移（2026-11-26 用户："模块的顺序有点乱，没法直接调整"）。
+       ## 为什么除了拖动还要按钮
+       拖动走 HTML5 drag-and-drop，**触屏设备上根本不触发**（没有 mouse 事件序列）。
+       而组内的 ↑↓ 早就有 —— 同一个页面两套交互，触屏用户那一路等于没有。
+       拖动继续留着（鼠标下更快），按钮是那条不依赖指针设备的可靠路径。
+
+       ## 改的是什么
+       `group_order`：**全厂一份**（MenuLayout 单行 + PUT 限超管），存分组原名。
+       不是改 roles.py 的 MENU_GROUPS —— 那是默认值，改代码会把所有人的默认顺序都动掉；
+       而"我习惯先看制造执行"是个人的事，所以走配置。
+
+       ## 为什么不调 applyMenuLayout
+       它只管组内的 hidden / order，**不排分组**（侧边栏分组顺序来自后端返回的
+       数组顺序 + 保存后的整页 reload）。调了不会错，但会让人误以为它管这件事。 */
+    moveGroup(g, dir) {
+      const st = this.menuLayout;
+      const arr = (st.groups || []).slice();
+      const i = arr.findIndex((x) => x.title === g.title);
+      const j = i + dir;
+      if (i < 0 || j < 0 || j >= arr.length) return;   /* 到头了：按钮本就 disabled，双保险 */
+      const [moved] = arr.splice(i, 1);
+      arr.splice(j, 0, moved);
+      st.groups = arr;
+      /* 只有真换位才置 dirty —— 与组内 order 同一条纪律：
+         无效果的点击不该把顺序"固化"成一份快照。 */
+      st.groupOrderDirty = true;
+    },
+
     dragGroupStart(ev, g) {
       this.menuLayout.dragGroup = g.title;
       try {
@@ -6147,10 +6176,9 @@ function mesAppCore() {
     },
 
     /* 一键置顶（2026-10-21）：把某项移到**所属分组的第一位**。
-       为什么不做"跨组置顶"：分组顺序由后端常量（roles.py 的 MENU_GROUPS）定义，
-       前端只在组内重排。跨组置顶会造出"用户看得见、但分组语义被打乱"的菜单，
-       而且保存回去的 order 也无法表达分组变化 —— 那种"看起来生效了、刷新就回去"
-       的行为比不做更糟。
+       为什么不做"跨组置顶"：跨组会造出"用户看得见、但分组语义被打乱"的菜单，
+       而且保存回去的 order 也无法表达跨组变化 —— 那种"看起来生效了、刷新就回去"
+       的行为比不做更糟。（要调分组本身，用 moveGroup / 拖动卡片。）
        ⚠ 只有真的换了位置才置 orderDirty：否则一次无效果的点击也会把顺序固化。 */
     moveMenuTop(key) {
       const st = this.menuLayout;

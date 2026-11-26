@@ -2124,7 +2124,8 @@
                 </div>
               </div>
               <p class="hint" style="padding:0 12px 8px">
-                只调整<b>组内顺序</b>（分组顺序由系统定义，移不动分组）；
+                两类顺序都能调：<b>分组</b>用卡片左上角的 ⠿ 拖，或右侧 ↑↓；
+                <b>组内</b>用每行末尾的 ↑↓。改完都要点「保存」才生效。
                 关掉的菜单仍列在这里，取消勾选即可恢复。
                 「菜单配置」自己不能隐藏 —— 隐藏了就再也进不来。
               </p>
@@ -2154,7 +2155,7 @@
                          当前是第几项，要数手指；
                        · 上移/下移收成箭头图标（省宽度，且这两个动作方向自明）。 -->
                 <div class="ml-grid">
-                  <template x-for="g in menuLayout.groups" :key="g.title">
+                  <template x-for="(g, gi) in menuLayout.groups" :key="g.title">
                     <!-- 一级分组（2026-10-22）：
                          · 拖动排序：**只有手柄可拖**（draggable 放在 .ml-grip 上）。
                            整卡 draggable 会让输入框无法选中文字 —— 拖拽与输入会抢同一个手势。
@@ -2166,7 +2167,13 @@
                              @dragover.prevent="dragGroupOver($event)"
                              @drop.prevent="dropGroup($event, g)">
                       <div class="panel-hd ml-card-hd">
-                        <span class="ml-grip" draggable="true" title="按住拖动，调整一级菜单顺序"
+                        <!-- 序号：只有"拖动"时看不出现任是第几组，要数手指。
+                             与组内行的 .ml-idx 同一个理由。 -->
+                        <!-- 序号复用 .ml-idx（组内行首那个）：flex 子元素的
+                             inline 会被 blockify，所以 width/text-align 在这个场景照样生效。 -->
+                        <span class="ml-idx" x-text="gi + 1"
+                              :data-testid="'ml-gidx-' + g.title"></span>
+                        <span class="ml-grip" draggable="true" title="按住拖动，调整分组顺序"
                               :data-testid="'ml-grip-' + g.title"
                               @dragstart="dragGroupStart($event, g)"
                               @dragend="menuLayout.dragGroup = ''">
@@ -2177,6 +2184,29 @@
                                :data-testid="'ml-gname-' + g.title"
                                :aria-label="'一级菜单名称（原名：' + g.title + '）'">
                         <span class="tag" x-text="g.items.length + ' 项'"></span>
+                        <!-- 分组上移/下移（2026-11-26 用户："模块顺序乱了，没法直接调"）：
+                             拖动是 HTML5 drag-and-drop，**触屏上根本不触发**；而组内
+                             早就有 ↑↓。同一页两套交互，且触屏那一路完全没有 ——
+                             平板/一体机上这个页面等于不能调分组。
+                             按钮**复用 .ml-arrow**（组内那三个用的同一个类）：
+                             不新造 .ml-gbtn —— 同一页两种箭头按钮会长得不一样，
+                             而且 ml- 前缀有预算（check_class_prefix 按前缀计条数）。 -->
+                        <button class="ml-arrow" type="button"
+                                :data-testid="'ml-gup-' + g.title"
+                                :disabled="gi === 0"
+                                :title="gi === 0 ? '已是第一组' : '分组上移'"
+                                aria-label="分组上移"
+                                @click="moveGroup(g, -1)">
+                          <span class="material-symbols-outlined">arrow_upward</span>
+                        </button>
+                        <button class="ml-arrow" type="button"
+                                :data-testid="'ml-gdown-' + g.title"
+                                :disabled="gi === menuLayout.groups.length - 1"
+                                :title="gi === menuLayout.groups.length - 1 ? '已是最后一组' : '分组下移'"
+                                aria-label="分组下移"
+                                @click="moveGroup(g, 1)">
+                          <span class="material-symbols-outlined">arrow_downward</span>
+                        </button>
                       </div>
                       <table class="tbl dense ml-tbl">
                         <tbody>
