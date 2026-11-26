@@ -9,6 +9,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from django.contrib.auth.models import Group, User
+from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
@@ -154,6 +155,13 @@ class Command(BaseCommand):
             self._flush()
         roles.sync_roles()
         self._users()
+        # 自动排产的内置策略（2026-11-26 用户报障「自动排产功能没了」）。
+        # 为什么挂在这里：seed_demo 是 README 快速开始的第一步，而策略表为空时
+        # overview 的 can_run=false、优化目标下拉空白、预览按钮灰 —— 页面看着像
+        # 功能被删了，实际只是没数据。原来只靠一条独立命令 seed_scheduling_policies，
+        # README 没提，按文档装环境的人必然踩。挂进来后按 README 走完就有策略。
+        # 该命令幂等（按 name get_or_create，且不动已有 is_default），重复跑安全。
+        call_command('seed_scheduling_policies', verbosity=0)
         self._master_data()
         self._partners()
         orders = self._orders()

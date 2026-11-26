@@ -20,7 +20,7 @@
 from django.core.management import call_command
 from django.test import TestCase
 
-from mes.models import DispatchList, ReportRecord, WorkOrder
+from mes.models import DispatchList, ReportRecord, SchedulingPolicy, WorkOrder
 from om.models import SalesOrder
 
 
@@ -29,6 +29,19 @@ class SeedDemoRunsTests(TestCase):
     def setUpTestData(cls):
         # 种子命令是本测试的被测对象，必须在类级只跑一次（一条 ~10s，方法级会翻倍）
         call_command('seed_demo', verbosity=0)
+
+    def test_seed_creates_scheduling_policies(self):
+        """自动排产的内置策略必须随 seed_demo 一起建出来。
+
+        2026-11-26 报障「自动排产功能没了」的根因就是这里：策略表为空时
+        overview 的 can_run=false、优化目标下拉空白、预览按钮灰 ——
+        功能代码全在，页面看着像被删了。把断言放在 seed_demo 的守卫里，
+        下次谁把 call_command 摘掉，这条会立刻变红。
+        """
+        self.assertGreaterEqual(SchedulingPolicy.objects.count(), 2,
+                                'seed_demo 应建出至少 2 条内置排产策略')
+        self.assertTrue(SchedulingPolicy.objects.filter(is_default=True).exists(),
+                        '必须有一条默认策略，否则不指定策略的调用拿不到确定口径')
 
     def test_seed_creates_orders_and_work_orders(self):
         """订单与工单都要真的建出来 —— 空库能"跑完"不算跑通。"""

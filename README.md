@@ -51,7 +51,7 @@ python -m venv .venv
 
 ```bash
 .venv/Scripts/python manage.py migrate      # 建表
-.venv/Scripts/python manage.py seed_demo    # 灌演示数据 + 建演示账号（幂等，可重跑）
+.venv/Scripts/python manage.py seed_demo    # 灌演示数据 + 建演示账号 + 自动排产内置策略（幂等，可重跑）
 .venv/Scripts/python manage.py seed_dicts   # 灌数据字典（幂等，可重跑）
 .venv/Scripts/python manage.py sync_roles   # 把角色权限同步到 Django Group
 
