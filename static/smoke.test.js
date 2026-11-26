@@ -7343,6 +7343,19 @@ function routesApp() {
     ok(tocSrc.indexOf("VERDICT_TEXT") >= 0,
        "瓶颈卡按 verdict 映射降级文案（no_output / insufficient_sample / none_exceeds）");
 
+    /* ⑦ 大屏必须铺满一屏（2026-11-26 修「整页缩在上半、下方约 40% 空白」）
+       根因不是"没设高度"：`.ps-wrap` 早就有 `min-height:100%` + flex column，
+       容器确实撑满了；问题是子项全是默认的 `flex: 0 0 auto`，没有一个吃剩余
+       空间，flex column 的默认 `justify-content: flex-start` 把多余高度**全留在
+       底部**。数据一少（在制只落在 2 个车间）整页就缩成上半屏。
+       判据守的是"图表区吃掉剩余高度"这个**结果**，不是某条具体写法 ——
+       换成别的实现（grid 高度分配等）也行，只要 flex:1 或等价手段在。 */
+    const tocCssSrc = fs.readFileSync(path.join(__dirname, "css", "production_screen.css"), "utf8");
+    ok(/\.chart-grid\s*\{[^}]*flex:\s*1/.test(tocCssSrc),
+       "大屏图表区必须 flex:1 吃掉剩余高度（否则数据少时整页缩在上半、下方空白）");
+    ok(/\.chart-grid\s*\{[^}]*align-items:\s*stretch/.test(tocCssSrc),
+       "大屏两栏面板必须等高铺满（start 会让面板只占内容高度）");
+
     const wmsTpl = fs.readFileSync(path.join(__dirname, "..", "templates", "app", "wms_screen.html"), "utf8");
     const tocTpl = fs.readFileSync(path.join(__dirname, "..", "templates", "app", "production_screen.html"), "utf8");
     const wmsCss = fs.readFileSync(path.join(__dirname, "css", "wms_screen.css"), "utf8");
