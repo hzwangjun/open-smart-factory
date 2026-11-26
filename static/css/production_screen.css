@@ -84,8 +84,25 @@ html.screen-standalone #prodScreen .ps-wrap { padding: 20px 24px 16px; }
 #prodScreen .ps-share-row .prog { flex: 1 1 auto; }
 #prodScreen .ps-share-v { flex: 0 0 96px; text-align: right; font-size: 13px;
                           color: var(--text-2); font-variant-numeric: tabular-nums; }
-/* 两条并排的卡不强行等高（右边 5 行明细更高时，左边不该被拉出空白） */
-#prodScreen .chart-grid { align-items: start; }
+/* 图表区吃掉剩余高度（2026-11-26 修「整页缩在上半、下方大片空白」）
+   之前是 `align-items: start`，配套的注释在担心"右边 5 行明细更高时，左边不该被
+   拉出空白" —— 但那个担心用错了手段：两栏各自只有**内容高度**，于是一旦数据少
+   （在制只落在 2 个车间），整页就缩成上半屏，下面 40% 全空。大屏一屏铺满是基本
+   要求（`docs/ui_spec.md` §3.5 的 16:9 画布），不是美化。
+
+   现在：grid 占满 `.ps-wrap` 的剩余高度，两栏等高（stretch），
+   面板内的内容自己居中 —— 既铺满，也不会"内容顶在上沿、一半是空"。
+   `minmax(min-content, 1fr)`：数据多时按内容高度（不挤压、不出滚动条），
+   数据少时撑满剩余空间。 */
+#prodScreen .chart-grid {
+  flex: 1 1 auto;
+  align-items: stretch;
+  grid-template-rows: minmax(min-content, 1fr);
+}
+/* 面板得先是 flex 容器，下面 .ps-share 的 flex:1 才有意义 */
+#prodScreen .chart-grid > .panel { display: flex; flex-direction: column; }
+/* 在制列表在面板剩余高度里垂直居中（只有 2 行时不贴着上沿） */
+#prodScreen .ps-share { flex: 1 1 auto; justify-content: center; }
 
 /* ---------- KPI 数值的状态色（2026-11-26 修） ----------
    模板一直写 `:class="k.tone"`（is-err / is-warn / is-mute），但 `.kpi-v`
