@@ -68,6 +68,7 @@
 - [scene-editor](scene-editor.md)
 - [twin-openplatform-readiness](twin-openplatform-readiness.md)
 - [twin_borrow](twin_borrow.md)
+- [cimpro_benchmark](cimpro_benchmark.md) —— CIMPro 孪大师对标：取数配置层 / 大屏编辑器 / 构件级绑定
 - [twin_data_quality](twin_data_quality.md)
 - [twin_exec_plan](twin_exec_plan.md)
 - [twin_m5_publish](twin_m5_publish.md)
