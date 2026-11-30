@@ -1875,16 +1875,29 @@ def choices(request):
     types = [ProductType.FINISHED]
     if "semi" in [x.strip() for x in include.split(",") if x.strip()]:
         types.append(ProductType.SEMI)
+    product_rows = list(Product.objects.filter(product_type__in=types)
+                        .order_by("code")[:500])
+    # 下单单位联动（2026-11-30）：每个产品带出"它能用哪些单位"。
+    # 为什么放这里而不是让前端发第二次请求：choices 已经把 products 全量下发，
+    # 单位换算行一次批量查完按 product_id 分组 —— 500 个产品只查 1 次，
+    # 不是 500 次（N+1 会让建单弹窗首屏变慢，且没理由慢）。
+    # 口径复用 common.uom.available_units，后端校验与前端下拉同一份，不会漂移（C-36）。
+    from common.uom import available_units
+    from mdm.models import MaterialUom
+    uom_by_product = {}
+    for row in (MaterialUom.objects.filter(is_active=True)
+                .order_by("product_id", "sort", "unit")):
+        uom_by_product.setdefault(row.product_id, []).append(row)
     products = [{
         "value": str(p.id),
         "label": f"{p.code} {p.name}" + (f" ({p.unit})" if p.unit else ""),
         "code": p.code, "name": p.name, "unit": p.unit, "spec": p.spec,
         "workshop": p.workshop,
+        "available_units": available_units(p, uom_by_product.get(p.id, [])),
         # 类型也下发给前端：树/下拉里要能区分"成品"和"半成品"，
         # 而 value 是 id，前端没法从 id 反推（也不该去反推）
         "product_type": p.product_type,
-    } for p in Product.objects.filter(product_type__in=types)
-        .order_by("code")[:500]]
+    } for p in product_rows]
 
     return Response({
         # 4 个枚举字段**走字典**（2026-10-19）：字典是下拉的唯一维护入口

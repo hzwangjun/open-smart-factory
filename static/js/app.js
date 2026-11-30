@@ -7429,6 +7429,40 @@ function mesAppCore() {
         this.syncMachineOptions();
       } else if (f.key === "customer") {
         this.fillFromCustomer();
+      } else if (f.key === "product") {
+        this.syncEntryUnitOptions();
+      }
+    },
+
+    /* 下单单位联动（2026-11-30）：只给**当前产品能用**的单位。
+       根因：下拉原来绑全量 uom 字典（7 项），用户给"自封骨袋（万个）"选了"米"，
+       后端按物料可用单位校验必然拒绝 —— 报错还让用户"去配换算"，而米/万个
+       根本不是同一维度，配不出来。可用单位由 /mdm/choices 的 products[].available_units
+       下发（后端校验同一份口径），这里只做显示过滤，不发第二次请求（C-004）。
+       编辑态：产品是 createOnly 不会变；仍按现值初始化一次，且永不自动改值。 */
+    syncEntryUnitOptions() {
+      const dlg = this.dlg;
+      if (!dlg || dlg.mode !== "form" || this.view !== "orders") return;
+      const eu = (dlg.fields || []).find(f => f.key === "entry_unit");
+      if (!eu) return;
+      const pid = String(dlg.values.product || "");
+      const product = (this.choices.products || []).find(p => String(p.value) === pid);
+      const units = (product && product.available_units) || [];
+      const labelOf = (code) => {
+        const hit = (this.choices.units || []).find(u => u.value === code || u.code === code);
+        return hit ? (hit.label || hit.value) : code;
+      };
+      // 空选项 = 基本单位（后端 nullWhenBlank 处理），保留"留空=基本单位"语义。
+      const options = [{value: "", label: "留空 = 基本单位"}]
+        .concat(units.filter(Boolean).map(code => ({value: code, label: labelOf(code)})));
+      dlg.fields = dlg.fields.map(f => f.key === "entry_unit"
+        ? Object.assign({}, f, {options}) : f);
+      // 新建态：已选单位若不在新产品的可用集合里就清空 —— 留着必被后端拒（C-37 不给人必错的路）。
+      // 编辑态不动值：历史单据的录入单位可能已停用换算，但它是事实，不擅自改（只让下拉显示不全时仍能读）。
+      const current = String(dlg.values.entry_unit || "");
+      if (!dlg.row && current && units.length && !units.includes(current)) {
+        dlg.values.entry_unit = "";
+        if (dlg.hint !== undefined) dlg.hint = "产品已更换：原下单单位不适用于新产品，已清空，请重新选择";
       }
     },
 
@@ -11472,6 +11506,10 @@ this.charts[d.key] = { loading: false, err: "", empty: true };
       if (mode === "dictitem" || mode === "step" || (mode === "form" && ["products", "routes"].includes(this.view))) {
         this.dlg.initialValues = JSON.stringify(this.dlg.values);
       }
+      /* 下单单位联动：打开销售订单弹窗就按当前产品的可用单位初始化下拉。
+         必须在 dlg 赋值后 —— 方法读 dlg.values.product；编辑态产品是 createOnly，
+         这里只是重算选项、不会改值（见 syncEntryUnitOptions 注释）。 */
+      this.syncEntryUnitOptions();
       if (this.standardFormDrawer) {
         const openedIdem = this.dlg.idem;
         this.$nextTick(() => {

@@ -136,16 +136,24 @@ def convert(qty, from_unit, to_unit, product):
     return from_base(to_base(qty, from_unit, product), product, to_unit)
 
 
-def available_units(product):
-    """该物料可用的单位列表：基本单位 + 启用的替代单位（去重、按排序）。"""
+def available_units(product, uom_rows=None):
+    """该物料可用的单位列表：基本单位 + 启用的替代单位（去重、按排序）。
+
+    `uom_rows` 是可选的**预取行**：批量下发给前端时（如 /mdm/choices 一次给
+    500 个产品），调用方先查一次再按 product_id 分组传入，避免 500 次单查。
+    逻辑仍只有这一份 —— 传不传预取行，口径完全一致（C-36 同一事实一处算）。
+    """
     base_unit = (product.unit or "").strip() if product is not None else ""
     units = [base_unit] if base_unit else []
     if product is not None and product.pk:
         from mdm.models import MaterialUom
 
-        for row in (MaterialUom.objects
-                    .filter(product=product, is_active=True)
-                    .order_by("sort", "unit")):
+        rows = uom_rows if uom_rows is not None else (
+            MaterialUom.objects.filter(product=product, is_active=True)
+            .order_by("sort", "unit"))
+        for row in rows:
+            if not getattr(row, 'is_active', True):
+                continue
             if row.unit not in units:
                 units.append(row.unit)
     return units

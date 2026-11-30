@@ -64,6 +64,33 @@ class SalesOrderEntryUnitTests(TestCase):
         self.assertIn("entry_unit", s.errors)
         self.assertIn("可用单位", str(s.errors["entry_unit"]))
 
+    def test_error_message_does_not_send_user_to_impossible_uom_config(self):
+        """报错文案必须可执行（约束37）：米 vs 万个不同维度，不能让用户去配换算。"""
+        # 本测试产品基本单位是 meter；配一个不同维度的 ton（kg 维度）触发报错。
+        s = self._save(entry_unit="ton")
+        self.assertFalse(s.is_valid())
+        msg = str(s.errors["entry_unit"])
+        self.assertNotIn("配置单位换算", msg, "不能让用户去做配不出来的换算")
+        self.assertIn("不同维度", msg)
+        self.assertIn("米", msg, "要说出该产品的基本单位")
+
+    def test_choices_publish_product_available_units(self):
+        """/mdm/choices 必须把每个产品的可用单位下发，前端才能联动下单单位。"""
+        from rest_framework.test import APIClient
+        from django.contrib.auth.models import User
+        from mdm.models import Product, MaterialUom
+
+        # /mdm/choices 默认只下发成品；setUp 的产品是 packaging，这里另造一个成品。
+        fin = Product.objects.create(code="M-UOM-FIN", name="成品单位测试", unit="meter",
+                                     product_type="finished", category="ziplock")
+        MaterialUom.objects.create(product=fin, unit="roll", factor=Decimal("1000"))
+        u = User.objects.create_user("uom_choices_user")
+        c = APIClient(); c.force_authenticate(u)
+        rows = c.get("/api/v1/mdm/choices").json()["products"]
+        hit = next(r for r in rows if r["code"] == fin.code)
+        # 基本单位 + 已配的 roll；没有 ton。
+        self.assertEqual(set(hit["available_units"]), {"meter", "roll"})
+
     def test_max_deliverable_uses_base_unit(self):
         """关键判据：折成基本单位后，超交上限与工单计划量同口径可比。"""
         s = self._save(entry_unit="roll")

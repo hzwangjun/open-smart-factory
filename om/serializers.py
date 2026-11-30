@@ -200,9 +200,22 @@ class SalesOrderSerializer(WhitelistModelSerializer):
                 MaterialUom.objects.filter(product=product, is_active=True)
                 .values_list("unit", flat=True))
             if entry_unit not in allowed:
+                # 按维度给可执行的提示（约束37：报错里的操作必须真能做）。
+                # 同维度（个↔万个、米↔万米）是全局倍数，产品本就能用；
+                # 不同维度（米 vs 万个）配换算率是物理上荒谬的，不能让用户去配。
+                from common.uom import base_of
+                from common.dicts import label_of
+                base = (product.unit or "").strip()
+                if base_of(entry_unit) == base_of(base):
+                    hint = (f"该产品基本单位是「{label_of('uom', base) or base}」，"
+                            f"「{label_of('uom', entry_unit) or entry_unit}」与它同类；"
+                            f"请直接选基本单位「{label_of('uom', base) or base}」下单。")
+                else:
+                    hint = (f"该产品按「{label_of('uom', base) or base}」计量，"
+                            f"「{label_of('uom', entry_unit) or entry_unit}」是不同维度，"
+                            f"不能用来下单；请改选基本单位或该产品已配置的换算单位。")
                 raise serializers.ValidationError(
-                    {"entry_unit": f"「{entry_unit}」不是该物料的可用单位，"
-                                   f"请先在物料档案里配置单位换算。"})
+                    {"entry_unit": f"「{label_of('uom', entry_unit) or entry_unit}」不是该物料的可用单位。{hint}"})
             if qty is not None:
                 try:
                     attrs["total_qty"] = to_base(qty, entry_unit, product)
