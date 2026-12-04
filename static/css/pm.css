@@ -188,7 +188,7 @@
 #pmPage .pm-head { padding: 14px 16px; margin-bottom: var(--ui-sp-3, 12px); }
 #pmPage .pm-head-t { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 #pmPage .pm-head-t b { font-size: 13px; color: var(--text-2); }
-#pmPage .pm-head-t h3 { font-size: 18px; font-weight: 700; color: var(--text); }
+#pmPage .pm-head-t h3 { font-size: 18px; font-weight: 600; color: var(--text); }
 #pmPage .pm-head-kv {
   display: flex; flex-wrap: wrap; gap: 8px 22px;
   margin-top: 10px; font-size: 12.5px; color: var(--text-3);

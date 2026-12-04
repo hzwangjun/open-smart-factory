@@ -2556,7 +2556,7 @@
 
                     <div class="hint" x-show="ops.data.db.note" x-text="ops.data.db.note"></div>
                     <div class="hint">
-                      ⚠ 完整性检查会<b>整库扫描</b>（本库实测 9ms，库大了会到几十秒），
+                      完整性检查会<b>整库扫描</b>（本库实测 9ms，库大了会到几十秒），
                       所以只能手动触发，不进 10 秒刷新。碎片率高时请在停机窗口执行
                       <b>VACUUM</b>（会独占数据库）。
                     </div>
@@ -4556,7 +4556,7 @@
                       <span class="bt-label" x-text="r.label"></span>
                       <span class="bt-kind" x-text="bomKindLabel(r.kind)"></span>
                       <span class="badge cyc-badge" x-show="!!r.cycle"
-                            title="这条链回到了上面已出现的物料：BOM 有环，属数据缺陷，需修数据；该节点不再展开">⚠ 环</span>
+                            title="这条链回到了上面已出现的物料：BOM 有环，属数据缺陷，需修数据；该节点不再展开">环</span>
                       <span class="badge rep-badge" x-show="!!r.repeatOf"
                             :title="'同一物料在树里第二次出现（首次在 ' + r.repeatOf + '）；为避免视觉重复，不再展开它的下级'">重复</span>
                       <span class="bt-qty" x-show="r.quantity != null"
@@ -4854,7 +4854,7 @@
                             <span class="badge warn"
                                   x-show="ln.priced && ln.price_partial_rows > 0"
                                   :title="'⚠ 有 ' + ln.price_partial_rows + ' 行子件算不出价，这个单价少算了'"
-                                  x-text="'⚠' + ln.price_partial_rows"></span>
+                                  x-text="ln.price_partial_rows"></span>
                             <span class="badge warn" x-show="!ln.priced"
                                   x-text="bomPriceReason(ln)"></span>
                           </td>
@@ -7259,7 +7259,7 @@
         <div class="banner err bomcycl" x-show="bomTree.hasCycle">
           <span class="material-symbols-outlined">sync_problem</span>
           <span><b>本产品 BOM 存在循环引用，数据不可用于算料。</b>
-                带「⚠ 环」标记的节点不再展开 —— 展开会无限递归或静默截断，
+                带「环」标记的节点不再展开 —— 展开会无限递归或静默截断，
                 而静默截断会让人以为已经看全。请修数据。</span>
         </div>
 
@@ -7350,7 +7350,7 @@
                   <span class="bt-kind" x-text="bomKindLabel(r.kind)"></span>
                   <!-- 环：醒目 + 一句话说清"这是数据错，不是层数深" -->
                   <span class="badge cyc-badge" x-show="!!r.cycle"
-                        title="这条链回到了上面已出现的物料：BOM 有环，属数据缺陷，需修数据；该节点不再展开">⚠ 环</span>
+                        title="这条链回到了上面已出现的物料：BOM 有环，属数据缺陷，需修数据；该节点不再展开">环</span>
                   <span class="badge rep-badge" x-show="!!r.repeatOf"
                         :title="'同一物料在树里第二次出现（首次在 ' + r.repeatOf + '）；为避免视觉重复，不再展开它的下级'">重复</span>
                   <span class="bt-qty" x-show="r.quantity != null"
@@ -7408,7 +7408,7 @@
                       <td>
                         <span x-text="d.label"></span>
                         <span class="badge rep-badge" x-show="d.repeat">重复</span>
-                        <span class="badge cyc-badge" x-show="!!d.cycle">⚠ 环</span>
+                        <span class="badge cyc-badge" x-show="!!d.cycle">环</span>
                         <span class="badge" x-show="d.self"
                               title="叶子物料：只有对父用量，没有下级">叶子</span>
                       </td>

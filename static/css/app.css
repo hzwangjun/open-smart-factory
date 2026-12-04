@@ -218,7 +218,7 @@ body {
 .nav-search .iconbtn .material-symbols-outlined { font-size: 16px; }
 
 .nav-gtitle {
-  font-size: 13px; font-weight: 700; letter-spacing: .1px;
+  font-size: 13px; font-weight: 600; letter-spacing: .1px;
   color: var(--text); padding: 8px 8px 6px;
 }
 /* 二级菜单挂在一条竖线上（用户说的"连接线"）。
@@ -393,7 +393,7 @@ body {
 .avatar {
   width: 32px; height: 32px; border-radius: 50%;
   border: 0; cursor: pointer;
-  background: var(--accent); color: var(--accent-ink); font-weight: 700; font-size: 13px;
+  background: var(--accent); color: var(--accent-ink); font-weight: 600; font-size: 13px;
 }
 .menu {
   position: absolute; right: 0; top: 40px; min-width: 180px;
@@ -426,7 +426,7 @@ body {
   padding: 11px 16px; border-bottom: 1px solid var(--line);
   background: var(--panel);
 }
-.panel-hd h3 { font-size: 14px; font-weight: 700; }
+.panel-hd h3 { font-size: 14px; font-weight: 600; }
 .tools { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 
 /* ---------- KPI ---------- */
@@ -448,7 +448,7 @@ body {
   color: var(--accent); flex: 0 0 36px;
 }
 .kpi-t { font-size: 12px; color: var(--text-3); margin-bottom: 2px; }
-.kpi-v { font-size: 20px; font-weight: 700; line-height: 1.15; }
+.kpi-v { font-size: 20px; font-weight: 600; line-height: 1.15; }
 
 /* ---------- 表格 ---------- */
 /* 列宽策略（与 app.js 的 thStyle/tblStyle 配套）：
@@ -662,7 +662,7 @@ body {
   .selbar, .selbar.is-narrow { left: 0; }
 }
 .selbar .material-symbols-outlined { font-size: 20px; }
-.selbar b { font-variant-numeric: tabular-nums; font-weight: 700; }
+.selbar b { font-variant-numeric: tabular-nums; font-weight: 600; }
 .selbar-tip { opacity: .82; font-size: 12px; }
 /* 深底上的次级按钮：不能用 .lnk（那个是给浅底设计的深色文字，会看不见） */
 .selbar-act {
@@ -881,7 +881,7 @@ html.dark .tbl .row-parent.is-deeplink-hit > td.acts {
 .prog i { display: block; height: 100%; background: var(--accent); transition: width .3s; }
 .prog em {
   position: absolute; inset: 0; display: flex; align-items: center;
-  justify-content: center; font-style: normal; font-size: 11px; font-weight: 700;
+  justify-content: center; font-style: normal; font-size: 11px; font-weight: 600;
   color: var(--text);
   /* 描边用 --panel（页面底色）而不是黑色：日间是白描边，深色模式自动变深描边。
      一层 offset 阴影 + 一层 0 偏移光晕，10px 的小字也立得起来。 */
@@ -1590,7 +1590,7 @@ html.dark .dot { background: var(--text-3); }
 .trace-hd-l { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .trace-ico { font-size: 24px; color: var(--accent); }
 .trace-hd h3 {
-  font-size: 14px; font-weight: 700;
+  font-size: 14px; font-weight: 600;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .trace-sub {
@@ -1648,7 +1648,7 @@ html.dark .dot { background: var(--text-3); }
   padding: 8px 12px; border-bottom: 1px solid var(--line);
   background: var(--panel-2);
 }
-.tl-h h4 { font-size: 13px; font-weight: 700; }
+.tl-h h4 { font-size: 13px; font-weight: 600; }
 .tl-cnt { margin-left: auto; font-size: 12px; color: var(--text-3); }
 /* 空 stage 占位：灰色，明确"这一步还没发生"，而不是把整段藏起来 */
 .tl-empty {
@@ -1769,7 +1769,7 @@ html.dark .dot { background: var(--text-3); }
    是为了修"深色模式下 primary-50 太亮、白得像块补丁"。现在 --accent-glow 本身
    就随主题明暗变化，那条覆盖已无必要，删掉。 */
 .mod-ico .material-symbols-outlined { font-size: 20px; }
-.mod-card h4 { font-size: 14px; font-weight: 700; color: var(--text); }
+.mod-card h4 { font-size: 14px; font-weight: 600; color: var(--text); }
 /* 一句话说明：卡片的核心价值。写"用户管理"不如写"账号增删改查 + 停用后立即无法登录" */
 .mod-desc {
   flex: 1;
@@ -1868,7 +1868,7 @@ html.dark .dot { background: var(--text-3); }
 .canvas-crumb .lnk { display: inline-flex; align-items: center; gap: 3px; }
 .canvas-crumb .lnk .material-symbols-outlined { font-size: 16px; }
 .canvas-crumb .sep { color: var(--line-strong); }
-.canvas-crumb-cur { font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+.canvas-crumb-cur { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
 .canvas-crumb-name { color: var(--text-2); }
 .canvas-crumb-sub { margin-left: auto; font-variant-numeric: tabular-nums; }
 
@@ -1888,7 +1888,7 @@ html.dark .dot { background: var(--text-3); }
 .canvas-tabs .seg-b .material-symbols-outlined { font-size: 16px; }
 
 .canvas-ico { font-size: 20px; color: var(--accent); }
-.canvas-hd h3 { font-size: 14px; font-weight: 700; }
+.canvas-hd h3 { font-size: 14px; font-weight: 600; }
 .canvas-sub { font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .canvas-acts { display: flex; gap: 6px; flex: 0 0 auto; flex-wrap: wrap; }
 .canvas-acts .btn { height: 30px; padding: 0 10px; white-space: nowrap; }
@@ -2018,7 +2018,7 @@ html.dark .dot { background: var(--text-3); }
   background: var(--panel-hover, var(--panel-2));
   border: 1px solid var(--line-strong);
   color: var(--text-2);
-  font-size: 12px; font-weight: 700;
+  font-size: 12px; font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }
@@ -2030,7 +2030,7 @@ html.dark .dot { background: var(--text-3); }
 }
 .mes-card .mc-txt { min-width: 0; }
 .mes-card .mc-title {
-  font-size: 13px; font-weight: 700; line-height: 1.25;
+  font-size: 13px; font-weight: 600; line-height: 1.25;
   color: var(--text);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
@@ -2049,7 +2049,7 @@ html.dark .dot { background: var(--text-3); }
   padding: 0 5px; height: 14px; line-height: 14px;
   border-radius: 4px;
   background: var(--warn); color: #1a1206;
-  font-size: 11px; font-weight: 700;
+  font-size: 11px; font-weight: 600;
   letter-spacing: .5px;
 }
 
@@ -2079,7 +2079,7 @@ html.dark .dot { background: var(--text-3); }
   border: 1px solid var(--line-strong);
   background: var(--panel);
   color: var(--text-2);
-  font-size: 13px; font-weight: 700; line-height: 1;
+  font-size: 13px; font-weight: 600; line-height: 1;
   cursor: pointer;
   pointer-events: auto;
 }
@@ -2160,7 +2160,7 @@ html.dark .dot { background: var(--text-3); }
   display: flex; align-items: center; gap: 4px; width: 100%;
   margin: 0; padding: 8px 8px 6px;
   background: none; border: 0; border-radius: 4px;
-  font: inherit; font-size: 13px; font-weight: 700; letter-spacing: .1px;
+  font: inherit; font-size: 13px; font-weight: 600; letter-spacing: .1px;
   color: var(--text); text-align: left; cursor: pointer;
   transition: background .15s, color .15s;
 }
@@ -2516,7 +2516,7 @@ html.dark .tbl .cell-ed:hover {
   background: color-mix(in srgb, var(--danger) 16%, transparent);
   color: var(--danger);
   border: 1px solid color-mix(in srgb, var(--danger) 55%, transparent);
-  font-weight: 700;
+  font-weight: 600;
 }
 .bt-row.cyc { border-left-color: var(--danger); }
 .bt-row.rep.cyc { border-left-color: var(--danger); }
@@ -2595,7 +2595,7 @@ html.dark .tbl .cell-ed:hover {
 }
 .pd-hd-btn { cursor: pointer; }
 .pd-hd-btn:hover { background: var(--panel-hover); }
-.pd-no { color: var(--accent); font-weight: 700; }
+.pd-no { color: var(--accent); font-weight: 600; }
 .pd-chip {
   font-size: 11px; padding: 0 6px; border-radius: 4px;
   border: 1px solid var(--line); color: var(--text-2);
@@ -2609,7 +2609,7 @@ html.dark .tbl .cell-ed:hover {
 .pd-link:hover { text-decoration: underline; }
 
 /* ① 名片行：比普通字段显眼一级（它是这一页的第一判断） */
-.pd-name { padding: 10px 12px 2px; font-size: 16px; font-weight: 700; color: var(--text); }
+.pd-name { padding: 10px 12px 2px; font-size: 16px; font-weight: 600; color: var(--text); }
 .pd-grid {
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px 14px; padding: 10px 12px 12px;
@@ -2741,7 +2741,7 @@ html.dark .tbl .cell-ed:hover {
    两块表同在一个 panel 里，靠这个小标题分段 —— 用 h4 而不是再加两个 panel，
    因为它们是**同一件事的两种视角**，拆成两个 panel 会让人以为要分别处理。 */
 .qc-sub {
-  margin: 14px 12px 6px; font-size: 13px; font-weight: 700;
+  margin: 14px 12px 6px; font-size: 13px; font-weight: 600;
   color: var(--text-3); letter-spacing: .02em;
 }
 
@@ -2806,7 +2806,7 @@ html.dark .sidebar.is-rail .nav-gtitle { border-top-color: #334155; }
 .auto-tag {
   display: inline-block; margin-left: 4px;
   padding: 0 4px; border-radius: 4px;
-  font-size: 11px; font-weight: 700; line-height: 1.5;
+  font-size: 11px; font-weight: 600; line-height: 1.5;
   letter-spacing: .04em; vertical-align: super;
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 14%, transparent);
@@ -2842,7 +2842,7 @@ html.dark .sidebar.is-rail .nav-gtitle { border-top-color: #334155; }
 .sched-check.is-bad .material-symbols-outlined { color: var(--danger); }
 .sched-ck-l { font-size: 12px; color: var(--text-3); }
 .sched-ck-v {
-  font-size: 16px; font-weight: 700; line-height: 1.25;
+  font-size: 16px; font-weight: 600; line-height: 1.25;
   font-variant-numeric: tabular-nums;
 }
 .sched-ck-h { font-size: 11px; color: var(--danger); margin-top: 2px; }
@@ -2899,7 +2899,7 @@ html.dark .sidebar.is-rail .nav-gtitle { border-top-color: #334155; }
 
 .ml-card { min-width: 0; }        /* 卡片在 grid 里必须允许收缩，否则长标题撑破列 */
 .ml-card .ml-card-hd { padding: 7px 10px; }
-.ml-card .ml-card-hd h3 { font-size: 13px; font-weight: 700; }
+.ml-card .ml-card-hd h3 { font-size: 13px; font-weight: 600; }
 .ml-card .ml-card-hd .tag { font-size: 11px; }
 
 /* 组内表格：去掉外框与左右内边距，让它贴着卡片边（卡片本身已有边框，
@@ -2992,7 +2992,7 @@ html.dark .disp-tree-node.is-sel { background: var(--accent); }
            border-radius: 8px; font-size: 13px; }
 .seg-btn:hover { color: var(--text); }
 .seg-btn.is-on { background: var(--panel); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
-.seg-btn b { font-weight: 700; font-variant-numeric: tabular-nums; }
+.seg-btn b { font-weight: 600; font-variant-numeric: tabular-nums; }
 html.dark .seg { background: #0f172a; }
 html.dark .seg-btn.is-on { background: #1e293b; }
 

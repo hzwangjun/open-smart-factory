@@ -15658,6 +15658,10 @@ function routesApp() {
       "tools/type_scale_audit.py --check",
       "tools/check_color_tokens.py",
       "tools/check_motion.py",
+      /* 2026-12-04：新增反 AI 味守卫（跨色相渐变 / emoji 当图标 / 后台 700+ 字重）。
+         它守的是"设计味"，与前面几项"实现纪律"不同 —— 一个页面可以每项都合规
+         却仍是 AI 生成感。三边同序：check.sh / check.ps1 / 此处。 */
+      "tools/check_anti_slop.py --check",
       "tools/check_class_prefix.py --check",
       "tools/check_hotpath.py",
       "static/js/ws_slots.test.js",

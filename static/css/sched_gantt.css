@@ -378,7 +378,7 @@
   font-size: 9.5px; line-height: 1;
   padding: 1px 3px; border-radius: 3px;
   background: var(--danger); color: var(--bg);
-  font-weight: 700; letter-spacing: .2px;
+  font-weight: 600; letter-spacing: .2px;
 }
 
 /* ---------- 依赖线（SVG overlay） ---------- */

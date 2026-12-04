@@ -88,6 +88,11 @@ Invoke-Guard -Title 'color tokens: check_color_tokens.py' `
 Invoke-Guard -Title 'motion: check_motion.py' `
              -Bin $PY_BIN -BinArgs @('tools/check_motion.py')
 
+# Guard 5b: check_anti_slop.py --check (inserted 2026-12-04, fail-fast)
+# 守"设计味"：跨色相渐变 / emoji 当图标 / 后台 700+ 字重。规则见 docs/anti_slop.md。
+Invoke-Guard -Title 'anti-slop: check_anti_slop.py --check' `
+             -Bin $PY_BIN -BinArgs @('tools/check_anti_slop.py','--check')
+
 # Guard 6: check_class_prefix.py --check (check.sh L80-90, fail-fast)
 Invoke-Guard -Title 'class prefix: check_class_prefix.py --check' `
              -Bin $PY_BIN -BinArgs @('tools/check_class_prefix.py','--check')

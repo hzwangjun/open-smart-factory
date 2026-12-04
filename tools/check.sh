@@ -93,6 +93,18 @@ if [ $? -ne 0 ]; then
   exit 1
 fi
 
+echo "==== 反 AI 味界面（跨色相渐变 / emoji 图标 / 过粗字重）===="
+# 前几项守的是"实现纪律"（token、刻度、动效），这一项守的是"设计味"：
+# 一个页面可以每一项都合规，却仍然是 AI 生成感 —— 紫到蓝渐变、emoji 当标记、
+# 满屏 700 粗标题。2026-11-17 运营分析初版就是同类问题，只是当时靠人眼发现。
+# 规则、阈值与豁免见 docs/anti_slop.md（借用 unslop 的检查项，CC BY 4.0，已署名）。
+"$PY_BIN" tools/check_anti_slop.py --check
+if [ $? -ne 0 ]; then
+  echo "⛔ 出现反 AI 味规则违规：跨色相渐变 / 界面 emoji / 后台 700+ 字重。"
+  echo "   规则与豁免见 docs/anti_slop.md；跑 --dump 看当前各项计数。"
+  exit 1
+fi
+
 echo "==== 页面私有类前缀登记（只许降不许升）===="
 # "新增页面做着做着就没规范"的刹车：新开一套 .xx-* 词汇必须在
 # tools/check_class_prefix.py 的 REGISTERED 里登记，且总数不得超预算。

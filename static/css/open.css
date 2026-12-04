@@ -84,7 +84,7 @@ html:not(.dark) #openPage {
   width:27px;height:27px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;
   color:var(--accent);border:1px solid var(--line-2);background:var(--info-bg);box-shadow:var(--glow);
 }
-#openPage .brand h1 {font-size:14.5px;font-weight:700;letter-spacing:.04em;line-height:1.15;white-space:nowrap}
+#openPage .brand h1 {font-size:14.5px;font-weight: 600;letter-spacing:.04em;line-height:1.15;white-space:nowrap}
 #openPage .brand .sub {display:block;font-size:9px;letter-spacing:.2em;color:var(--text-3);text-transform:uppercase}
 
 #openPage .tabs {display:flex;gap:2px;flex:0 1 auto;min-width:0;overflow:hidden;margin-left:6px}
@@ -115,7 +115,7 @@ html:not(.dark) #openPage {
 #openPage .pill span {overflow:hidden;text-overflow:ellipsis}
 #openPage .pill .ms {font-size:14px;flex:0 0 auto}
 #openPage .clockbox {display:flex;flex-direction:column;align-items:flex-end;line-height:1.12;flex:0 0 auto}
-#openPage .clockbox b {font-size:16px;font-weight:700;letter-spacing:.06em;font-variant-numeric:tabular-nums}
+#openPage .clockbox b {font-size:16px;font-weight: 600;letter-spacing:.06em;font-variant-numeric:tabular-nums}
 #openPage .clockbox span {font-size:10px;color:var(--text-3);white-space:nowrap}
 #openPage .iconbtn {
   width:30px;height:30px;border-radius:8px;border:1px solid var(--line);background:transparent;
@@ -142,7 +142,7 @@ html:not(.dark) #openPage {
    这块是页面上最大的一排字，原来 10.5px/20px 比主应用小一档，
    两块屏并排看会觉得"开放平台的数字没那么重要"。 */
 #openPage .stat .k {font-size:12px;color:var(--text-3);letter-spacing:0;display:flex;align-items:center;gap:4px}
-#openPage .stat .v {font-size:22px;font-weight:700;line-height:1.15;font-variant-numeric:tabular-nums}
+#openPage .stat .v {font-size:22px;font-weight: 600;line-height:1.15;font-variant-numeric:tabular-nums}
 #openPage .stat .v small {font-size:11.5px;font-weight:500;color:var(--text-3);margin-left:3px}
 #openPage .stat.warn::before {background:var(--warn)}
 #openPage .stat.ok::before {background:var(--ok)}
@@ -189,7 +189,7 @@ html:not(.dark) #openPage {
 #openPage .pane.on {display:flex}
 
 #openPage .toolbar {display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:0 0 auto}
-#openPage .toolbar h2 {font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:6px}
+#openPage .toolbar h2 {font-size:13.5px;font-weight: 600;display:flex;align-items:center;gap:6px}
 #openPage .toolbar h2 .ms {color:var(--accent);font-size:17px}
 #openPage .grow {flex:1 1 auto}
 
@@ -360,7 +360,7 @@ html.dark #openPage .btn.primary {color:var(--accent-ink)}
   flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:9px 11px;
   border-bottom:1px solid var(--line);
 }
-#openPage .detailhd h3 {font-size:12.5px;font-weight:700;display:flex;align-items:center;gap:6px}
+#openPage .detailhd h3 {font-size:12.5px;font-weight: 600;display:flex;align-items:center;gap:6px}
 #openPage .detailbd {flex:1 1 auto;overflow:auto;min-height:0;padding:10px 11px;display:flex;flex-direction:column;gap:10px}
 /* 表单网格：对齐主应用 .form-grid（列距 18px、行距 14px、最小列宽 200px、顶部对齐）
    原来是 gap 8px / 每列最小 180px —— 行列都挤，标签和输入框贴在一起。
@@ -440,7 +440,7 @@ html.dark #openPage .btn.primary {color:var(--accent-ink)}
 }
 #openPage .modal .cardhd {
   flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:12px 16px;
-  border-bottom:1px solid var(--line);font-size:14px;font-weight:700;
+  border-bottom:1px solid var(--line);font-size:14px;font-weight: 600;
 }
 #openPage .modal .cardbd {flex:1 1 auto;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:10px}
 #openPage .modal .cardft {
