@@ -19,6 +19,8 @@
 
 - [constraints](constraints.md)
 - [ui_spec](ui_spec.md)
+- [design_review](design_review.md) —— 设计评审清单（机器守卫管不到的那部分：方向、丰富度位置、文案、构图）
+- [anti_slop](anti_slop.md) —— 反 AI 味的三条可机读规则（跨色相渐变 / emoji 图标 / 过粗字重）
 - [color_spec](color_spec.md)
 - [components](components.md)
 - [ui_component_roadmap](ui_component_roadmap.md)
