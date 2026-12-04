@@ -99,7 +99,14 @@
           <h3>车间明细</h3>
           <small class="chart-sub">在制 · 占全部</small>
         </div>
+        <!-- 列宽固定：三列不定宽时「在制 / 占比」会挤在最右，中间空出一条白带。
+             2026-12-04 截图实测：960px 的面板里两列数字只占约 60px，右边全是空气。 -->
         <table class="tbl">
+          <colgroup>
+            <col>
+            <col style="width:72px">
+            <col style="width:80px">
+          </colgroup>
           <thead>
             <tr>
               <th>车间</th>
@@ -116,6 +123,15 @@
               </tr>
             </template>
           </tbody>
+          <!-- 合计从 note 挪到表尾：原来"合计 3 张"在左栏副标题与右栏 note 各写一次，
+               同一个数出现两遍；表尾合计是表格的惯例位置，也顺手给了一个总数。 -->
+          <tfoot x-show="wipRows.length">
+            <tr>
+              <td>合计</td>
+              <td class="num" x-text="wipSumV"></td>
+              <td class="num">100%</td>
+            </tr>
+          </tfoot>
         </table>
         <p class="ps-note" x-text="wipNote"></p>
       </section>

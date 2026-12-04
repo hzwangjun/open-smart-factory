@@ -121,6 +121,7 @@
       kpis: [],
       wipRows: [],
       wipSum: "—",
+      wipSumV: "—",
       wipNote: "—",
       foot: { fresh: "数据时刻 —", scope: "—", meta: "—" },
 
@@ -452,14 +453,18 @@
             unassigned: !!r.unassigned
           };
         });
-        this.wipSum = "合计 " + sum + " 张";
-        if (!rows.length) { this.wipNote = "—"; return; }
+        /* 副标题讲"有几个车间、一共多少张"（信息量比"合计 3 张"多一档，
+           而且不会与表格末尾的「合计」重复同一个说法）。 */
+        this.wipSumV = String(sum);
+        this.wipSum = rows.length ? ("共 " + rows.length + " 个车间 · " + sum + " 张") : "—";
+        if (!rows.length) { this.wipNote = ""; return; }
+        /* 说明只剩口径：合计数字已经在表尾，这里不再重复一遍。 */
         if (total !== null && sum !== total) {
-          this.wipNote = "合计 " + sum + " ≠ 在制 " + total + "：一张单跨几个车间就在几个车间各算一次";
+          this.wipNote = "一张单跨几个车间就在几个车间各算一次，所以合计 " + sum + " ≠ 在制 " + total;
         } else if (k4.by_workshop_complete === false) {
-          this.wipNote = "合计 " + sum + " 张（含未归类派工，与在制口径略有差异）";
+          this.wipNote = "含未归类派工，与在制口径略有差异";
         } else {
-          this.wipNote = "合计 " + sum + " 张，与在制一致";
+          this.wipNote = "与在制一致";
         }
       },
 

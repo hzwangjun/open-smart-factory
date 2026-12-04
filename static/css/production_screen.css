@@ -90,12 +90,28 @@ html.screen-standalone #prodScreen .ps-wrap { padding: 20px 24px 16px; }
 /* ---------- 在制按车间：逐行 .prog ----------
    .prog 是既有组件（进度条），这里只补三列布局；
    不自己画条形，也不引 canvas。 */
-#prodScreen .ps-share { display: flex; flex-direction: column; gap: 8px; }
-#prodScreen .ps-share-row { display: flex; align-items: center; gap: 8px; }
-#prodScreen .ps-share-k { flex: 0 0 64px; font-size: 13px; color: var(--text-2); }
-#prodScreen .ps-share-row .prog { flex: 1 1 auto; }
-#prodScreen .ps-share-v { flex: 0 0 96px; text-align: right; font-size: 13px;
+#prodScreen .ps-share { display: flex; flex-direction: column; gap: 12px; }
+#prodScreen .ps-share-row { display: flex; align-items: center; gap: 10px; }
+/* 列宽按最长标签「未分配」定（3 字 + 内边距），否则它会挤到条上 */
+#prodScreen .ps-share-k { flex: 0 0 80px; font-size: 14px; color: var(--text-2); }
+/* 条高 24：这块屏常投在车间（2 m 外看），16px 的条在远处只剩一条细线。
+   只覆盖本页，`.prog` 是共用组件，改全局会连带后台表格里的进度条一起变粗。 */
+#prodScreen .ps-share-row .prog { flex: 1 1 auto; height: 24px; }
+#prodScreen .ps-share-v { flex: 0 0 110px; text-align: right; font-size: 14px;
                           color: var(--text-2); font-variant-numeric: tabular-nums; }
+
+/* ---------- 车间明细表：字号与行高比后台表格大一档 ----------
+   后台 `.tbl` 是 13px/8px，给 0.5 m 前坐着看的；这块屏常投在车间，2 m 外看，
+   同一张表要放大一档才读得清（ui_spec §3.4 的大屏阈值）。只覆盖本页。 */
+#prodScreen .chart-grid .tbl { font-size: 14px; }
+#prodScreen .chart-grid .tbl th,
+#prodScreen .chart-grid .tbl td { padding: 10px 12px; }
+/* 表尾合计：用 line-strong 与数据行分开，数字仍走 .num 的等宽字形 */
+#prodScreen .chart-grid .tbl tfoot td {
+  border-top: 1px solid var(--line-strong);
+  color: var(--text-2);
+  font-weight: 600;
+}
 /* 图表区吃掉剩余高度（2026-11-26 修「整页缩在上半、下方大片空白」）
    之前是 `align-items: start`，配套的注释在担心"右边 5 行明细更高时，左边不该被
    拉出空白" —— 但那个担心用错了手段：两栏各自只有**内容高度**，于是一旦数据少
@@ -107,9 +123,24 @@ html.screen-standalone #prodScreen .ps-wrap { padding: 20px 24px 16px; }
    `minmax(min-content, 1fr)`：数据多时按内容高度（不挤压、不出滚动条），
    数据少时撑满剩余空间。 */
 #prodScreen .chart-grid {
+  /* 三件事同时要成立，缺一件都会出问题：
+     ① `flex: 1 1 auto` —— 图表区吃掉剩余高度（smoke 守卫：数据少时别整页缩在上半）
+     ② `align-items: stretch` —— 两栏等高，不然左右面板一高一矮（smoke 守卫）
+     ③ `max-height: 320px` —— 给「吃掉剩余高度」加个上限。
+        2026-12-04 实测：独立投屏页视口 1020px、在制只落在 2 个车间时，
+        ① 会把面板拉成 695px 高而内容只有 56px，虚空比留白更难看。
+        320px 足够放 8 个车间（每行约 36px），再多才需要分页 —— 那时另说。 */
   flex: 1 1 auto;
   align-items: stretch;
-  grid-template-rows: minmax(min-content, 1fr);
+  max-height: 320px;
+  /* 3 : 2 而不是 1 : 1：两栏读的是同一份数据，左栏的条形要靠宽度才看得出比例差，
+     右栏只有三列数字，给 40% 已经绰绰有余。 */
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+}
+/* ID 选择器优先级高于全局的 `.chart-grid`，所以窄屏降列必须在这里再写一次，
+   否则 1366×768 工控机上两栏会硬挤在一起（全局那条媒体查询管不到本页）。 */
+@media (max-width: 1100px) {
+  #prodScreen .chart-grid { grid-template-columns: 1fr; max-height: none; }
 }
 /* 面板得先是 flex 容器，下面 .ps-share 的 flex:1 才有意义 */
 #prodScreen .chart-grid > .panel { display: flex; flex-direction: column; }
