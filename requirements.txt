@@ -75,3 +75,12 @@ qrcode==8.2
 
 # 立库参数 Excel 模板与导入预览
 openpyxl==3.1.5
+
+# ---- 守卫脚本的依赖（2026-12-04）----
+# tools/check_icon_ligatures.py 要解析 vendor 的 Material Symbols **WOFF2**，
+# 读连字表靠 fontTools；brotli 是它解 WOFF2 的必需传递依赖（少一个就 ImportError）。
+# 为什么不放进 OPTIONAL_DEPS：那两个是 runserver 启动时要报的**运行时**依赖，
+# 而这两个只在 check.sh 里用 —— 但 check.sh 是推送闸门，缺了等于闸门打不开。
+# 2026-12-04 把 .venv 从软链接重建成本地环境时实测到：装完本文件，check.sh 直接崩。
+fonttools==4.69.1
+brotli==1.2.1
