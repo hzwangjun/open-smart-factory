@@ -10,6 +10,8 @@ docker compose up --build     # 然后打开 http://127.0.0.1:8000
 
 演示账号 `admin / admin123`；只看制袋车间（越权矩阵演示）用 `chejian / demo1234`。
 
+🎬 **[2 分 45 秒演示视频](docs/demo/demo.mp4)** —— 从生产总览一路点到数字孪生和车间隔离
+
 ![生产总览](docs/images/screens/01-production-overview.png)
 
 | | |
