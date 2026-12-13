@@ -1,0 +1,48 @@
+# ============================================================
+# 一条命令起完整演示环境：
+#
+#   docker compose up --build
+#   打开 http://127.0.0.1:8000  →  admin / admin123
+#
+# 不用装 Python、不用关心版本、不用背 11 条 seed 命令的顺序。
+# ============================================================
+
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: open-smart-factory:demo
+    container_name: open-smart-factory
+    ports:
+      - "8000:8000"
+    environment:
+      # 演示用途：允许任意 Host（本地/局域网访问容器都通）
+      - ALLOWED_HOSTS=*
+      # 演示环境保留 DEBUG=True —— 关掉后静态资源要 collectstatic，
+      # 而本项目演示约定就是 runserver 直出（见 settings.py 注释）。
+      - DEBUG=True
+      - SECRET_KEY=demo-only-not-for-production
+    # 关于数据持久化：entrypoint 里的 seed 全部幂等，容器重启不会把
+    # 演示库搞乱；容器重建（down / up --build）会得到一份干净的初始数据。
+    # 想保留自己改过的数据，改为挂载单文件：
+    #   volumes:
+    #     - ./db.sqlite3:/app/db.sqlite3
+    # （首次需先在宿主机建一个空文件，否则 Docker 会把它建成目录）
+    restart: unless-stopped
+
+  # 数字孪生模型转换 worker —— 独立进程，不占 Web。
+  # 只有自己上传/转换 3D 模型时才用得到；演示数据已预置，
+  # 不启动它不影响看大屏。需要时：
+  #   docker compose --profile twin up -d
+  twin-worker:
+    image: open-smart-factory:demo
+    container_name: open-smart-factory-twin
+    command: python manage.py twin_worker
+    environment:
+      - ALLOWED_HOSTS=*
+      - DEBUG=True
+      - SECRET_KEY=demo-only-not-for-production
+    profiles:
+      - twin
+    restart: unless-stopped

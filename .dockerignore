@@ -1,0 +1,51 @@
+# ============================================================
+# Docker 构建上下文排除清单
+#
+# 为什么需要它：没有 .dockerignore 时 `COPY . .` 会把本机的
+# .venv（几百 MB）、db.sqlite3（本机演示数据）、media（上传的模型）
+# 一起打进镜像 —— 镜像体积翻倍，还会把"我这台机器跑出来的数据"
+# 带给所有人。
+# ============================================================
+
+# Python 环境与缓存
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# 本机数据（镜像里由 entrypoint 重新灌）
+db.sqlite3
+db.sqlite3-journal
+db.sqlite3.bak_*
+media/
+staticfiles/
+tmp/
+
+# 本地配置与密钥
+.env
+.env.local
+
+# 版本库与 CI
+.git/
+.gitignore
+.github/
+.gitee/
+
+# 文档与调试残留（不影响运行，只为减小镜像）
+docs/
+notebooks/
+_*.py
+_dom*.html
+_final.html
+_pz.html
+_probe.html
+_go.html
+static/_dbg.html
+shot_*.png
+
+# 编辑器
+.vscode/
+.idea/
+*.swp
+.DS_Store

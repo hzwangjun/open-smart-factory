@@ -1,18 +1,78 @@
 # Open Smart-Factory 开源智慧工厂平台
 
-**一套可以直接跑起来的轻量 MES / WMS / 数字孪生演示系统**（Django 6 + DRF + django-unfold），
+**一套能直接跑起来的轻量 MES / WMS / 数字孪生演示系统** —— 一条命令起环境，
 覆盖 **销售订单 → 生产工单 → 派工 → 报工与质检 → 入库 → 发货 → 追溯** 完整闭环，
 并按**车间维度**做行级数据隔离。
 
-面向三类人：想快速看懂制造业系统怎么落地的产品/项目经理、需要一套可改的 MES 骨架的开发者、
-以及拿它做教学案例的团队。**代码是教材**——关键处写的是"为什么这么设计"，不只是"做了什么"。
+```bash
+docker compose up --build     # 然后打开 http://127.0.0.1:8000
+```
+
+演示账号 `admin / admin123`；只看制袋车间（越权矩阵演示）用 `chejian / demo1234`。
+
+![生产总览](docs/images/screens/01-production-overview.png)
 
 | | |
 |---|---|
 | 许可证 | [Apache-2.0](LICENSE)（可商用，商标不授权，见 [NOTICE](NOTICE)） |
 | 技术栈 | Python 3.12+ / Django 6 / DRF / Alpine.js / ECharts / three.js |
-| 规模 | 12 个 Django app · 约 12 万行 Python · 4000+ 条自动化断言 |
+| 规模 | 12 个 Django app · 约 15.6 万行 Python · 3280 个测试方法 / 9400+ 处断言 |
 | 依赖 | 单文件 SQLite，无需 Redis / MQ / 中间件；前端无构建链 |
+
+## 30 秒看懂它
+
+**这不是"能跑通的 Demo"，是把一套真实落地的 MES/WMS 拆开给你看。**
+每一处关键设计都写了"为什么这么设计"，不只是"做了什么"。
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/screens/02-work-orders.png" alt="生产工单"><br><b>生产工单</b> —— 计划产量由派工+报工累加出来，不是直接赋值的终态</td>
+<td width="50%"><img src="docs/images/screens/04-routes.png" alt="工艺路线"><br><b>工艺路线</b> —— 7 个产品 7 条差异化工序链，不是共用一条</td>
+</tr>
+<tr>
+<td><img src="docs/images/screens/05-wms-grid.png" alt="库位网格"><br><b>库位网格</b> —— 840 个货位按货架参数批量生成，占用/锁定/损坏分态</td>
+<td><img src="docs/images/screens/06-asrs-3d.png" alt="立库 3D"><br><b>立库 3D</b> —— Three.js 透视视图，与 2D 网格同一份数据</td>
+</tr>
+<tr>
+<td><img src="docs/images/screens/07-wms-screen.png" alt="仓库大屏"><br><b>仓库大屏</b> —— 库存/库位占用/设备心跳/近 7 天出入库同屏</td>
+<td><img src="docs/images/screens/08-twin.png" alt="数字孪生"><br><b>数字孪生</b> —— 厂区运行大屏，机台状态、报警、车间达成率实时联动</td>
+</tr>
+</table>
+
+## 它值得你花时间看的四个地方
+
+**① 车间数据隔离是一套机制，不是散落的 filter。**
+全系统只有一个入口 `common/scope.py::scoped()`，禁止别处手写 `filter(workshop__in=...)`。
+用 `chejian`（只授权制袋车间）登录，下面五处看到的必须是同一套数据——
+口径不一致即为越权漏洞：
+
+```
+/api/v1/mes/work-orders/     /api/v1/om/orders/     /api/v1/wms/inventories/
+/api/v1/dashboard/summary    /admin/ 首页
+```
+
+**② 业务规则只有一份实现，图表和服务层调同一个函数。**
+防超量（转工单）、防超交（发货）走同一个 `order.max_deliverable_qty`，
+不会出现"排产放行 5% 但发货卡 0%"这种自相矛盾。
+超交允收率是三层继承（工单 → 订单 → 产品），"非 0 才生效"意味着 0 表示"本层不表态"。
+
+**③ 并发安全单号。**
+`NoSequence` 独立序列表：`get_or_create` 保证行存在 → `select_for_update()` 锁行 →
+读改写在同一事务内完成。业务代码一律用 `next_no("WO")`，不要自己写"最大单号 + 1"。
+
+**④ 演示数据能演示"过程"，不是凑出漂亮的终态。**
+工单数量从 0 开始、由派工+报工累加出来；派工走服务方法（防超派校验、
+NoSequence 取号、状态机都真的走一遍）。所以点开派工单页有数据、追溯链在数据层是通的。
+
+## 面向谁
+
+- **产品 / 项目经理**：想快速看懂制造业系统怎么落地，尤其是软硬集成项目里
+  「软件没测完、硬件没到位」时怎么切分批上线
+- **开发者**：需要一套可改的 MES 骨架，12 个 app 边界清楚、约束写成了文档
+- **教学团队**：拿它做案例，4000+ 条断言覆盖了大部分容易讲错的地方
+
+> 本仓库是**演示系统**，不是开箱即用的生产产品。演示数据全部为虚构，
+> 不含任何真实客户、员工或第三方厂商信息——这条由自动化守卫强制（见文末「数据脱敏」）。
 
 **已实现的能力**
 
@@ -31,23 +91,34 @@
 - 业务 API：`/api/v1/...`
 - 文档入口：[使用和维护文档](docs/documentation_guide.md) · [约束总表](docs/constraints.md) · [UI 规范](docs/ui_spec.md)
 
-> 本仓库是**演示系统**，不是开箱即用的生产产品。演示数据全部为虚构，
-> 不含任何真实客户、员工或第三方厂商信息——这条由自动化守卫强制（见文末「数据脱敏」）。
-
 ---
 
 ## 一、快速开始
 
-### 1. 环境准备（Windows / PowerShell 或 Git Bash 均可）
+### 方式 A：Docker（推荐，一条命令）
+
+```bash
+docker compose up --build
+```
+
+打开 http://127.0.0.1:8000 ，用 `admin / admin123` 登录。
+
+容器启动时会自动建表并按正确顺序灌完所有演示数据（`docker/entrypoint.sh`），
+不需要装 Python、不需要关心版本、不需要记 11 条命令的先后依赖。
+
+### 方式 B：原生 Python
+
+#### 1. 环境准备（Windows / PowerShell 或 Git Bash 均可）
 
 ```bash
 python -m venv .venv
 .venv/Scripts/pip install -r requirements.txt
+.venv/Scripts/pip install -r requirements-twin.txt   # 数字孪生（可选）
 ```
 
-依赖版本见 `requirements.txt`（Python 3.14 + Django 6.1.2 + DRF 3.18.3 + unfold 0.110.0）。
+依赖版本见 `requirements.txt`（Python 3.13/3.14 + Django 6.1.3 + DRF 3.18.3 + unfold 0.110.1）。
 
-### 2. 初始化数据库与演示数据
+#### 2. 初始化数据库与演示数据
 
 ```bash
 .venv/Scripts/python manage.py migrate      # 建表
@@ -96,6 +167,26 @@ python -m venv .venv
 ```
 
 打开 <http://127.0.0.1:8000/> 会自动跳到 `/app/`，未登录再跳 `/login/`。
+
+### 4. 想让演示数据"活"起来（可选）
+
+`seed_demo` 把日期固定在演示基准日（2026-10-17/20、订单交期 10-25），
+而页面上的趋势图是**相对今天**取数的 —— 跑 seed 的日子离基准日越远，图越空，
+而且不报错、只是"看起来没数据"。另外立库货位默认全空，3D 视图是一片灰。
+
+补三条命令即可（都幂等）：
+
+```bash
+.venv/Scripts/python manage.py seed_demo_recenter --apply   # 日期平移到今天附近
+.venv/Scripts/python manage.py seed_assign_tasks             # 造 3 条待执行上架任务
+.venv/Scripts/python manage.py seed_material_stock --apply   # 按 BOM 需求补原料库存
+```
+
+> Docker 方式已包含这三条。
+
+**为什么不直接把 `seed_demo` 改成"相对今天"**：那样每次跑出来的演示库都不一样，
+而 seed 的价值恰恰是可复现 —— 同一份代码应该得到同一份数据。
+所以拆成"造固定基准日数据"+"平移到今天"两条命令。
 
 ---
 
