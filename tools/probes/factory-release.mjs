@@ -78,7 +78,7 @@ try{
     const live=await read('screens/'+target+'/');
     assert.equal(live.version.id,version);
     assert.equal(live.root_component_id,root);
-    await page.goto(args.baseUrl+'/app/'+route+'/',{waitUntil:'networkidle'});
+    await page.goto(args.baseUrl+'/app/'+route+'/',{waitUntil:'domcontentloaded'});
     await page.waitForSelector('[data-imported-active="1"] #wsImportedScene canvas');
     if(root)for(const id of ['#wsTwinCanvas','#wsTwin3dCanvas'])assert.ok(await page.isHidden(id));
     await shot(target);
