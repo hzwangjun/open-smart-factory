@@ -501,6 +501,14 @@ class SiteMetricsTests(SiteFixture, TestCase):
         self.zones = {(z["building"], z["level"], z["code"]): z
                       for z in self.m["zones"]}
 
+    def test_unassigned_and_unmapped_orders_share_the_same_report(self):
+        WorkOrder.objects.create(wo_no="QA-S-NO-DISPATCH", sales_order=self.so_piece,
+                                 product=self.so_piece.product, plan_qty=Decimal("5"),
+                                 status=self.wo_un.status)
+        data = self.client.get(METRICS).json()["unattributed"]
+        self.assertEqual([row["workshop"] for row in data["works"]], ["composite", None])
+        self.assertEqual(data["open_wo"], sum(row["open_wo"] for row in data["works"]))
+
     def test_building_fields_are_counts_only(self):
         """L1 不出产量类：只有 open_wo / overdue_wo / attribution。"""
         for b in self.m["buildings"]:

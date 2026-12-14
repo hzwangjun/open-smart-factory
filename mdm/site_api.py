@@ -976,7 +976,7 @@ def site_metrics(request):
         "unattributed": {
             "open_wo": un_attr["open_wo"],
             "overdue_wo": un_attr["overdue_wo"],
-            "works": [un_works[k] for k in sorted(un_works)],
+            "works": [un_works[k] for k in sorted(un_works, key=lambda code: (code is None, code))],
         },
         # 报工的三个去处。今天全空（今日 0 条报工），但**断言现在就要能写**：
         # Σ zones[].reported_today + unattributed_by_unit + hidden_by_unit
