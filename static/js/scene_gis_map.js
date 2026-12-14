@@ -8,12 +8,27 @@ export async function mapCanvas(host,options={}){
  // Decorative strokes use the same local dimensions and transforms as the footprint.
  function planDetails(n,resolution,z,opacity){
   const p=n.params, lines=[], glass=[];
-  if(!resolution||!['building','device','cnc','conveyor'].includes(n.kind))return [];
+  const yard=n.kind==='floor'&&n.navigation?.role==='site'&&Math.min(p.width,p.depth)>=24;
+  if(!resolution||(!yard&&!['building','device','cnc','conveyor'].includes(n.kind)))return [];
   const w=n.kind==='conveyor'?p.length:p.width,d=n.kind==='conveyor'?p.width:p.depth;
   if(!w||!d||Math.max(w,d)*(n.scale?.[0]||1)<resolution*48)return [];
   const line=(x1,y1,x2,y2,dest=lines)=>dest.push([[x1*w,y1*d],[x2*w,y2*d]].map(q=>{
    const [x,y]=worldPoint(n,q);return [x,-y];
   }));
+  if(yard){
+   for(const side of [-1,1]){
+    const x=side*(.5-3/w),y=side*(.5-3/d);
+    line(-Math.abs(x),y,Math.abs(x),y);
+    line(x,-Math.abs(y),x,Math.abs(y));
+   }
+   const scale=(n.scale?.[0]||1)/resolution;
+   return [false,true].map(marking=>new ol.style.Style({
+    geometry:new ol.geom.MultiLineString(lines),zIndex:z,
+    stroke:new ol.style.Stroke({color:marking?`rgba(247,210,131,${opacity})`:`rgba(69,92,112,${opacity})`,
+     width:marking?Math.max(1,.16*scale):4*scale,lineCap:marking?'butt':'square',
+     lineDash:marking?[2*scale,3*scale]:undefined})
+   }));
+  }
   if(n.kind==='building'){
    const count=Math.min(10,Math.max(2,Math.round(w/6)));
    for(let i=1;i<count;i++)line(i/count-.5,-.49,i/count-.5,.49);
@@ -30,7 +45,7 @@ export async function mapCanvas(host,options={}){
   return [lines,glass].filter(group=>group.length).map(group=>new ol.style.Style({
    geometry:new ol.geom.MultiLineString(group),zIndex:z,
    stroke:new ol.style.Stroke({color:group===lines?`rgba(255,255,255,${.52*opacity})`:`rgba(29,79,104,${.7*opacity})`,
-    width:group===lines?1:Math.min(8,Math.max(2,w/(32*resolution)))})
+    lineCap:'butt',width:group===lines?1:Math.min(8,Math.max(2,w/(32*resolution)))})
   }));
  }
  const styleFor=(feature,resolution)=>{const n=feature.get('node'),l=layerFor(documentData,n.layer_id),visual=ruleVisual(n,states.get(n.id));if(l?.visible===false||!visual.visible)return [];const footprint=options.editable&&selected===n.id?planFootprint(n):null,scale=n.scale||[1,1,1],size=footprint?`\n占地 ${Number((footprint.x*scale[0]).toFixed(2))} × ${Number((footprint.z*scale[2]).toFixed(2))} 米`:'',color=visual.color||'#6387d8',alpha=Math.round((l?.opacity??1)*255).toString(16).padStart(2,'0'),z=Math.max(0,documentData.nodes.findIndex(item=>item.id===n.id))*2;const outline=new ol.style.Style({fill:new ol.style.Fill({color:color+alpha}),stroke:new ol.style.Stroke({color:selected===n.id?'#ffb020':color,width:selected===n.id?3:1.5}),image:new ol.style.Circle({radius:selected===n.id?7:5,fill:new ol.style.Fill({color:color+alpha}),stroke:new ol.style.Stroke({color:'#fff',width:1})}),text:new ol.style.Text({text:n.name+size,offsetY:n.kind==='model'?-35:n.kind==='asrs'?-Math.min(85,Math.abs(feature.getGeometry().getExtent()[3]-feature.getGeometry().getExtent()[1])/(2*resolution)+18):0,font:'12px sans-serif',fill:new ol.style.Fill({color:'#243746'}),stroke:new ol.style.Stroke({color:'#ffffff',width:3}),overflow:!!size}),zIndex:z});const thumb=n.kind==='model'&&options.thumbnail?.(n.model_version_id);if(!thumb||!resolution){

@@ -32,6 +32,19 @@ def parts(node):
         result.append({'id':key,'shape':'box','size':size,'position':position,'color':tone})
     if kind in ('floor','location','device','asrs_aisle','asrs_gate'):
         box('body',[p['width'],p['height'],p['depth']],[0,p['height']/2,0])
+        # The factory template reserves a five-metre perimeter for traffic.
+        if kind == 'floor' and (node.get('navigation') or {}).get('role') == 'site' and min(p['width'], p['depth']) >= 24:
+            w, d, h = p['width'], p['depth'], p['height']
+            for side in (-1, 1):
+                x, z = side*(w/2-3), side*(d/2-3)
+                box(f'road_x_{side}', [w-2,.04,4], [0,h+.02,z], '#455c70')
+                box(f'road_z_{side}', [4,.04,d-10], [x,h+.02,0], '#455c70')
+                for axis, length in [('x', w), ('z', d)]:
+                    count = min(24, int((length-10)/5))
+                    for i in range(count):
+                        a = ((i+.5)/count-.5)*(length-10)
+                        size, pos = ([2,.03,.16], [a,h+.055,z]) if axis == 'x' else ([.16,.03,2], [x,h+.055,a])
+                        box(f'lane_{axis}_{side}_{i}', size, pos, '#f7d283')
         if kind == 'device':
             w,h,d=p['width'],p['height'],p['depth']
             box('cabinet',[w*.25,h*.55,.15],[w*.28,h*.5,d/2+.075],'#253e52')
@@ -59,6 +72,9 @@ def parts(node):
         for i in range(3):
             x=(i-1)*w*.24
             box(f'dock_{i}',[w*.17,h*.51,.07],[x,h*.255,d/2+.04],'#374d60')
+            if w >= 20 and d >= 12:
+                for side in (-1,1):
+                    box(f'bay_{i}_{side}', [.14,.04,2.4], [x+side*w*.085,.025,d/2+1.25], '#ffbd54')
             box(f'lintel_{i}',[w*.18,h*.055,.08],[x,h*.53,d/2+.05],'#ee9b42')
     elif kind == 'asrs':
         cols,rows,levels=p['cols'],p['rows'],p['levels']

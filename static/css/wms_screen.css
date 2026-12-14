@@ -689,3 +689,10 @@ html.screen-standalone.screen-light > body { background: #eef2f8; }
 #wmsScreen[data-imported-active="1"] #wsTwinCanvas,
 #wmsScreen[data-imported-active="1"] #wsTwin3dCanvas{visibility:hidden;pointer-events:none}
 #wmsScreen[data-imported-active="1"] #wsImportedScene{bottom:86px}
+
+/* Keep the control strip in the open centre column between the charts. */
+#wmsScreen .ws-scene-controls{max-width:58%}
+#wmsScreen .ws-scene-controls #wsSceneStatus{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:900px){
+  #wmsScreen .ws-scene-controls{max-height:25%;overflow:auto}
+}
