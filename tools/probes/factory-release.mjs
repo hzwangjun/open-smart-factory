@@ -149,11 +149,12 @@ try{
     if(target==='twin'){
       assert.equal(live.version.scene_document.process.elements.edges.length,4);
       await click('#btnTopology');
-      await page.waitForFunction(()=>window.__twinTopoDebug?.().routes?.length===2);
+      // The topology intentionally suspends the application's animation frames.
+      await page.waitForFunction(()=>window.__twinTopoDebug?.().routes?.length===2,null,{polling:100,timeout:15000});
       const topology=await page.evaluate(()=>window.__twinTopoDebug());
       assert.deepEqual(topology.routes.map(r=>r.edges).sort(),[1,3]);
       assert.ok(topology.routes.every(r=>!r.dead&&!r.badCoords));
-      await shot('topology');
+      await page.screenshot({path:args.out+'/factory-topology.png'});
     }
   }
   assert.deepEqual(errors,[]);
