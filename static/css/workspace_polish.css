@@ -214,7 +214,8 @@
 #seFactoryDialog.rack-only summary,#seFactoryDialog.rack-only .row>:not(#seFactoryCancel){display:none}
 #seFactoryDialog #seNewRackCreate{width:100%}
 
-.scene-editor .se-body[data-inspector-open="true"] .se-center{margin-right:calc(var(--se-right) + 6px)}
+.scene-editor .se-body[data-placing="true"] :is(.se-inspector,.se-resizer[data-se-resize="right"]){visibility:hidden}
+.scene-editor .se-body[data-inspector-open="true"] .se-center :is(.se-transform-tools,.se-map-tools){left:calc((100% - var(--se-right)) / 2);max-width:calc(100% - var(--se-right) - 24px)}
 #canvasRelease{display:grid;gap:12px;padding:12px 0}
 #canvasRelease [role=group]{display:flex;gap:4px;flex-wrap:wrap}
 #canvasRelease [aria-pressed=true]{border-color:var(--accent);color:var(--accent);background:var(--panel-2)}

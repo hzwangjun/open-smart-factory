@@ -64,23 +64,20 @@ function sceneDropPreview(THREE, opts) {
     const p = opts.ground(event);
     if (!p) { hide(); return null; }
     const y = p.y;
-    /* 幽灵落点：与真正 add() 一样按 0.25 取整（宿主 insertPoint 也取整），
-       保证"看到的"就是"松手后到的"。 */
-    const x = Math.round(p.x / snap) * snap;
-    const z = Math.round(p.z / snap) * snap;
-
+    const snapping = opts.snap?.() !== false;
+    const grid = v => snapping ? Math.round(v / snap) * snap : v;
+    const ax = snapping ? alignValue(grid(p.x), (neighbors || []).map(n => n[0])) : null;
+    const az = snapping ? alignValue(grid(p.z), (neighbors || []).map(n => n[1])) : null;
+    const x = ax ?? grid(p.x), z = az ?? grid(p.z);
     const w = Math.max(0.2, Number(size && size[0]) || 1);
     const h = Math.max(0.2, Number(size && size[1]) || 1);
     const d = Math.max(0.2, Number(size && size[2]) || 1);
-    ghost.geometry.dispose();
-    ghost.geometry = new THREE.BoxGeometry(w, h, d);
+    ghost.scale.set(w, h, d);
     ghost.position.set(x, y + h / 2, z);
     group.visible = true;
 
     /* 对齐参考线：水平/竖直各一条，画在落点所在的地面平面上 */
     disposeGuide('x'); disposeGuide('z');
-    const ax = alignValue(x, (neighbors || []).map((n) => n[0]));
-    const az = alignValue(z, (neighbors || []).map((n) => n[1]));
     const span = 40;
     if (ax !== null) {
       const g = new THREE.BufferGeometry().setFromPoints([
