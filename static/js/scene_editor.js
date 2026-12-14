@@ -286,7 +286,7 @@ async function asrsOptions(node){const host=$('seAsrsConfig');host.hidden=node?.
   }catch(e){if(seq===asrsMappingSequence&&key===asrsMappingKey)output.textContent='检查失败：'+e.message;}
  };
  $('seAsrsBeamColor').onchange=$('seAsrsBeamThickness').onchange=()=>{const color=$('seAsrsBeamColor').value,thickness=Number($('seAsrsBeamThickness').value);if(!Number.isFinite(thickness)||thickness<.03||thickness>.4){say('横梁粗细请填写 0.03～0.4 米',true);return;}const node=current();change(()=>{current().asrs_style={beam_color:color,beam_thickness:thickness};});if(node)pushAppearance(node,{beam_color:color,beam_thickness:thickness},'横梁样式');};
- $('seAsrsLoad').onclick=async()=>{const nodeId=current()?.id,id=Number($('seAsrsRack').value);if(!id){say('请选择立库',true);return;}let r;try{const rows=await call('/api/v1/wms/asrs/racks/');asrsRacks=Array.isArray(rows)?rows:[];r=asrsRacks.find(x=>x.id===id);if(current()?.id!==nodeId)throw Error('选择已改变，请重新选择组件');if(!r)throw Error('立库不存在或已停用');}catch(e){say(e.message,true);return;}const values={cols:r.cols,rows:r.rows,levels:r.levels,bay_width:r.w/r.cols,row_depth:r.rack_depth_mm/1000,layer_height:r.h/r.levels,aisle_width:r.aisle_width_mm/1000};for(const [k,v] of Object.entries(values)){const bounds=templates.asrs.params[k];if(!Number.isFinite(v)||v<bounds[1]||v>bounds[2]){say('立库参数“'+(labels[k]||k)+'”超出组件范围，请检查实际规格',true);return;}}change(()=>{if(current().asrs_rack_id!==id){if(current().asrs_layout)current().asrs_layout.offsets={};delete current().excluded_slots;}current().asrs_rack_id=id;current().asrs_revision=r.revision;current().params=values;current().name=r.name;});};
+ $('seAsrsLoad').onclick=async()=>{const nodeId=current()?.id,id=Number($('seAsrsRack').value);if(!id){say('请选择立库',true);return;}let r;try{const rows=await call('/api/v1/wms/asrs/racks/');asrsRacks=Array.isArray(rows)?rows:[];r=asrsRacks.find(x=>x.id===id);if(current()?.id!==nodeId)throw Error('选择已改变，请重新选择组件');if(!r)throw Error('立库不存在或已停用');}catch(e){say(e.message,true);return;}let values;try{values=rackParams(r);}catch(err){say(err.message,true);return;}change(()=>{if(current().asrs_rack_id!==id){if(current().asrs_layout)current().asrs_layout.offsets={};delete current().excluded_slots;}current().asrs_rack_id=id;current().asrs_revision=r.revision;current().params=values;current().name=r.name;});};
 /* ---------------- 画布外观 → 库级外观（2026-11-12，配套契约 v1.12） ----------------
    背景：外观原本只能从"已发布到仓库大屏的场景版本"里读，改一个横梁颜色要走
    生成 GLB → 转换 → 确认 → 审核 → 发布。现在库级外观（`AsrsRackAppearance`）
@@ -482,18 +482,18 @@ async function open(){if(disposed)return;{const g=$('seGenGuide');if(g){clearTim
  }catch(e){say(e.message,true);}}
  $('openSceneEditor').onclick=open;$('seClose').onclick=()=>tool('publish');$('seAdvanced').onclick=()=>{if(selected.size>1){say('请先单选需要配置的设备或库位；多选可移动和对齐');return;}if(!current()){$('seTree').focus();say('请先在画布或场景元素中选择需要配置的组件');return;}const details=$('seBindingKind').closest('details');details.open=true;details.scrollIntoView({block:'nearest'});$('seBindingKind').focus({preventScroll:true});};$('seVersionComponent').onclick=()=>tool('profile');$('seImport').onclick=()=>tool('import');
  async function tool(kind){try{await save();await onTool(kind);}catch(e){say(e.message,true);}}
- async function projects(){const data=await call(api+'/editor/projects/');$('seProject').innerHTML='<option value="">新建场景</option>'+data.items.map(a=>`<option value="${a.id}">${esc(a.name)}${a.is_staging?' · 草稿':''}</option>`).join('');if(asset&&canWrite)$('seProject').add(new Option('删除当前画布…','__delete__'));$('seProject').value=asset||'';$('seDeleteProject').disabled=!asset||!canWrite;}
+ async function projects(){const data=await call(api+'/editor/projects/');$('seProject').innerHTML='<option value="">新建场景</option>'+data.items.map(a=>`<option value="${a.id}">${esc(a.name)}${a.is_staging?' · 草稿':''}</option>`).join('');$('seProject').value=asset||'';$('seDeleteProject').disabled=!asset||!canWrite;}
  $('seProject').onchange=async()=>{const id=$('seProject').value;if(id==='__delete__'){$('seProject').value=asset||'';$('seDeleteProject').click();return;}try{await save();await onProject(id);await open();}catch(e){$('seProject').value=asset||'';say(e.message,true);}};
- $('seNew').onclick=()=>{if(!canWrite)return;$('seFactoryError').textContent='';loadRackTypeChoices();$('seFactoryDialog').showModal();};
+ $('seNew').onclick=()=>{if(!canWrite)return;$('seFactoryDialog').classList.remove('rack-only');$('seWarehouseSetup').hidden=true;$('seFactoryDialog').querySelector('h3').textContent='新建工厂场景';$('seFactoryError').textContent='';loadRackTypeChoices();$('seFactoryDialog').showModal();};
  /* 「新建立库」快捷入口（2026-11-12）：一条路径直达参数表单。
     为什么不是"再做一个新建对话框"：新建立库的字段与「新建场景 → 仓库」里那一组
     是同一组，再做一份就是第二套字段与第二套校验。这里只负责**把已有面板打开并
     置前**：切到仓库场景类型 → 展开 details → 聚焦第一个输入框。
     判据（可重放）：点一次工具栏「新建立库」后，`#seWarehouseSetup` 可见、
     `#seNewRackDetails.open` 为 true、焦点在 `#seNewRackName`。 */
- $('seNewRackQuick').onclick=()=>{if(!canWrite){say('当前账号没有编辑权限',true);return;}$('seFactoryError').textContent='';loadRackTypeChoices();const industry=$('seIndustry');industry.value='warehouse';industry.dispatchEvent(new Event('change'));$('seWarehouseSetup').hidden=false;$('seNewRackDetails').open=true;$('seFactoryDialog').showModal();requestAnimationFrame(()=>$('seNewRackName').focus());};
+ $('seNewRackQuick').onclick=()=>{if(!canWrite){say('当前账号没有编辑权限',true);return;}$('seFactoryError').textContent='';loadRackTypeChoices();$('seFactoryDialog').classList.add('rack-only');$('seFactoryDialog').querySelector('h3').textContent='新建立库';$('seWarehouseSetup').hidden=false;$('seNewRackDetails').open=true;$('seFactoryDialog').showModal();requestAnimationFrame(()=>$('seNewRackName').focus());};
  $('seFactoryCancel').onclick=()=>$('seFactoryDialog').close();
- $('seIndustry').addEventListener('change',()=>{const warehouse=$('seIndustry').value==='warehouse';$('seWarehouseSetup').hidden=!warehouse;$('seDeviceCountLabel').textContent=warehouse?'示意货架数量':'设备总数';});$('seRackSetup').onclick=()=>{$('seFactoryDialog').close();$('seRackFrame').src='/app/asrs-3d/';$('seRackDialog').showModal();};$('seRackClose').onclick=()=>$('seRackDialog').close();$('seRackDialog').addEventListener('close',()=>{$('seRackFrame').removeAttribute('src');$('seFactoryDialog').showModal();});
+ $('seIndustry').addEventListener('change',()=>{const warehouse=$('seIndustry').value==='warehouse';$('seWarehouseSetup').hidden=true;$('seDeviceCountLabel').textContent=warehouse?'示意货架数量':'设备总数';});$('seRackSetup').onclick=()=>{$('seFactoryDialog').close();$('seRackFrame').src='/app/asrs-3d/';$('seRackDialog').showModal();};$('seRackClose').onclick=()=>$('seRackDialog').close();$('seRackDialog').addEventListener('close',()=>{$('seRackFrame').removeAttribute('src');$('seFactoryDialog').showModal();});
  /* ---------- 缺陷 3：新建场景后必须"看得见东西"，并且说清下一步 ----------
     实测（2026-10-29 走查）：用「新建场景」生成 11 个元素（厂区 / 楼栋 / 楼层 /
     2 车间 / 6 设备）之后，画布上只有一块 56×48 米的楼板；__seDebug 读数：
@@ -523,13 +523,12 @@ async function open(){if(disposed)return;{const g=$('seGenGuide');if(g){clearTim
   showGuide(`已生成 ${count('building')} 栋楼 / ${count('workshop')} 个车间 / ${devices} 台设备。双击楼栋可进入内部编辑${overview?'' : `（已先带你看「${firstRoom?.name||''}」）`}`);
   say('场景已生成。双击楼栋可在楼层和车间之间切换，选择设备配置数据；尺寸为通用示意，请按现场调整。');}$('seFactoryDialog').close();}
  $('seFactoryBlank').onclick=()=>newScene(null).catch(e=>$('seFactoryError').textContent=e.message);
- $('seNewRackCreate').onclick=async()=>{const btn=$('seNewRackCreate'),error=$('seNewRackError'),name=$('seNewRackName').value.trim(),code=$('seNewRackCode').value.trim(),zone=$('seNewRackZone').value.trim();if(!name||!code||!zone){error.textContent='请填写立库名称、编码和库位编码前缀';return;}if(!$('seNewRackKind').value){error.textContent='请选择立库类型';return;}btn.disabled=true;let rack;try{const payload={name,library:code,zone,short:zone,type_code:$('seNewRackKind').value,cols:Number($('seNewRackCols').value),rows:Number($('seNewRackRows').value),levels:Number($('seNewRackLevels').value),depths:Number($('seNewRackDepths').value),aisles:Number($('seNewRackAisles').value),w:Number($('seNewRackW').value),d:Number($('seNewRackD').value),h:Number($('seNewRackH').value),rack_depth_mm:Number($('seNewRackDepthMm').value),aisle_width_mm:Number($('seNewRackAisleWidthMm').value)};
+ $('seNewRackCreate').onclick=async()=>{const btn=$('seNewRackCreate'),error=$('seNewRackError'),name=$('seNewRackName').value.trim(),code=$('seNewRackCode').value.trim(),zone=$('seNewRackZone').value.trim();if(!name||!code||!zone){error.textContent='请填写立库名称、编码和库位编码前缀';return;}if(!$('seNewRackKind').value){error.textContent='请选择立库类型';return;}if(gisTools.activeLayer()?.locked||documentData.nodes.length>=256){error.textContent='请解锁当前图层或检查场景容量。';return;}
+  btn.disabled=true;let rack;try{const payload={name,library:code,zone,short:zone,type_code:$('seNewRackKind').value,cols:Number($('seNewRackCols').value),rows:Number($('seNewRackRows').value),levels:Number($('seNewRackLevels').value),depths:Number($('seNewRackDepths').value),aisles:Number($('seNewRackAisles').value),w:Number($('seNewRackW').value),d:Number($('seNewRackD').value),h:Number($('seNewRackH').value),rack_depth_mm:Number($('seNewRackDepthMm').value),aisle_width_mm:Number($('seNewRackAisleWidthMm').value)};
   /* 标称货位数可以不填。**不填就不传**，不要传 0 —— 0 会被下游读成
      "这座库一个货位都没有"，而 null 的语义是"清单口径未知"（见 AsrsRackConfig 注释）。 */
   const nameplate=Number($('seNewRackNameplate').value);if(Number.isFinite(nameplate)&&nameplate>0)payload.slots_nameplate=nameplate;
-  rack=await call('/api/v1/wms/asrs/racks/','POST',payload);await newScene(null);add('asrs');const rows=await call('/api/v1/wms/asrs/racks/');asrsRacks=Array.isArray(rows)?rows:[];await asrsOptions(current());$('seAsrsRack').value=String(rack.id);await $('seAsrsLoad').onclick();if(current()?.asrs_rack_id!==rack.id)throw Error('参数无法载入画布，请检查规格范围');await save();/* 建完立刻把视线收到这座库上（2026-11-12）：newScene(null) 的 fit 是对空画布做的，
-  add('asrs') 之后不会再自动 fit —— 一座 6×2×3 的库在一屏 20 单位的视口里只有一个指甲盖大，
-  用户第一眼看到的是"我建的库呢"。这里补一次 fit，判据是建库后模型占满可视区。 */fit();say('立库已创建并加入画布；请核对尺寸，再预览并生成库位。');}catch(e){const message=rack?'立库参数已创建，但画布未完成：'+e.message+'；可在画布中选择该立库。':e.message;error.textContent=message;say(message,true);}finally{btn.disabled=false;}};
+  rackParams(payload);rack=await call('/api/v1/wms/asrs/racks/','POST',payload);asrsRacks.push(rack);renderRackList();await insertRack(rack);$('seFactoryDialog').close();}catch(e){const message=rack?'立库参数已创建，但画布未完成：'+e.message+'；可在画布中选择该立库。':e.message;error.textContent=message;say(message,true);}finally{btn.disabled=false;}};
 
  $('seExistingFactory').onclick=async()=>{const button=$('seExistingFactory');button.disabled=true;$('seFactoryError').textContent='';try{const data=await call(api+'/editor/site-draft/?factory=1');await newScene(data.document,true);say(data.warnings?.join('；')||'已生成厂区草稿，不修改实际区域和设备。');}catch(e){$('seFactoryError').textContent=e.message;}finally{button.disabled=false;}};
  $('seExistingFloor').closest('details').addEventListener('toggle',async e=>{if(!e.currentTarget.open)return;const select=$('seExistingFloor');select.replaceChildren(new Option('正在读取楼层…',''));try{const data=await call('/api/v1/mdm/site/tree/');select.replaceChildren(new Option('请选择楼层',''));for(const b of data.buildings||[])for(const f of b.floors||[])if(f.id)select.add(new Option((b.name||b.code)+' · '+(f.name||String(f.level+1)+'F'),String(f.id)));if(select.options.length===1)$('seFactoryError').textContent='没有可选择的楼层，请检查空间数据与权限。';}catch(err){select.replaceChildren(new Option('读取失败，请重新展开重试',''));$('seFactoryError').textContent=err.message;}});
@@ -615,9 +614,40 @@ async function open(){if(disposed)return;{const g=$('seGenGuide');if(g){clearTim
 
  function libQuery(){const el=$('seLibrarySearch');return (el&&el.value||'').trim().toLowerCase();}
 
+ function rackParams(r){
+  const values={cols:r.cols,rows:r.rows,levels:r.levels,bay_width:r.w/r.cols,row_depth:r.rack_depth_mm/1000,layer_height:r.h/r.levels,aisle_width:r.aisle_width_mm/1000};for(const [k,v] of Object.entries(values)){const bounds=templates.asrs.params[k];if(!Number.isFinite(v)||v<bounds[1]||v>bounds[2]){throw Error('立库参数“'+(labels[k]||k)+'”超出组件范围，请检查实际规格');}}
+  return values;
+ }
+ function renderRackList(){
+  const q=libQuery(), rows=asrsRacks.filter(r=>[r.name,r.library,'立库'].some(v=>v.toLowerCase().includes(q)));
+  $('seNewRackQuick').hidden=!canWrite||asrsRacks[0]?.can_add===false;
+  $('seRackList').innerHTML=rows.map(r=>`<button type="button" data-rack="${r.id}" ${canWrite?'':'disabled'} title="添加到当前场景">
+    <span><strong>${esc(r.name)}</strong><small>${r.cols} 列 · ${r.rows} 排 · ${r.levels} 层 · ${r.depths} 深</small></span>
+    <span class="material-symbols-outlined" aria-hidden="true">add</span></button>`).join('')||(q?'没有匹配的立库':'暂无已建立库');
+ }
+ async function loadRackList(){
+  try{asrsRacks=await call('/api/v1/wms/asrs/racks/');renderRackList();}
+  catch(err){$('seRackList').textContent='立库读取失败，请重新打开场景';}
+ }
+ async function insertRack(r){
+  if(!canWrite||!documentData||closed||disposed)return;
+  if(documentData.nodes.some(n=>n.asrs_rack_id===r.id))throw Error('当前场景已包含这座立库，请在场景结构中选择。');
+  const size=documentData.nodes.length;
+  add('asrs',null,{name:r.name,params:rackParams(r),asrs_rack_id:r.id,asrs_revision:r.revision});
+  if(size===documentData.nodes.length)throw Error('请检查图层锁定状态和场景元素数量。');
+  await save();
+  if(await redraw(true))say(r.name+' 已加入当前场景，选中后可移动或调整方向。');
+ }
+ $('seRackList').onclick=async e=>{
+  const btn=e.target.closest('[data-rack]');if(!btn||btn.disabled)return;
+  btn.disabled=true;
+  try{await insertRack(asrsRacks.find(r=>r.id===Number(btn.dataset.rack)));}
+  catch(err){say(err.message,true);}finally{btn.disabled=false;}
+ };
+ $('seMoreTools').addEventListener('click',e=>{if(e.target.closest('button,a'))$('seMoreTools').hidePopover();});
  function palette(){
   const q=libQuery();
-  const all=Object.entries(templates).filter(([k])=>['asrs','location','asrs_aisle','asrs_gate'].includes(k));
+  const all=Object.entries(templates).filter(([k])=>!['model','map_feature'].includes(k));
   const items=all.filter(([,t])=>!q||t.name.toLowerCase().includes(q));
   const box=$('sePalette');
   if(!box)return;
@@ -650,9 +680,9 @@ async function open(){if(disposed)return;{const g=$('seGenGuide');if(g){clearTim
   groupsReady=true;
  }
 
- async function libraries(){const [models,templateData]=await Promise.all([call(api+'/editor/model-options/'),call(api+'/editor/scene-templates/')]);libraryItems=models.items;$('seModel').innerHTML='<option value="">选择已导入模型</option>'+models.items.filter(m=>!m.library).map(m=>`<option value="${m.id}">${esc(m.name)} · ${esc(m.version_no)}</option>`).join('');const category=$('seLibraryCategory').value;$('seLibraryCategory').innerHTML='<option value="">全部分类</option>'+[...new Set(models.items.filter(m=>m.library).map(m=>m.library.category))].map(c=>`<option>${esc(c)}</option>`).join('');$('seLibraryCategory').value=category;library();const tplCount=$('seTplCount');if(tplCount)tplCount.textContent=String(templateData.items.length);const modelCount=$('seModelCount');if(modelCount)modelCount.textContent=String(models.items.filter(m=>!m.library).length);$('seTemplateLibrary').innerHTML=templateData.items.map(t=>`<div class="se-template-item"><button type="button" data-se-template="${t.id}" title="${esc(t.name)} · 一键新建副本"><span class="material-symbols-outlined" aria-hidden="true">dashboard_customize</span><span>${esc(t.name)}<small>${t.elements} 个组件</small></span></button>${canWrite?`<button type="button" data-se-template-delete="${t.id}" aria-label="删除模板 ${esc(t.name)}">×</button>`:''}</div>`).join('')||'<p class="muted">完成画布后，点击「保存为模板」。</p>';}
+ async function libraries(){await loadRackList();const [models,templateData]=await Promise.all([call(api+'/editor/model-options/'),call(api+'/editor/scene-templates/')]);libraryItems=models.items;$('seModel').innerHTML='<option value="">选择已导入模型</option>'+models.items.filter(m=>!m.library).map(m=>`<option value="${m.id}">${esc(m.name)} · ${esc(m.version_no)}</option>`).join('');const category=$('seLibraryCategory').value;$('seLibraryCategory').innerHTML='<option value="">全部分类</option>'+[...new Set(models.items.filter(m=>m.library).map(m=>m.library.category))].map(c=>`<option>${esc(c)}</option>`).join('');$('seLibraryCategory').value=category;library();const tplCount=$('seTplCount');if(tplCount)tplCount.textContent=String(templateData.items.length);const modelCount=$('seModelCount');if(modelCount)modelCount.textContent=String(models.items.filter(m=>!m.library).length);$('seTemplateLibrary').innerHTML=templateData.items.map(t=>`<div class="se-template-item"><button type="button" data-se-template="${t.id}" title="${esc(t.name)} · 一键新建副本"><span class="material-symbols-outlined" aria-hidden="true">dashboard_customize</span><span>${esc(t.name)}<small>${t.elements} 个组件</small></span></button>${canWrite?`<button type="button" data-se-template-delete="${t.id}" aria-label="删除模板 ${esc(t.name)}">×</button>`:''}</div>`).join('')||'<p class="muted">完成画布后，点击「保存为模板」。</p>';}
  function library(){const q=$('seLibrarySearch').value.trim().toLowerCase(),category=$('seLibraryCategory').value;const items=libraryItems.filter(m=>m.library&&(!category||m.library.category===category)&&m.name.toLowerCase().includes(q));$('seIndustrialLibrary').innerHTML=items.map(m=>`<button type="button" draggable="${canWrite}" data-se-version="${m.id}" title="${esc(m.library.category)} · ${esc(m.name)} · Kenney CC0"><span class="material-symbols-outlined" aria-hidden="true">${m.library.category==='厂房与建筑'?'factory':m.library.category==='仓储设施'?'inventory_2':'precision_manufacturing'}</span><span>${esc(m.name)}</span></button>`).join('')||'<p class="muted se-lib-empty">没有匹配的模型</p>';$('seLibrarySource').textContent=items.length?`${items.length} 个 · Kenney / CC0`:'';const libCount=$('seLibCount');if(libCount)libCount.textContent=String(items.length);if(q&&items.length)$('seIndustrialLibrary').closest('details').open=true;libraryUi.previews();}
- $('seLibrarySearch').oninput=()=>{palette();library();};$('seLibraryCategory').onchange=library;
+ $('seLibrarySearch').oninput=()=>{palette();library();renderRackList();};$('seLibraryCategory').onchange=library;
  $('seIndustrialLibrary').onclick=e=>{const b=e.target.closest('[data-se-version]'),m=libraryItems.find(m=>m.id===Number(b?.dataset.seVersion));if(m)add('model',null,{model_version_id:m.id,name:m.name,params:{scale:m.default_scale||1}});};
  $('seIndustrialLibrary').ondragstart=e=>{const b=e.target.closest('[data-se-version]');if(!canWrite||!b)return;dragKind='model:'+b.dataset.seVersion;e.dataTransfer.setData('text/plain',dragKind);};
  let insertingTemplate=false;

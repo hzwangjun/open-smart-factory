@@ -7,7 +7,7 @@ export function libraryWorkspace(root,options={}){
  const tabs=document.createElement('div');tabs.className='se-library-tabs';tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','建模资源');
  const specs=[['components','组件','category'],['templates','模板','dashboard_customize'],['map','地图','map'],['process','组态','schema']],panes=new Map();
  for(const [id,label,icon]of specs){const b=document.createElement('button');b.type='button';b.id='seTab-'+id;b.dataset.libraryTab=id;b.setAttribute('role','tab');b.innerHTML=`<span class="material-symbols-outlined" aria-hidden="true">${icon}</span>${label}`;const pane=document.createElement('section');pane.id='sePane-'+id;pane.className='se-library-pane';pane.setAttribute('role','tabpanel');pane.setAttribute('aria-labelledby',b.id);b.setAttribute('aria-controls',pane.id);panes.set(id,pane);tabs.append(b);scroll.append(pane);}
- panes.get('components').append(search,...['basic','library','imported'].map(id=>root.querySelector(`[data-se-group="${id}"]`)));
+ panes.get('components').append(search,root.querySelector('#seRackShelf'),...['basic','library','imported'].map(id=>root.querySelector(`[data-se-group="${id}"]`)));
  panes.get('templates').append(root.querySelector('[data-se-group="templates"]'));
  panes.get('map').append(root.querySelector('#seGisPanel'));
  /* 组态面板与地图面板同构：都是"左栏里一整块可滚动内容"。
@@ -15,12 +15,8 @@ export function libraryWorkspace(root,options={}){
     不需要这里再关心它内部怎么渲染。 */
  panes.get('process').append(root.querySelector('#seProcessPanel'));
  library.prepend(tabs);
- // 暂时不提供资源入口，保留内部编辑器接线，便于后续按需开放组件。
- tabs.style.display='none';
- search.style.display='none';
- for(const id of ['library','imported'])root.querySelector(`[data-se-group="${id}"]`).style.display='none';
  root.querySelector('[data-se-group="basic"]').open=true;
- const help=document.createElement('p');help.className='se-library-tip';help.textContent='拖入画布，选中后编辑尺寸与数据';panes.get('components').prepend(help);
+ const help=document.createElement('p');help.className='se-library-tip';help.textContent='拖入画布，选中后编辑尺寸与数据';root.querySelector('#sePalette').before(help);
  const templateSearch=document.createElement('input');templateSearch.type='search';templateSearch.className='se-template-search';templateSearch.placeholder='搜索场景模板…';templateSearch.setAttribute('aria-label','搜索场景模板');templateSearch.setAttribute('autocomplete','off');panes.get('templates').prepend(templateSearch);templateSearch.oninput=()=>{const query=templateSearch.value.trim().toLowerCase();root.querySelectorAll('.se-template-item').forEach(card=>card.hidden=!card.textContent.toLowerCase().includes(query));};
  function show(id){if(!panes.has(id))id='components';options.onTab?.(id);for(const [key,pane]of panes){pane.hidden=key!==id;const tab=tabs.querySelector(`[data-library-tab="${key}"]`);tab.setAttribute('aria-selected',String(key===id));tab.tabIndex=key===id?0:-1;}if(id==='templates')root.querySelector('[data-se-group="templates"]').open=true;try{localStorage.setItem('mesSeLibraryTab',id);}catch{}scroll.scrollTop=0;}
  tabs.onclick=e=>{const b=e.target.closest('[data-library-tab]');if(b)show(b.dataset.libraryTab);};
