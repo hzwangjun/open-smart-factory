@@ -83,7 +83,7 @@ export function mount(root,options={}){
  function focus(object){if(!object)return;let inside=false;for(let p=object;p;p=p.parent)if(p===entryObject){inside=true;break;}if(!inside)return;focusObject=object;selectedObject=object;const keep=new Set();object.traverse(o=>keep.add(o));for(let p=object;p;p=p.parent)keep.add(p);model.traverse(o=>{o.userData.navigationHidden=!keep.has(o);o.visible=keep.has(o)&&!o.userData.userHidden;});
   // A canvas level shows its immediate children. Entering a building hides its
   // shell, keeping the workshop and device view unobstructed.
-  if(object.userData.canvas_id&&object.children.some(c=>c.userData.canvas_id)){for(const child of object.children){if(child.userData.canvas_id){for(const nested of child.children)if(nested.userData.canvas_id){nested.userData.navigationHidden=true;nested.visible=false;}}else if(object.userData.canvas_kind!=='floor'){child.userData.navigationHidden=true;child.visible=false;}}}
+  if(object.userData.canvas_id&&object.children.some(c=>c.userData.canvas_id)){for(const child of object.children){if(child.userData.canvas_id){for(const nested of child.children)if(nested.userData.canvas_id&&child.userData.canvas_kind!=='asrs'){nested.userData.navigationHidden=true;nested.visible=false;}}else if(!['floor','asrs'].includes(object.userData.canvas_kind)){child.userData.navigationHidden=true;child.visible=false;}}}
   const box=new THREE.Box3().setFromObject(object);if(!box.isEmpty()){box.getCenter(center);const size=box.getSize(new THREE.Vector3());
     const ratio=(host.clientWidth||host.parentElement.clientWidth)/(host.clientHeight||host.parentElement.clientHeight||1);
     const width=size.x*Math.abs(Math.cos(angle))+size.z*Math.abs(Math.sin(angle));
