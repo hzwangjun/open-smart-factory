@@ -216,7 +216,8 @@
 
 .scene-editor .se-body[data-inspector-open="true"] .se-center{margin-right:calc(var(--se-right) + 6px)}
 #canvasRelease{display:grid;gap:12px;padding:12px 0}
-#canvasRelease label{display:grid;gap:6px}
+#canvasRelease [role=group]{display:flex;gap:4px;flex-wrap:wrap}
+#canvasRelease [aria-pressed=true]{border-color:var(--accent);color:var(--accent);background:var(--panel-2)}
 #canvasRelease [hidden]{display:none}
 #canvasRelease #releaseProgress{color:var(--text)}
 #canvasRelease a{color:var(--accent)}

@@ -137,7 +137,7 @@ const canvasEditor=sceneEditor(root,{canWrite,getAsset:()=>assetId,onSaved:data=
  $('releaseCheck').textContent='正在准备当前版本…';
  $('releaseProgress').textContent='';
  $('viewTwin').hidden=$('viewWarehouse').hidden=true;
- $('releaseTarget').value='twin';
+ choose($('releaseTarget'),'twin');
  $('warehouseEntryLabel').hidden=true;
  renderResult(data.version);
  await loadAssets();
@@ -258,17 +258,33 @@ function noticeQueueStalled(retry){
 }
 // Bind approval to the previewed revision, never to the newest version in a list.
 let releaseVersion=null;
-$('releaseTarget').onchange=()=>{$('warehouseEntryLabel').hidden=$('releaseTarget').value==='twin';};
+function choose(group,value){
+ group.dataset.value=value;
+ for(const button of group.children)button.setAttribute('aria-pressed',String(button.dataset.choice===value));
+}
+for(const group of [$('releaseTarget'),$('warehouseEntry')])group.onclick=e=>{
+ const option=e.target.closest('[data-choice]');if(!option)return;
+ choose(group,option.dataset.choice);
+ $('warehouseEntryLabel').hidden=$('releaseTarget').dataset.value==='twin';
+};
 async function prepareRelease(v){
  if(!tools.open||selected?.id!==v.id||!model)return;
  const [options,draft]=await Promise.all([call(API+'/screens/twin/options/'),call(API+'/assets/'+v.asset_id+'/editor/')]);
  if(!tools.open||selected?.id!==v.id)return;
  const entry=$('warehouseEntry');
- entry.replaceChildren(new Option('整个场景',''));
- for(const c of v.components){
-  if(['storage_zone','rack','workshop','building'].includes(c.navigation?.role))
-   entry.add(new Option(c.navigation.label||c.name,c.id));
+ function addView(label,id){
+  const button=document.createElement('button');
+  button.type='button';button.dataset.choice=id;button.textContent=label;entry.append(button);
  }
+ entry.replaceChildren();
+ addView('整个场景','');
+ // Bindings are materialized on confirmation. Match only exact canvas anchors in this revision.
+ const names=new Map(draft.document.nodes.filter(n=>n.kind==='asrs'||n.navigation?.role==='storage_zone').map(n=>['canvas_'+n.id,n.name]));
+ for(const c of v.components){
+  const name=names.get(c.path.split('/').pop());
+  if(name)addView(name,c.id);
+ }
+ choose(entry,entry.children.length===2?entry.lastChild.dataset.choice:'');
  const unbound=draft.document.nodes.filter(n=>n.navigation?.role==='device'&&!n.binding).length;
  $('releaseCheck').textContent=options.can_manage
   ? draft.document.nodes.length+' 个场景对象'+(unbound?' · '+unbound+' 台设备未关联数据，仅展示外观':'')
@@ -279,7 +295,7 @@ async function prepareRelease(v){
  notice('请核对模型和展示范围。确认后将审核当前版本并更新所选大屏。');
 }
 $('releaseNow').onclick=action(async()=>{
- const v=releaseVersion, target=$('releaseTarget').value, entry=Number($('warehouseEntry').value)||null;
+ const v=releaseVersion, target=$('releaseTarget').dataset.value, entry=Number($('warehouseEntry').dataset.value)||null;
  const progress=$('releaseProgress');
  if(!v||selected?.id!==v.id||!model)throw Error('当前预览已切换，请返回画布重新预览。');
  const draft=await call(API+'/assets/'+v.asset_id+'/editor/');

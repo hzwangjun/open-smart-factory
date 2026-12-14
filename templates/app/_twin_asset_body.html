@@ -88,11 +88,12 @@
   <p class="muted">核对右侧模型，选择要更新的大屏。</p>
   <dl id="resultSummary" class="result-summary"></dl>
   <div id="canvasRelease">
-    <label>发布到<select id="releaseTarget">
-      <option value="twin">数字孪生大屏</option><option value="warehouse">仓库大屏</option>
-      <option value="both">两块大屏</option>
-    </select></label>
-    <label id="warehouseEntryLabel" hidden>仓库大屏起始视角<select id="warehouseEntry"></select></label>
+    <div id="releaseTarget" role="group" aria-label="发布目标">
+      <button type="button" data-choice="twin" aria-pressed="true">数字孪生</button>
+      <button type="button" data-choice="warehouse" aria-pressed="false">仓库大屏</button>
+      <button type="button" data-choice="both" aria-pressed="false">两块大屏</button>
+    </div>
+    <div id="warehouseEntryLabel" hidden>仓库大屏起始视角<div id="warehouseEntry" role="group" aria-label="仓库大屏起始视角"></div></div>
     <p class="muted" id="releaseCheck"></p>
     <button type="button" class="primary" id="releaseNow" disabled>确认审核并发布</button>
     <p role="status" id="releaseProgress"></p>
