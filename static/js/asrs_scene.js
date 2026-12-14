@@ -1657,58 +1657,38 @@ function buildIsoGrid() {
 /** 货架钢构：每排每个列边界一根立柱 + 每层每列一根横梁（只画靠巷道那一面） */
 function buildFrame() {
   const pts = [];
-  const yBottom = -geo.size.y / 2;
-  const yTop = geo.size.y / 2;
-  /* 钢构密度。
-     · 逐格模式：长库（四向库 68 列 × 12 层）格线会叠成"网点"，所以超过 30 列隔列画；
-     · 整片未建档模式：**12 层半透明板叠在一起**，每一根柱/梁都会在 12 层里各出现一次，
-       视觉效果是一层网纹 —— 所以按"整库只留 8 根柱"的密度画（68 列 → 每 8 列一根）。
-       钢构在这里的职责只有"看得出这是一座立着的库"，不需要逐列精度。 */
-  const colStep = state.wholeUnreg
-    ? Math.max(1, Math.round(geo.cols / 8))
-    : (geo.cols > 30 ? 2 : 1);
-
+  const bottom = -geo.size.y / 2, top = geo.size.y / 2;
+  const step = state.wholeUnreg ? Math.max(1, Math.round(geo.cols / 8))
+    : geo.cols > 30 ? 2 : 1;
+  // Continuous rails at each level. Thin out uprights only, never the span.
   for (let row = 1; row <= geo.rows; row++) {
-    for (let col = 1; col <= geo.cols; col++) {
-      /* ★ 坐标一律走 cellPos，**不在这里重算**（见文件头"坐标只有一处换算"） */
-      const p = geo.cellPos(row, col, 1, 1);
-      const zFace = p.z - geo.cellD / 2;              /* 该排靠巷道侧的那一面 */
-      if (col === 1) {
-        /* 每排最左侧立柱 */
-        pts.push(p.x - geo.cellW / 2, yBottom, zFace, p.x - geo.cellW / 2, yTop, zFace);
+    const first = geo.cellPos(row, 1, 1, 1);
+    const last = geo.cellPos(row, geo.cols, 1, geo.depths);
+    const left = first.x - geo.cellW / 2, right = last.x + geo.cellW / 2;
+    const front = first.z - geo.cellD / 2, back = last.z + geo.cellD / 2;
+    for (const z of [front, back]) {
+      pts.push(left, bottom, z, left, top, z);
+      for (let col = 1; col <= geo.cols; col++) {
+        if (col % step && col !== geo.cols) continue;
+        const x = geo.cellPos(row, col, 1, 1).x + geo.cellW / 2;
+        pts.push(x, bottom, z, x, top, z);
       }
-      /* 每列右边界立柱：整排就是一串立柱，远看即"货架" */
-      pts.push(p.x + geo.cellW / 2, yBottom, zFace, p.x + geo.cellW / 2, yTop, zFace);
-      /* 每层一根横梁（沿 X），把这一层的底面勾出来 */
-      if (col % colStep === 1) {
-        for (let layer = 1; layer <= geo.levels; layer++) {
-          const yb = geo.cellPos(row, col, layer, 1).y;   /* 已居中，不要再减半高 */
-          pts.push(p.x - geo.cellW / 2, yb, zFace, p.x + geo.cellW / 2, yb, zFace);
-        }
-      }
-      /* 每层每个列边界再加一根**沿 Z（进深）的格线**。
-         为什么需要：空格改成小片之后，再没有"铺满格口的水平面"给人看体量，
-         体积感全靠钢构。横梁只画 X 向，读者只看到一层层的横线、看不出格子有多深；
-         补上 Z 向格线，每层就闭合成一张"格栅"，5 层叠起来就是货架。
-         为什么是线不是面：1px 的线不会遮挡任何实体（面会，且会把货物切碎 ——
-         见文件头"尺寸即语义"）。代价是线段多了 2×(13+1)×5×4 ≈ 560 段，
-         仍然是一个 LineSegments、一次 draw call（实测 draw call 未变）。 */
-      if (col % colStep === 1) {
-        for (let layer = 1; layer <= geo.levels; layer++) {
-          const yb = geo.cellPos(row, col, layer, 1).y;
-          const zBack = p.z + geo.cellD / 2 + (geo.blockSpan - geo.cellD) * 0.5;
-          pts.push(p.x + geo.cellW / 2, yb, zFace, p.x + geo.cellW / 2, yb, zBack);
-        }
-      }
+      pts.push(left, top, z, right, top, z);
     }
+    for (let layer = 1; layer <= geo.levels; layer++) {
+      const y = geo.cellPos(row, 1, layer, 1).y;
+      pts.push(left,y,front, right,y,front, left,y,back, right,y,back);
+      for (const x of [left, right]) pts.push(x,y,front, x,y,back);
+    }
+    for (const x of [left, right]) pts.push(x,top,front, x,top,back);
   }
 
-  const thickness = canvasStyle?.beam_thickness;
+  const thickness = canvasStyle?.beam_thickness ?? Math.min(.085, Math.max(.035, geo.bayW*.06));
   if (Number.isFinite(thickness) && thickness >= 0.03 && thickness <= 0.4) {
     // WebGL lines are typically one pixel wide. Instanced boxes preserve the
     // published physical thickness without adding a draw call per beam.
     const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1),
-      new THREE.MeshBasicMaterial({color: frameColor(), transparent: true, opacity: 0.6}), pts.length / 6);
+      new THREE.MeshLambertMaterial({color: frameColor(), transparent: true, opacity: 0.86}), pts.length / 6);
     const a = new THREE.Vector3(), b = new THREE.Vector3(), direction = new THREE.Vector3();
     const up = new THREE.Vector3(0, 1, 0), rotation = new THREE.Quaternion(), scale = new THREE.Vector3(), matrix = new THREE.Matrix4();
     for (let i = 0; i < pts.length; i += 6) {

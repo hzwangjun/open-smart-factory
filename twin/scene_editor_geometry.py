@@ -33,24 +33,56 @@ def parts(node):
     if kind in ('floor','location','device','asrs_aisle','asrs_gate'):
         box('body',[p['width'],p['height'],p['depth']],[0,p['height']/2,0])
         if kind == 'device':
-            box('cabinet',[p['width']*.25,p['height']*.55,.15],[p['width']*.28,p['height']*.5,p['depth']/2+.075],'#426b87')
+            w,h,d=p['width'],p['height'],p['depth']
+            box('cabinet',[w*.25,h*.55,.15],[w*.28,h*.5,d/2+.075],'#253e52')
+            box('glass',[w*.44,h*.37,.025],[-w*.16,h*.59,d/2+.014],'#285266')
+            box('trim',[w,.06*h,d],[0,h*.15,0],'#28405a')
+            box('vent',[w*.64,.025*h,d*.38],[0,h*.995,0],'#496478')
     elif kind == 'building':
         w,d,h = p['width'],p['depth'],p['height']
-        box('body',[w,h,d],[0,h/2,0]); box('roof',[w+.2,.15,d+.2],[0,h+.075,0],'#637d93')
+        box('body',[w,h,d],[0,h/2,0])
+        box('roof',[w+.2,.15,d+.2],[0,h+.075,0],'#496378')
+        # Raised seam panels and skylights fit within the existing eaves.
+        strips=min(10,max(2,round(w/6)))
+        span=w/strips
+        for i in range(strips):
+            x=(i+.5)*span-w/2
+            box(f'panel_{i}',[span*.98,.09,d*.99],[x,h+.195,0],'#adbfcb')
+            if i%2==0:
+                for side in (-1,1):
+                    box(f'skylight_{i}_{side}',[span*.38,.14,d*.32],
+                        [x,h+.31,d*.24*side],'#51859a')
         for side in (-1,1):
-            box('window'+str(side),[w*.8,.65,.04],[0,h*.65,side*(d/2+.025)],'#47728a')
-        box('door',[w*.2,h*.55,.04],[0,h*.275,d/2+.03],'#526b7d')
+            box(f'window_{side}',[w*.91,h*.18,.04],[0,h*.71,side*(d/2+.025)],'#275066')
+            box(f'side_{side}',[.04,h*.18,d*.91],[side*(w/2+.025),h*.71,0],'#275066')
+            box(f'plinth_{side}',[.06,h*.16,d],[side*(w/2+.03),h*.08,0],'#526b7d')
+        for i in range(3):
+            x=(i-1)*w*.24
+            box(f'dock_{i}',[w*.17,h*.51,.07],[x,h*.255,d/2+.04],'#374d60')
+            box(f'lintel_{i}',[w*.18,h*.055,.08],[x,h*.53,d/2+.05],'#ee9b42')
     elif kind == 'asrs':
         cols,rows,levels=p['cols'],p['rows'],p['levels']
         style=node.get('asrs_style') or {};beam_color=style.get('beam_color','#df9f46');thickness=style.get('beam_thickness',.08)
         width=cols*p['bay_width']; depth=p['row_depth']; height=levels*p['layer_height']+.2
+        reach=(rows-1)*(depth+p['aisle_width'])+depth
+        box('slab',[width,.09,reach],[0,.045,0],'#657784')
+        for aisle in range(rows-1):
+            center=(aisle+1-rows/2)*(depth+p['aisle_width'])
+            for side in (-1,1):
+                box(f'guide_{aisle}_{side}',[width,.04,.04],
+                    [0,.11,center+side*p['aisle_width']*.38],'#ffc45c')
         for row in range(rows):
             z=(row-(rows-1)/2)*(depth+p['aisle_width'])
             for i in range(cols+1):
                 x=i*p['bay_width']-width/2
                 for side in (-1,1):box(f'post_{row}_{i}_{side}',[.07,height,.07],[x,height/2,z+side*depth/2])
+            box(f'cap_{row}',[width,.12,depth],[0,height-.06,z],'#425e75')
             for level in range(levels):
-                for side in (-1,1):box(f'beam_{row}_{level}_{side}',[width,thickness,.06],[0,.15+level*p['layer_height'],z+side*depth/2],beam_color)
+                y=.15+level*p['layer_height']
+                box(f'deck_{row}_{level}',[width,.045,depth*.98],[0,y,z],'#8196a6')
+                for end in (-1,1):
+                    box(f'tie_{row}_{level}_{end}',[.065,thickness,depth],[end*width/2,y,z],beam_color)
+                for side in (-1,1):box(f'beam_{row}_{level}_{side}',[width,thickness,.065],[0,.15+level*p['layer_height'],z+side*depth/2],beam_color)
     elif kind == 'rack':
         b,l,w,d,g = p['bays'],p['layers'],p['bay_width'],p['depth'],p['layer_height']
         total=b*w; h=l*g+.2
