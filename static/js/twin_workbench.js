@@ -133,10 +133,16 @@ const canvasEditor=sceneEditor(root,{canWrite,getAsset:()=>assetId,onSaved:data=
  importToCanvas=false;
  adoptPrepared(data);
  const compiledId=data.version?.id;
+ $('releaseNow').disabled=true;
+ $('releaseCheck').textContent='正在准备当前版本…';
+ $('releaseProgress').textContent='';
+ $('viewTwin').hidden=$('viewWarehouse').hidden=true;
+ $('releaseTarget').value='twin';
+ $('warehouseEntryLabel').hidden=true;
  renderResult(data.version);
  await loadAssets();
  stage('result');
- $('assetToolsTitle').textContent='生成结果 · 预览确认';
+ $('assetToolsTitle').textContent='场景预览与发布';
  if(!tools.open)tools.showModal();
  notice('画布已生成版本，正在准备预览…');
  await awaitCompiledPreview(compiledId);
@@ -178,7 +184,7 @@ $('editWholeAsset').onclick=action(async()=>{if(!canLeave())return;wholeTarget()
    「请先转换并预览，再点击「导入模型」」顶回来 —— 就是他报的那个毛病。
    ⚠ 只放行 import 和 result，**不许**顺手写成 `if(!assetId)` 之类的宽条件，
      那等于把 profile/bind 的守卫拆了。 */
-function stage(name){if(!['import','result','bind'].includes(name)&&(!assetId||selected?.import_confirmed===false)){notice('请先转换并预览，再点击「导入模型」。',true);return;}for(const el of root.querySelectorAll('[data-stage]')){const active=el.dataset.stage===name;el.setAttribute('aria-selected',String(active));el.tabIndex=active?0:-1;}for(const el of root.querySelectorAll('[role=tabpanel]'))el.hidden=el.id!=='stage-'+name;}
+function stage(name){if(!['import','result','bind'].includes(name)&&(!assetId||selected?.import_confirmed===false)){notice('请先转换并预览，再点击「导入模型」。',true);return;}for(const el of root.querySelectorAll('[data-stage]')){const active=el.dataset.stage===name;el.setAttribute('aria-selected',String(active));el.tabIndex=active?0:-1;}for(const el of tools.querySelectorAll('[role=tabpanel]'))el.hidden=el.id!=='stage-'+name;}
 root.showStage=stage;root.querySelectorAll('[data-stage]').forEach(el=>{el.onclick=()=>stage(el.dataset.stage);el.onkeydown=e=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();const tabs=[...root.querySelectorAll('[data-stage]')];let i=tabs.indexOf(el);i=e.key==='Home'?0:e.key==='End'?tabs.length-1:(i+(e.key==='ArrowRight'?1:tabs.length-1))%tabs.length;tabs[i].focus();stage(tabs[i].dataset.stage);};});
 $('modelScope').onchange=()=>{const whole=$('modelScope').value==='scene';$('target').max=whole?'500000':'30000';$('target').value=whole?'200000':'30000';};
 $('conversionFormat').onchange=()=>root.querySelectorAll('[data-conversion]').forEach(el=>el.hidden=el.dataset.conversion!==$('conversionFormat').value);
@@ -192,7 +198,7 @@ $('publishVersion').onchange=action(async()=>{const v=versions.find(v=>v.id===Nu
 $('publishGenerate').onclick=()=>{tools.close();$('seCompile').click();};
 $('publishConfirm').onclick=action(async()=>{await doConfirmImport();stage('bind');});
 $('publishReview').onclick=action(async()=>{if(!selected?.import_confirmed||selected.status!=='pending_review')throw Error('请先预览并确认导入所选版本');await call(API+'/versions/'+selected.id+'/publish/','POST',{});await loadVersions();notice('所选版本已发布，选择下面的仓库大屏或数字孪生界面即可上屏。');});
-function bindingState(){syncPublishControls();$('importConfirmation').hidden=!selected||selected.import_confirmed!==false;$('confirmImport').disabled=!canWrite||!model||selected?.status!=='pending_review';$('resultConfirmImport').disabled=$('confirmImport').disabled;$('nextProfile').disabled=selected?.import_confirmed===false;$('showWarehouseScene').disabled=!canWrite||selected?.status!=='published'||!model;$('showTwinScene').disabled=$('showWarehouseScene').disabled;$('publishDeviceLayout').disabled=$('showWarehouseScene').disabled;batch.load(selected);if($('screenEntry').dataset.version!==String(selected?.id||'')){$('screenEntry').dataset.version=String(selected?.id||'');$('screenEntry').innerHTML='<option value="">整体模型</option>'+(selected?.components||[]).map(c=>`<option value="${c.id}">${esc(c.navigation?.label||c.name)} · ${esc(c.path)}</option>`).join('');}for(const b of root.querySelectorAll('[data-publish]'))b.disabled=!canWrite||!model||!selected?.import_confirmed||Number(b.dataset.publish)!==selected?.id;const ready=selected?.status==='published'&&!!$('node').value&&!!model;$('bind').disabled=!canWrite||!ready;$('bindHint').textContent=selected?.status==='published'?'当前预览：'+selected.version_no+'（已发布），选择节点后可绑定。':'请先在版本记录中预览并审核发布，再绑定节点。';}
+function bindingState(){syncPublishControls();$('importConfirmation').hidden=!$('stage-result').hidden||!selected||selected.import_confirmed!==false;$('confirmImport').disabled=!canWrite||!model||selected?.status!=='pending_review';$('resultConfirmImport').disabled=$('confirmImport').disabled;$('nextProfile').disabled=selected?.import_confirmed===false;$('showWarehouseScene').disabled=!canWrite||selected?.status!=='published'||!model;$('showTwinScene').disabled=$('showWarehouseScene').disabled;$('publishDeviceLayout').disabled=$('showWarehouseScene').disabled;batch.load(selected);if($('screenEntry').dataset.version!==String(selected?.id||'')){$('screenEntry').dataset.version=String(selected?.id||'');$('screenEntry').innerHTML='<option value="">整体模型</option>'+(selected?.components||[]).map(c=>`<option value="${c.id}">${esc(c.navigation?.label||c.name)} · ${esc(c.path)}</option>`).join('');}for(const b of root.querySelectorAll('[data-publish]'))b.disabled=!canWrite||!model||!selected?.import_confirmed||Number(b.dataset.publish)!==selected?.id;const ready=selected?.status==='published'&&!!$('node').value&&!!model;$('bind').disabled=!canWrite||!ready;$('bindHint').textContent=selected?.status==='published'?'当前预览：'+selected.version_no+'（已发布），选择节点后可绑定。':'请先在版本记录中预览并审核发布，再绑定节点。';}
 let versions=[], selected=null, model=null, scene, camera, renderer, assetId=String(initialAsset||''), liveNode='', liveState=null;
 let pendingVersionId=null;
 function adoptPrepared(data){const v=data.version||data;if(v.asset_id){assetId=String(v.asset_id);if(![...$('asset').options].some(o=>o.value===assetId))$('asset').add(new Option((v.asset_name||'新模型')+' · 待导入',assetId));$('asset').value=assetId;}pendingVersionId=data.version?v.id:(v.version_id||null);selected=null;wholeTarget();if(model){scene.remove(model);disposeModel(model);model=null;render();}$('previewEmpty').hidden=false;$('previewEmpty').textContent='正在处理模型，完成后自动展示预览';bindingState();}
@@ -250,6 +256,54 @@ function noticeQueueStalled(retry){
  const button=$('noticeRetry');
  if(button){button.hidden=false;button.onclick=()=>{button.hidden=true;retry();};}
 }
+// Bind approval to the previewed revision, never to the newest version in a list.
+let releaseVersion=null;
+$('releaseTarget').onchange=()=>{$('warehouseEntryLabel').hidden=$('releaseTarget').value==='twin';};
+async function prepareRelease(v){
+ if(!tools.open||selected?.id!==v.id||!model)return;
+ const [options,draft]=await Promise.all([call(API+'/screens/twin/options/'),call(API+'/assets/'+v.asset_id+'/editor/')]);
+ if(!tools.open||selected?.id!==v.id)return;
+ const entry=$('warehouseEntry');
+ entry.replaceChildren(new Option('整个场景',''));
+ for(const c of v.components){
+  if(['storage_zone','rack','workshop','building'].includes(c.navigation?.role))
+   entry.add(new Option(c.navigation.label||c.name,c.id));
+ }
+ const unbound=draft.document.nodes.filter(n=>n.navigation?.role==='device'&&!n.binding).length;
+ $('releaseCheck').textContent=options.can_manage
+  ? draft.document.nodes.length+' 个场景对象'+(unbound?' · '+unbound+' 台设备未关联数据，仅展示外观':'')
+  :'当前账号没有大屏发布权限。';
+ $('importConfirmation').hidden=true;
+ releaseVersion=v;
+ $('releaseNow').disabled=!canWrite||!options.can_manage;
+ notice('请核对模型和展示范围。确认后将审核当前版本并更新所选大屏。');
+}
+$('releaseNow').onclick=action(async()=>{
+ const v=releaseVersion, target=$('releaseTarget').value, entry=Number($('warehouseEntry').value)||null;
+ const progress=$('releaseProgress');
+ if(!v||selected?.id!==v.id||!model)throw Error('当前预览已切换，请返回画布重新预览。');
+ const draft=await call(API+'/assets/'+v.asset_id+'/editor/');
+ if(draft.compiled_version_id!==v.id||draft.compiled_revision!==draft.revision)throw Error('画布已变化，请重新预览后再发布。');
+ const done=[];
+ try{
+  progress.textContent='正在审核 '+v.version_no+'…';
+  if(!v.import_confirmed)await call(API+'/versions/'+v.id+'/confirm-import/','POST',{name:v.asset_name});
+  if(v.status!=='published')await call(API+'/versions/'+v.id+'/publish/','POST',{});
+  for(const screen of target==='both'?['twin','warehouse']:[target]){
+   const warehouse=screen==='warehouse',name=warehouse?'仓库大屏':'数字孪生';
+   progress.textContent='正在更新'+name+'…';
+   await call(API+'/screens/'+screen+'/publish/','POST',{version_id:v.id,set_root:true,root_component_id:warehouse?entry:null});
+   done.push(name);
+   $(warehouse?'viewWarehouse':'viewTwin').hidden=false;
+  }
+  progress.textContent=done.join('、')+' 已发布 '+v.version_no;
+  notice('发布成功。打开大屏查看，已打开的页面请刷新。');
+  await loadVersions();
+ }catch(err){
+  progress.textContent=done.length?done.join('、')+' 已更新，请核对其余大屏。':'大屏尚未确认更新。';
+  throw err;
+ }
+});
 async function awaitCompiledPreview(versionId){
  const start=Date.now(),seq=++compileSequence;
  let signature='',lastChange=Date.now(),warned=false;
@@ -264,7 +318,7 @@ async function awaitCompiledPreview(versionId){
    if(target?.render_url){await preview(target);
     /* 用**最终**版本行重画摘要（转码中的 0 面数/转码中 状态都换成真值） */
     renderResult(target);clearQueueNotice();
-    notice('预览已生成：确认外观无误后点「确认导入」，再进入组件配置与发布。');
+    await prepareRelease(target);
     loadVersions().catch(()=>{});return true;}
    if(target&&['failed','cancelled'].includes(target.job?.status)){
     clearQueueNotice();

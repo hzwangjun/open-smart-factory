@@ -109,7 +109,7 @@ export function sceneEditor(root,{canWrite,getAsset,onCompiled,onSaved,onTool,on
  function current(){return documentData?.nodes.find(n=>selected.has(n.id));}
  const gisTools=gisEditor(root,{canWrite,rackDepth:id=>asrsRacks.find(r=>r.id===id)?.depths||1,thumbnail:id=>libraryUi.thumbnail(id),document:()=>documentData,asset:()=>asset,focus:()=>focusId,selected:()=>current()?.id,notice:say,ensureSaved:async()=>{if(!asset)dirty=true;await save();},change:(fn,id)=>change(()=>{fn(documentData);if(id)selected=new Set([id]);},true),select:id=>{selected=new Set(id?[id]:[]);properties();},enter:id=>{if(documentData.nodes.some(n=>n.parent_id===id))enterLevel(id);},edit:id=>editObject(id),view2d:()=>setView('2d'),visible:()=>new Set([...groups].filter(([,g])=>g.visible).map(([id])=>id)),bounds:id=>{const g=groups.get(id);return g?new THREE.Box3().setFromObject(g):null;}});
  function editableSelection(){const affected=descendants(documentData?.nodes||[],selected);return !documentData?.nodes.some(n=>affected.has(n.id)&&locked(documentData,n));}
- async function setView(value){if(value!=='2d')closeSlotCanvas();mode=value;if(renderer)renderer.domElement.style.display=mode==='2d'?'none':'block';cameraView();await gisTools.show(value==='2d');if(mode===value)cameraView();}
+ async function setView(value){if(value!=='2d')closeSlotCanvas();mode=value;if(renderer)renderer.domElement.style.display=mode==='2d'?'none':'block';cameraView();await gisTools.show(value==='2d');if(mode===value)fit();}
 
  // 渲染合并到下一个动画帧：pointermove 每个事件都同步 render，2.5 秒会画 241 次（vsync 只有 60）。
  // 只置脏 + 挂一个 rAF，同一帧内多次请求只画一次；空闲时没有挂起帧 → 0 次渲染（常驻屏不允许空转 rAF）。
@@ -136,7 +136,10 @@ export function sceneEditor(root,{canWrite,getAsset,onCompiled,onSaved,onTool,on
   const sizeKey=w+'x'+h+'@'+renderer.getPixelRatio();
   if(sizeKey!==viewSizeKey){viewSizeKey=sizeKey;renderer.setSize(w,h);}
   if(gizmo){gizmo.camera=camera;configureTool();}root.querySelectorAll('[data-se-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.seView===mode)));render();}
- function fit(){if(mode==='2d'){gisTools.fit();return;}const box=new THREE.Box3();for(const g of groups.values())if(g.visible)box.union(new THREE.Box3().setFromObject(g));if(box.isEmpty())modelRoot?.traverse(o=>{if(o.userData.map_image_id&&o.visible)box.union(new THREE.Box3().setFromObject(o));});if(box.isEmpty()){target.set(0,0,0);span=25;}else{box.getCenter(target);const size=box.getSize(new THREE.Vector3());span=Math.max(size.x*.8,size.z*1.1,size.y*2,5);}cameraView();}
+ function fit(){if(mode==='2d'){gisTools.fit();return;}const box=new THREE.Box3();for(const g of groups.values())if(g.visible)box.union(new THREE.Box3().setFromObject(g));if(box.isEmpty())modelRoot?.traverse(o=>{if(o.userData.map_image_id&&o.visible)box.union(new THREE.Box3().setFromObject(o));});if(box.isEmpty()){target.set(0,0,0);span=25;}else{box.getCenter(target);const size=box.getSize(new THREE.Vector3());const viewport=$('seViewport'),aspect=viewport.clientWidth/Math.max(viewport.clientHeight,1);
+ const sin=Math.sin(THREE.MathUtils.degToRad(22.5));
+ const radius=size.length()/2;
+ span=Math.max(5,1.08*radius*(mode==='3d'?1/(1.4*sin):2)/Math.min(1,Math.max(.25,aspect)));}cameraView();}
  function disposeGroup(group){group.traverse(o=>{o.geometry?.dispose();for(const m of(o.material?(Array.isArray(o.material)?o.material:[o.material]):[])){m.map?.dispose();m.dispose();}});}
  // 选中框挂成被选对象的子节点：平移/旋转/缩放下自动跟随，几何只建一次（单位立方体的 12 条棱）。
  // 原来每次 highlight() 都 dispose + new THREE.BoxHelper，而 pointermove 拖动分支每次都调它 → 拖动时每帧新建约 2 个 BufferGeometry。
@@ -478,7 +481,7 @@ function resetViewport(){
   if(renderer){renderer.clear();render();}
 }
 async function open(){if(disposed)return;{const g=$('seGenGuide');if(g){clearTimeout(guideTimer);g.hidden=true;g.classList.remove('is-on');}}closed=false;focusId=null;$('seName').hidden=true;$('seProject').hidden=false;resetViewport();dialog.hidden=false;say('正在载入画布…');const workerStart=canWrite?call(api+'/editor/worker/ensure/','POST',{}).then(()=>null,e=>e):null;try{templates||(await(async()=>{const data=await call(api+'/editor/templates/');templates=data.templates;labels=data.labels;})());asset=getAsset()||null;revision=0;hasCompiledVersion=false;{const hint=$('seEmptyVersionHint');if(hint)hint.hidden=true;}history=[];redo=[];dirty=false;conflict=false;selected.clear();documentData={schema:1,name:'新建场景',nodes:[]};if(asset){const data=await call(api+'/assets/'+asset+'/editor/');documentData=data.document;if(logicUi)logicUi.refreshExport();revision=data.revision;hasCompiledVersion=!!data.compiled_version_id;if(data.forked){asset=null;hasCompiledVersion=false;dirty=true;}}
-  $('seName').value=documentData.name;palette();restoreGroups();initResizers();await libraries();await projects();init();properties();buttons();await redraw(true);await setView(mode);say(dirty?'已将原模型作为基础，新画布会另存为场景资产。':'从左侧拖入立库组件，选择已有立库并载入参数。');if(workerStart){const error=await workerStart;if(error&&!closed)say(error.message,true);}if(!canWrite)dialog.querySelectorAll('input,select,#sePalette button,#seInsertModel,#seSave,#seCompile,#seSaveTemplate,#seTemplateLibrary button').forEach(e=>e.disabled=true);
+  $('seName').value=documentData.name;palette();restoreGroups();initResizers();await libraries();await projects();init();properties();buttons();await redraw(true);await setView(mode);say(dirty?'已将原模型作为基础，新画布会另存为场景资产。':'点击左侧立库即可加入场景，或新建工厂。');if(workerStart){const error=await workerStart;if(error&&!closed)say(error.message,true);}if(!canWrite)dialog.querySelectorAll('input,select,#sePalette button,#seInsertModel,#seSave,#seCompile,#seSaveTemplate,#seTemplateLibrary button').forEach(e=>e.disabled=true);
  }catch(e){say(e.message,true);}}
  $('openSceneEditor').onclick=open;$('seClose').onclick=()=>tool('publish');$('seAdvanced').onclick=()=>{if(selected.size>1){say('请先单选需要配置的设备或库位；多选可移动和对齐');return;}if(!current()){$('seTree').focus();say('请先在画布或场景元素中选择需要配置的组件');return;}const details=$('seBindingKind').closest('details');details.open=true;details.scrollIntoView({block:'nearest'});$('seBindingKind').focus({preventScroll:true});};$('seVersionComponent').onclick=()=>tool('profile');$('seImport').onclick=()=>tool('import');
  async function tool(kind){try{await save();await onTool(kind);}catch(e){say(e.message,true);}}
@@ -633,7 +636,18 @@ async function open(){if(disposed)return;{const g=$('seGenGuide');if(g){clearTim
   if(!canWrite||!documentData||closed||disposed)return;
   if(documentData.nodes.some(n=>n.asrs_rack_id===r.id))throw Error('当前场景已包含这座立库，请在场景结构中选择。');
   const size=documentData.nodes.length;
-  add('asrs',null,{name:r.name,params:rackParams(r),asrs_rack_id:r.id,asrs_revision:r.revision});
+  const point=insertPoint(),parent=documentData.nodes.find(n=>n.id===focusId);
+  // Keep full-height racks clear of other site buildings and existing racks.
+  if(!parent||parent.navigation?.role==='site'){
+   const bounds=new THREE.Box3();
+   for(const n of documentData.nodes){
+    if((n.parent_id||null)!==(focusId||null)||!groups.has(n.id))continue;
+    bounds.expandByObject(groups.get(n.id));
+   }
+   if(!bounds.isEmpty())point[0]=bounds.max.x+2+r.w/2;
+   point[1]=0;
+  }
+  add('asrs',point,{name:r.name,params:rackParams(r),asrs_rack_id:r.id,asrs_revision:r.revision});
   if(size===documentData.nodes.length)throw Error('请检查图层锁定状态和场景元素数量。');
   await save();
   if(await redraw(true))say(r.name+' 已加入当前场景，选中后可移动或调整方向。');

@@ -213,3 +213,10 @@
 #seFactoryDialog.rack-only>:not(h3,#seWarehouseSetup,.row),#seFactoryDialog.rack-only #seWarehouseSetup>:not(details),
 #seFactoryDialog.rack-only summary,#seFactoryDialog.rack-only .row>:not(#seFactoryCancel){display:none}
 #seFactoryDialog #seNewRackCreate{width:100%}
+
+.scene-editor .se-body[data-inspector-open="true"] .se-center{margin-right:calc(var(--se-right) + 6px)}
+#canvasRelease{display:grid;gap:12px;padding:12px 0}
+#canvasRelease label{display:grid;gap:6px}
+#canvasRelease [hidden]{display:none}
+#canvasRelease #releaseProgress{color:var(--text)}
+#canvasRelease a{color:var(--accent)}

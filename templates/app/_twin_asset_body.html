@@ -84,11 +84,24 @@
        renderResult() 填）。version_row 目前有版本号 / 三角形数 / 状态标签，
        没有文件大小 —— 那就不显示，绝不用占位数字凑满一行。 -->
 <section id="stage-result" role="tabpanel" aria-labelledby="tab-result" class="card" hidden>
-  <h2>生成结果 · 预览确认</h2>
-  <p class="muted">右侧预览确认外观与层级；确认导入后再配置组件并发布。</p>
+  <h2>发布场景</h2>
+  <p class="muted">核对右侧模型，选择要更新的大屏。</p>
   <dl id="resultSummary" class="result-summary"></dl>
+  <div id="canvasRelease">
+    <label>发布到<select id="releaseTarget">
+      <option value="twin">数字孪生大屏</option><option value="warehouse">仓库大屏</option>
+      <option value="both">两块大屏</option>
+    </select></label>
+    <label id="warehouseEntryLabel" hidden>仓库大屏起始视角<select id="warehouseEntry"></select></label>
+    <p class="muted" id="releaseCheck"></p>
+    <button type="button" class="primary" id="releaseNow" disabled>确认审核并发布</button>
+    <p role="status" id="releaseProgress"></p>
+    <div class="row"><a id="viewTwin" href="/app/twin/" hidden target="_blank" rel="noopener">打开数字孪生</a>
+    <a id="viewWarehouse" href="/app/wms-screen/" hidden target="_blank" rel="noopener">打开仓库大屏</a></div>
+  </div>
+  <details><summary>仅导入或配置组件</summary>
   <div class="row"><button id="resultConfirmImport" class="primary" type="button">确认导入</button><button id="resultNextProfile" type="button">去配置组件</button></div>
-  <p id="resultHint" class="muted">确认导入后可审核发布该版本。</p>
+  <p id="resultHint" class="muted">确认导入后可审核发布该版本。</p></details>
 </section>
 <section id="stage-profile" role="tabpanel" aria-labelledby="tab-profile" class="card" hidden><div class="profile-context"><strong id="profileTarget">当前配置：整体资产</strong><button id="editWholeAsset" type="button">配置整体资产</button></div><p class="muted">点击右侧组件树选择对象；整体属性与组件配置分别保存。</p><details id="batchBinding" class="batch-binding"><summary>批量配置 · 按编码匹配 / 复用同类配置</summary>
 <p class="muted">只配置需要业务数据的设备或库位；墙体、装饰件无需绑定。复制配置保留目标各自的关联对象。</p>
