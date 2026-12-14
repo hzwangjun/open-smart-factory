@@ -25,6 +25,7 @@
       <button type="button" data-se-view="2d" aria-label="2D 平面" title="2D 平面（俯视，标尺寸用）">2D</button><button type="button" data-se-view="2.5d" aria-label="2.5D 等轴测" title="2.5D 等轴测（看相对位置）">2.5D</button><button type="button" data-se-view="3d" aria-label="3D 空间" title="3D 空间（自由视角）">3D</button>
     </div>
     <button id="seFit" class="se-tbtn" type="button" title="适应画布（把全部内容框进视野）" aria-label="适应画布"><span class="material-symbols-outlined" aria-hidden="true">fit_screen</span></button>
+    <button id="seConnect" type="button" class="se-tbtn se-tbtn-text" aria-pressed="false">工序连线</button>
     <button id="seRunPreview" type="button" class="se-tbtn se-tbtn-text" aria-pressed="false" title="读取已关联对象的真实状态，不写入设备">运行预览</button>
 
     <!-- 点表导出：<a download> 指到后端端点。为什么不是 fetch+Blob / window.location.href：
@@ -120,6 +121,14 @@
          aria-label="拖动调整组件栏宽度（双击恢复默认，聚焦后可用左右方向键）"
          title="拖动调整宽度 · 双击恢复默认" tabindex="0"></div>
     <section class="se-center">
+      <section id="seConnections" hidden aria-label="工序连线">
+        <header><strong>工序连线</strong><button type="button" id="seFlowClose">返回模型</button></header>
+        {% field "连接范围" id="seScope" kind="select" %}
+        <p id="seFlowMessage" role="status"></p>
+        <div class="se-flow-columns"><span>起点</span><span>终点</span></div>
+        <div class="se-flow-scroll"><div id="seFlowBoard"></div></div>
+        <div id="seFlowList" aria-label="已有连线"></div>
+      </section>
       <div id="seStartHint" hidden>
         <span class="material-symbols-outlined" aria-hidden="true">domain_add</span>
         <strong>从工厂或立库开始</strong>

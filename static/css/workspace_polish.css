@@ -241,3 +241,16 @@
 #seFactoryDialog .muted{line-height:1.6;margin:8px 0}
 #seFactoryDialog #seRoomNumbers{max-height:170px;overflow:auto}
 #seFactoryDialog #seDockFields{padding:12px;background:var(--panel-2);border-radius:8px}
+
+.scene-editor #seConnections:not([hidden]){position:absolute;inset:0;z-index:14;display:flex;flex-direction:column;gap:12px;background:var(--panel);color:var(--text);padding:20px;overflow:auto}
+#seConnections header,#seConnections .se-flow-columns{display:flex;align-items:center;justify-content:space-between}
+#seConnections .se-flow-columns span{width:34%;text-align:center;color:var(--text-2)}
+#seConnections .se-flow-scroll{overflow:auto;min-height:120px;flex:1}
+#seFlowBoard{display:grid;position:relative;grid-template-columns:34% 32% 34%;grid-auto-rows:52px;align-items:center}
+#seFlowBoard svg{position:absolute;left:34%;width:32%;height:100%;color:var(--accent);pointer-events:none}
+#seFlowBoard button{width:100%;height:38px;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+#seFlowBoard [data-from]{grid-column:1}
+#seFlowBoard [data-to]{grid-column:3}
+#seFlowBoard [aria-pressed=true],.scene-editor #seConnect[aria-pressed=true]{color:var(--accent);border-color:var(--accent);background:var(--panel-2)}
+#seFlowList{display:flex;gap:6px;flex-wrap:wrap;max-height:120px;overflow:auto}
+#seFlowMessage{color:var(--text-2)}
