@@ -49,7 +49,7 @@ BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 #: 文件名 -> 手写字段数。只许调低；调高必须先在 BASELINE_CHANGES 登记原因（见下）。
 #: 2026-11-17：base.html 由 27 → 33，原因与字段清单见 BASELINE_CHANGES。
 BASELINE = {
-    "_scene_editor.html": 84,
+    "_scene_editor.html": 81,
     "base.html": 34,
     "_twin_placements.html": 17,
     "_open_runtime_body.html": 11,
@@ -105,7 +105,7 @@ BASELINE_CHANGES = [
         "date": "2026-11-25",
         "file": "_scene_editor.html",
         "from": 68,
-        "to": 84,
+        "to": 81,  # 2026-12-14 场景参数切换到通用字段，手写数净减 3。
         "why": "新增「工艺逻辑」场景级配置弹窗（台账/报警阈值/联锁规则/仿真时钟共16个字段）。全部是动态配置：设备下拉由 /mdm/machines/all/ 运行时填充、台账与规则列表由 scene_logic_ui.js 按 document.logic 逐行渲染、阈值四级须做 LL<L<H<HH 前端校验、仿真倍率须在 1~10000 内。服务端渲染器只接静态 value/choices，接不住动态下拉与动态行；这是配置面板不是业务录入表单，与同页既有的状态规则字段同构",
         "anchors": ["seLogicMachine", "seLogicTag", "seLogicAlarmRef", "seLogicLL",
                     "seLogicRuleRef", "seLogicRuleOp", "seLogicRuleValue", "seLogicRuleAction",

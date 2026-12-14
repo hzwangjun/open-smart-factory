@@ -155,14 +155,14 @@
       <label>设备类型<select id="seIndustry"><option value="general">通用生产</option><option value="bag">制袋生产</option><option value="coating">淋膜复合</option><option value="machining">机械加工</option></select></label>
     </div>
     <div class="two">
-      {% field "车间数量" id="seWorkshopCount" kind="number" min="1" max="48" value="2" %}
-      {% field "每个车间设备数" id="seDeviceCount" kind="number" min="0" max="12" value="3" %}
+      {% field "车间数量" id="seWorkshopCount" type="number" min="1" max="48" value="2" %}
+      {% field "每个车间设备数" id="seDeviceCount" type="number" min="0" max="12" value="3" %}
     </div>
     <details><summary>分别设置各车间设备数</summary><div id="seRoomNumbers" class="three"></div></details>
     <details><summary>楼栋与楼层</summary><div class="three">
-      {% field "楼栋数" id="seBuildingCount" kind="number" min="1" max="12" value="1" %}
-      {% field "每栋层数" id="seFloorCount" kind="number" min="1" max="6" value="1" %}
-      {% field "层高（米）" id="seFloorHeight" kind="number" min="2" max="10" step=".1" value="4" %}
+      {% field "楼栋数" id="seBuildingCount" type="number" min="1" max="12" value="1" %}
+      {% field "每栋层数" id="seFloorCount" type="number" min="1" max="6" value="1" %}
+      {% field "层高（米）" id="seFloorHeight" type="number" min="2" max="10" step=".1" value="4" %}
     </div></details>
     <p class="muted" id="seFactorySummary"></p>
   </div>
@@ -170,9 +170,9 @@
   <div id="seDockFields" hidden>
     <p id="seRackSummary" class="muted"></p>
     <div class="three">
-      {% field "入库口" id="seInlets" kind="number" min="0" max="6" value="1" %}
-      {% field "出库口" id="seOutlets" kind="number" min="0" max="6" value="1" %}
-      {% field "输送线（米）" id="seBeltLength" kind="number" min="0" max="20" step=".5" value="5" %}
+      {% field "入库口" id="seInlets" type="number" min="0" max="6" value="1" %}
+      {% field "出库口" id="seOutlets" type="number" min="0" max="6" value="1" %}
+      {% field "输送线（米）" id="seBeltLength" type="number" min="0" max="20" step=".5" value="5" %}
     </div>
     <div class="two">
       <label>出入口位置<select id="seDockSide"><option value="1">库前</option><option value="-1">库后</option></select></label>
