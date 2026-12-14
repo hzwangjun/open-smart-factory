@@ -626,7 +626,15 @@ async function open(){if(disposed)return;connections.close();{const g=$('seGenGu
   });
   toolMode='select';
   await newScene(document,true);
-  await setView('3d');
+  if(rack&&$('seConfigureSlots').checked){
+   const store=documentData.nodes.find(n=>n.asrs_rack_id===rack.id);
+   selected=new Set([store.id]);properties();
+   await setView('2d');
+   const open=$('seSlotEditorOpen');
+   open.closest('details').open=true;
+   open.scrollIntoView({block:'nearest'});
+   open.click();
+  }else await setView('3d');
  }catch(e){$('seFactoryError').textContent=e.message;}finally{$('seFactoryCreate').disabled=false;}};
 
  /* ---------- 左栏：组件搜索 + 折叠记忆（2026-10-28 按 draw.io 重排）----------
