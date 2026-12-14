@@ -223,7 +223,7 @@ function resultRows(version){
     等后端补了 file_size_bytes（模型里已有该列）它会自动出现，无需再改前端。 */
  const bytes=num(version?.file_size_bytes)??num(version?.job?.report?.out_bytes);
  if(bytes!==null&&bytes>0)rows.push(['文件大小',(bytes/1048576).toFixed(2)+' MB']);
- if(version?.status_label)rows.push(['状态',esc(version.status_label)]);
+ if(version?.status_label)rows.push(['状态',version.import_confirmed===false&&version.render_url?'待确认':esc(version.status_label)]);
  return rows;
 }
 function renderResult(version){
@@ -263,6 +263,7 @@ function choose(group,value){
  for(const button of group.children)button.setAttribute('aria-pressed',String(button.dataset.choice===value));
 }
 for(const group of [$('releaseTarget'),$('warehouseEntry')])group.onclick=e=>{
+ if($('releaseNow').disabled)return;
  const option=e.target.closest('[data-choice]');if(!option)return;
  choose(group,option.dataset.choice);
  $('warehouseEntryLabel').hidden=$('releaseTarget').dataset.value==='twin';
@@ -297,13 +298,14 @@ async function prepareRelease(v){
 $('releaseNow').onclick=action(async()=>{
  const v=releaseVersion, target=$('releaseTarget').dataset.value, entry=Number($('warehouseEntry').dataset.value)||null;
  const progress=$('releaseProgress');
- if(!v||selected?.id!==v.id||!model)throw Error('当前预览已切换，请返回画布重新预览。');
+ $('viewTwin').hidden=$('viewWarehouse').hidden=true;
+ if(!v||selected?.id!==v.id||!model||!tools.open)throw Error('当前预览已切换，请返回画布重新预览。');
  const draft=await call(API+'/assets/'+v.asset_id+'/editor/');
  if(draft.compiled_version_id!==v.id||draft.compiled_revision!==draft.revision)throw Error('画布已变化，请重新预览后再发布。');
  const done=[];
  try{
   progress.textContent='正在审核 '+v.version_no+'…';
-  if(!v.import_confirmed)await call(API+'/versions/'+v.id+'/confirm-import/','POST',{name:v.asset_name});
+  if(!v.import_confirmed)await confirmVersion(v,v.asset_name);
   if(v.status!=='published')await call(API+'/versions/'+v.id+'/publish/','POST',{});
   for(const screen of target==='both'?['twin','warehouse']:[target]){
    const warehouse=screen==='warehouse',name=warehouse?'仓库大屏':'数字孪生';
@@ -314,7 +316,8 @@ $('releaseNow').onclick=action(async()=>{
   }
   progress.textContent=done.join('、')+' 已发布 '+v.version_no;
   notice('发布成功。打开大屏查看，已打开的页面请刷新。');
-  await loadVersions();
+  v.status='published';v.import_confirmed=true;v.status_label='已发布';
+  renderResult(v);bindingState();loadVersions().catch(()=>notice('发布成功，版本列表暂未刷新。'));
  }catch(err){
   progress.textContent=done.length?done.join('、')+' 已更新，请核对其余大屏。':'大屏尚未确认更新。';
   throw err;
@@ -439,7 +442,10 @@ $('startImport').onclick=action(async()=>{if(!canLeave())return;editor.saved();a
    两处各写一份必然走偏（改了一处忘另一处），所以只留这一个函数。
    注意：两条入口的**后续动作不同**（只有生成结果那条要顺势跳到组件配置），
    差异放在各自的 onclick 里，不塞进这里。 */
-async function doConfirmImport(){if(!selected?.render_url||!model)throw Error('请先预览转换成功的模型');const result=await call(API+'/versions/'+selected.id+'/confirm-import/','POST',{name:$('importName').value});assetId=String(result.asset_id);editor.saved();if(importToCanvas){await canvasEditor.insertImported(result.id,result.asset_name);importToCanvas=false;tools.close();assetId=String(canvasEditor.assetId||'');await loadAssets();}else{await loadAssets();notice('模型已导入。现在可以配置组件数据，并在版本记录中审核发布。');}}
+function confirmVersion(version,name){
+ return call(API+'/versions/'+version.id+'/confirm-import/','POST',{name});
+}
+async function doConfirmImport(){if(!selected?.render_url||!model)throw Error('请先预览转换成功的模型');const result=await confirmVersion(selected,$('importName').value);assetId=String(result.asset_id);editor.saved();if(importToCanvas){await canvasEditor.insertImported(result.id,result.asset_name);importToCanvas=false;tools.close();assetId=String(canvasEditor.assetId||'');await loadAssets();}else{await loadAssets();notice('模型已导入。现在可以配置组件数据，并在版本记录中审核发布。');}}
 $('confirmImport').onclick=action(doConfirmImport);
 /* 生成结果阶段的两个按钮（2026-10-28）：
    · 「确认导入」= 同一个 doConfirmImport，成功后顺势进入 2 · 组件与数据

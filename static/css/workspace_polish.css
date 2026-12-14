@@ -221,3 +221,11 @@
 #canvasRelease [hidden]{display:none}
 #canvasRelease #releaseProgress{color:var(--text)}
 #canvasRelease a{color:var(--accent)}
+
+.scene-editor #seStartHint:not([hidden]){position:absolute;left:50%;top:48%;transform:translate(-50%,-50%);z-index:4;text-align:center;width:min(320px,74%);pointer-events:none;color:var(--text-2)}
+.scene-editor #seStartHint strong{display:block;font-size:16px;color:var(--text);margin:8px 0}
+.scene-editor #seStartHint .material-symbols-outlined{color:var(--accent);font-size:32px}
+.scene-editor #seStartHint p{font-size:13px;line-height:1.7}
+.scene-editor #seRackList{max-height:240px;overflow:auto}
+.scene-editor #seRackList button strong{white-space:normal;overflow-wrap:anywhere}
+.scene-editor .se-body[data-inspector-open="true"] .se-canvas-notice.error{display:block}
