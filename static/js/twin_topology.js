@@ -230,7 +230,9 @@ export function collectRoutes(process) {
     route.nodes.push({
       id: String(node.id), type: node.type || 'step', label: node.label || '',
       x: node.x, y: node.y, w: size.w, h: size.h,
-      workshop: (node.workshop || '').trim(), seq: node.seq,
+      // Generated links have a named canvas scope, independent of MES workshop codes.
+      workshop: (node.workshop || '').trim() ||
+        (node.src === 'manual' && String(node.id).startsWith('canvas:') ? route.id : ''), seq: node.seq,
       machineCount: isFiniteNumber(node.machine_count) ? node.machine_count : null,
       machines: Array.isArray(node.machines) ? node.machines : null,
     });

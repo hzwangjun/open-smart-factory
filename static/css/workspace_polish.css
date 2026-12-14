@@ -254,3 +254,7 @@
 #seFlowBoard [aria-pressed=true],.scene-editor #seConnect[aria-pressed=true]{color:var(--accent);border-color:var(--accent);background:var(--panel-2)}
 #seFlowList{display:flex;gap:6px;flex-wrap:wrap;max-height:120px;overflow:auto}
 #seFlowMessage{color:var(--text-2)}
+
+#seFactoryDialog :is(.two,.three) .field.is-row{display:flex;flex-direction:column;align-items:stretch;gap:4px;min-width:0}
+#seFactoryDialog :is(.two,.three) .field.is-row>*{text-align:left;flex:auto;width:100%;max-width:none;min-width:0}
+#seFactoryDialog :is(.two,.three){align-items:end}

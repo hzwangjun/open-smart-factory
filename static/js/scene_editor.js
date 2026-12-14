@@ -470,11 +470,16 @@ function properties(){const n=current();asrsOptions(n);previewSlot();if(n&&inspe
     if(inspectorOpenedBySelection&&e.clientX>=inspector.getBoundingClientRect().left)setInspector(false);
    }}};
   view.onpointerdown=e=>{if(e.target!==renderer.domElement||gizmo?.dragging||gizmo?.axis&&gizmo.enabled)return;view.focus({preventScroll:true});const p=ground(e);if(!p)return;if(e.button===2){rightDragged=false;pointer={orbit:true,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY};view.setPointerCapture(e.pointerId);return;}const hits=modelRoot?ray.intersectObject(modelRoot,true):[],slot=hits.find(h=>h.object.userData.asrsSlots&&Number.isInteger(h.instanceId));if(slot&&$('seSlotEditor').childElementCount&&current()?.id===slot.object.parent?.userData.editorId){const c=slot.object.userData.asrsSlots[slot.instanceId];selectDamageSlot([c.row,c.col,c.layer,c.depth]);$('seSlotPicked').textContent=`${c.row}排 ${c.col}列 ${c.layer}层 ${c.depth}深 · ${c.state==='absent'?'不存在':'存在'}`;$('seSlotToggle').disabled=!canWrite;return;}const hit=hits.find(h=>{let owner=null;for(let o=h.object;o;o=o.parent){if(!o.visible)return false;if(o.userData.editorId)owner=o;}return !!owner;});let object=hit?.object;while(object&&!object.userData.editorId)object=object.parent;
-   if(object){const id=object.userData.editorId;if(e.shiftKey){if(selected.has(id))selected.delete(id);else selected.add(id);}else if(!selected.has(id))selected=new Set([id]);properties();if(canWrite&&editableSelection()&&selected.size&&['select','translate'].includes(toolMode))pointer={p,before:clone(documentData),positions:new Map(documentData.nodes.filter(n=>selected.has(n.id)).map(n=>[n.id,[...n.position]])),x:e.clientX,y:e.clientY};}
+   if(object){const id=object.userData.editorId;if(e.shiftKey){if(selected.has(id))selected.delete(id);else selected.add(id);}else if(!selected.has(id))selected=new Set([id]);properties();if(canWrite&&editableSelection()&&selected.size&&toolMode==='translate')pointer={p,before:clone(documentData),positions:new Map(documentData.nodes.filter(n=>selected.has(n.id)).map(n=>[n.id,[...n.position]])),x:e.clientX,y:e.clientY};}
    else{selected.clear();properties();if(inlinePanel)inlinePanel.hide();pointer={pan:true,p};}view.setPointerCapture(e.pointerId);
   };
   view.onpointermove=e=>{if(!pointer||gizmo?.dragging)return;if(pointer.orbit){if(Math.hypot(e.clientX-pointer.startX,e.clientY-pointer.startY)>4)rightDragged=true;if(mode==='3d'){angle-=(e.clientX-pointer.x)*.008;pitch=Math.max(.08,Math.min(1.5,pitch+(e.clientY-pointer.y)*.008));pointer.x=e.clientX;pointer.y=e.clientY;cameraView();}return;}const p=ground(e);if(!p)return;if(pointer.pan){target.add(pointer.p.clone().sub(p));cameraView();return;}const delta=p.clone().sub(pointer.p),snap=$('seSnap').checked?.25:0;for(const n of documentData.nodes){const start=pointer.positions.get(n.id);if(!start)continue;n.position=[start[0]+delta.x,start[1],start[2]+delta.z];if(snap){n.position[0]=Math.round(n.position[0]/snap)*snap;n.position[2]=Math.round(n.position[2]/snap)*snap;}groups.get(n.id)?.position.fromArray(n.position);}highlight();};
-  view.ondblclick=()=>{if(current())editObject(current().id);};view.onpointerup=()=>{if(gizmo?.dragging)return;if(pointer?.before){changed(pointer.before);properties();}pointer=null;};view.onpointercancel=()=>{if(pointer?.before){documentData=pointer.before;redraw();}pointer=null;};view.onwheel=e=>{e.preventDefault();span=Math.max(2,Math.min(3000,span*Math.exp(e.deltaY*.001)));cameraView();};
+  view.ondblclick=e=>{
+   if(e.target!==renderer.domElement)return;
+   const n=current();if(!n)return;
+   if(documentData.nodes.some(child=>child.parent_id===n.id))enterLevel(n.id);
+   else editObject(n.id);
+  };view.onpointerup=()=>{if(gizmo?.dragging)return;if(pointer?.before){changed(pointer.before);properties();}pointer=null;};view.onpointercancel=()=>{if(pointer?.before){documentData=pointer.before;redraw();}pointer=null;};view.onwheel=e=>{e.preventDefault();span=Math.max(2,Math.min(3000,span*Math.exp(e.deltaY*.001)));cameraView();};
  }
  /* 打开画布前先清场（2026-11-12 修「第一次打开闪一下旧画面」）
    ----------------------------------------------------------------------------
@@ -609,6 +614,7 @@ async function open(){if(disposed)return;connections.close();{const g=$('seGenGu
   const rack=asrsRacks.find(r=>r.id===Number($('seFactoryRack').value));
   if(!rack&&(warehouseOnly||$('seFactoryRack').value))throw Error('请选择已有立库，或在左侧新建立库。');
   const counts=roomCounts();
+  if(!warehouseOnly&&$('seDeviceCount').value==='')throw Error('请填写每个车间设备数');
   const document=warehouseOnly?{schema:1,name:rack.name,nodes:[]}:factoryScene({
    name:$('seFactoryName').value,industry:$('seIndustry').value,buildings:$('seBuildingCount').valueAsNumber,
    workshops:$('seWorkshopCount').valueAsNumber,devices:counts.reduce((a,b)=>a+b,0),counts,
@@ -618,6 +624,7 @@ async function open(){if(disposed)return;connections.close();{const g=$('seGenGu
    inlets:$('seInlets').valueAsNumber,outlets:$('seOutlets').valueAsNumber,length:$('seBeltLength').valueAsNumber,
    forklift:$('seForklift').checked,side:Number($('seDockSide').value)
   });
+  toolMode='select';
   await newScene(document,true);
   await setView('3d');
  }catch(e){$('seFactoryError').textContent=e.message;}finally{$('seFactoryCreate').disabled=false;}};

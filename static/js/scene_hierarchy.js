@@ -31,7 +31,7 @@ export function factoryScene({name,industry,buildings,workshops,devices,counts,f
    const row=Math.floor(index/columns),width=Math.min(columns,count-row*columns);
    const x=room.position[0]+(index%columns-(width-1)/2)*7.6;
    const z=room.position[2]+(row-(rows-1)/2)*Math.min(5,room.params.depth/rows);
-   const device=add(kind,templates[kind].name+(++serial),kind==='rack'?'rack':'device',room.id,[x,room.position[1]+.08,z]);
+   const device=add(kind,(kind==='device'?'设备':templates[kind].name)+' '+(++serial),kind==='rack'?'rack':'device',room.id,[x,room.position[1]+.08,z]);
    if(kind==='rack')Object.assign(device.params,{bays:2,layers:4});
   }
  });

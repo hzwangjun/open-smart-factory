@@ -8,9 +8,33 @@ function scopes(doc){
  const groups=[{id:'plant',name:'车间之间',nodes:rooms}];
  rooms.forEach((room,i)=>{
   const nodes=doc.nodes.filter(n=>n.parent_id===room.id&&['device','rack'].includes(n.navigation?.role));
-  groups.push({id:room.id,name:(i+1)+' · '+room.name.slice(0,45)+' 内设备',nodes});
+  groups.push({id:room.id,name:room.name.slice(0,45)+' · 设备工序 '+(i+1),nodes});
  });
  return groups;
+}
+
+// Longest path on the acyclic part puts parallel devices in separate rows.
+// A feedback loop is valid for rework. Keep its members in stable model order.
+function layout(ids,lines){
+ const state=new Map([...ids].map(id=>[id,{column:0,incoming:0,next:[]}]));
+ for(const edge of lines){
+  state.get(edge.source).next.push(edge.target);
+  state.get(edge.target).incoming++;
+ }
+ const queue=[...state.values()].filter(n=>n.incoming===0);
+ for(const n of queue)for(const id of n.next){
+  const child=state.get(id);
+  child.column=Math.max(child.column,n.column+1);
+  if(--child.incoming===0)queue.push(child);
+ }
+ const rows=new Map();
+ let tail=Math.max(...[...state.values()].map(n=>n.column));
+ for(const n of state.values()){
+  if(n.incoming)n.column=++tail;
+  n.row=rows.get(n.column)||0;
+  rows.set(n.column,n.row+1);
+ }
+ return state;
 }
 
 export function syncConnections(doc){
@@ -24,11 +48,12 @@ export function syncConnections(doc){
   if(!lines.length)continue;
   const used=new Set(lines.flatMap(e=>[e.source,e.target]));
   const diagram_id=group.name;
-  let col=0;
+  const positions=layout(used,lines);
   for(const n of group.nodes){
    if(!used.has(key(n)))continue;
+   const {column,row}=positions.get(key(n));
    nodes.push({id:key(n),type:group.id==='plant'?'step':'machine',label:n.name,
-    x:40+col++*216,y:60,w:168,h:64,diagram_id,src:'manual'});
+    x:40+column*240,y:60+row*100,w:168,h:64,diagram_id,src:'manual'});
   }
   for(const line of lines)edges.push({...line,diagram_id});
  }
