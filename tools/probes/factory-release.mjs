@@ -32,10 +32,44 @@ try{
   await page.goto(args.baseUrl+'/app/#twin_assets',{waitUntil:'networkidle'});
   await page.waitForSelector('#seRackList [data-rack]');
   assert.ok(await page.isVisible('#seNewRackQuick .se-tlabel'));
+  // Equal world geometry must remain equal at different depths in the editing view.
+  const debug=()=>page.evaluate(()=>window.__seDebug());
+  await click('[data-se-view="3d"]');
+  const v=(await debug()).viewport;
+  const building=page.locator('[data-se-kind="building"]');
+  if(!await building.isVisible())await click('[data-se-group="basic"] summary');
+  await page.mouse.move(v.cx,v.cy);
+  await page.mouse.wheel(0,650);
+  let first;
+  for(const [i,[x,y]] of [[.28,.52],[.70,.39]].entries()){
+    await building.hover();await page.mouse.down();
+    const px=v.left+v.width*x,py=v.top+v.height*y;
+    await page.mouse.move(px,py,{steps:12});await page.mouse.move(px,py);
+    await page.mouse.up();
+    await page.waitForFunction(count=>window.__seDebug().onScreen.length===count,i+1);
+    const state=await debug();
+    assert.deepEqual(state.viewport,v);
+    assert.equal(Number(await page.inputValue('#seY')),0);
+    first??=state.onScreen[0];
+    assert.deepEqual(state.onScreen[0],first);
+    assert.equal(state.onScreen[i].px,first.px);
+    assert.deepEqual(state.onScreen[i].bbox,first.bbox);
+    assert.ok(Math.abs(state.onScreen[i].cx-px)<6);
+  }
+  await shot('equal-buildings');
+  const panX=v.left+v.width*.46,panY=v.top+115;
+  await page.mouse.move(panX,panY);await page.mouse.down();
+  for(let i=1;i<=5;i++){
+    await page.mouse.move(panX+12*i,panY);
+    assert.ok(Math.abs((await debug()).onScreen[0].cx-first.cx-12*i)<.3,'平移应逐步跟随鼠标');
+  }
+  await page.mouse.up();
   await click('#seNewRackQuick');
   await click('#seFactoryCancel');
   await click('#seNew');
   await page.fill('#seFactoryName','示例智慧工厂');
+  await click('#sePlantFields details summary');
+  await page.fill('#seRoomCount1','4');
   await page.selectOption('#seFactoryRack',{index:1});
   const rack=Number(await page.inputValue('#seFactoryRack'));
   await shot('setup');
@@ -48,6 +82,10 @@ try{
   const nodes=before.document.nodes;
   assert.ok(nodes.some(n=>n.kind==='building'));
   assert.ok(nodes.some(n=>n.kind==='conveyor'));
+  const rooms=nodes.filter(n=>n.navigation?.role==='workshop');
+  assert.deepEqual(rooms.map(room=>nodes.filter(n=>n.parent_id===room.id).length),[3,4]);
+  const store=nodes.find(n=>n.asrs_rack_id===rack);
+  for(const kind of ['asrs_gate','conveyor'])assert.equal(nodes.filter(n=>n.kind===kind&&n.parent_id===store.id).length,2);
   assert.equal(nodes.filter(n=>n.asrs_rack_id===rack).length,1);
   for(const view of ['2d','2.5d','3d']){
     await click('[data-se-view="'+view+'"]');
@@ -69,6 +107,22 @@ try{
   await Promise.all([update(),click('#seUndo')]);
   assert.deepEqual((await draft()).document.nodes.map(n=>n.id),nodes.map(n=>n.id));
   assert.ok(await page.isHidden('#seInspector'),'撤销后不应保留已移除立库的属性栏');
+  await click('#seConnect');
+  const link=async(i,j)=>{
+    await page.locator('#seFlowBoard [data-from]').nth(i).click();
+    assert.ok(await page.locator('#seFlowBoard [data-to]').nth(i).isDisabled());
+    await page.locator('#seFlowBoard [data-to]').nth(j).click();
+  };
+  await link(0,1);
+  await page.selectOption('#seScope',rooms[1].id);
+  await link(0,1);await link(1,2);await link(1,3);
+  await click('#seFlowList button');
+  assert.equal(await page.locator('#seFlowList button').count(),2);
+  await Promise.all([update(),click('#seUndo')]);
+  assert.equal(await page.locator('#seFlowList button').count(),3);
+  assert.equal((await draft()).document.process.elements.edges.length,4);
+  await shot('connections');
+  await click('#seFlowClose');
   await click('#seCompile');
   await page.waitForSelector('#releaseNow:enabled',{timeout:45000});
   await click('#releaseTarget [data-choice="both"]');
@@ -87,6 +141,15 @@ try{
     await page.waitForSelector('[data-imported-active="1"] #wsImportedScene canvas');
     if(root)for(const id of ['#wsTwinCanvas','#wsTwin3dCanvas'])assert.ok(await page.isHidden(id));
     await shot(target);
+    if(target==='twin'){
+      assert.equal(live.version.scene_document.process.elements.edges.length,4);
+      await click('#btnTopology');
+      await page.waitForFunction(()=>window.__twinTopoDebug?.().routes?.length===2);
+      const topology=await page.evaluate(()=>window.__twinTopoDebug());
+      assert.deepEqual(topology.routes.map(r=>r.edges).sort(),[1,3]);
+      assert.ok(topology.routes.every(r=>!r.dead&&!r.badCoords));
+      await shot('topology');
+    }
   }
   assert.deepEqual(errors,[]);
   console.log('PASS factory release, undo, 3 views, twin and warehouse roots');
