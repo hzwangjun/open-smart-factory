@@ -78,7 +78,7 @@
 .scene-editor .se-hint{font-size:10px;line-height:1.5;padding:7px 12px;background:var(--panel-2);color:var(--text-3)}
 
 /* 画布底部只保留当前视图可用的编辑工具。 */
-.scene-editor .se-center .se-transform-tools,.scene-editor .se-center .se-map-tools{top:auto;bottom:14px;left:50%;transform:translateX(-50%);flex-wrap:nowrap;max-width:calc(100% - 32px);z-index:5}
+.scene-editor .se-center .se-transform-tools,.scene-editor .se-center .se-map-tools{top:auto;bottom:14px;left:50%;transform:translateX(-50%);flex-wrap:nowrap;width:max-content;white-space:nowrap;overflow-x:auto;max-width:calc(100% - 32px);z-index:5}
 .scene-editor .se-transform-tools[hidden],.scene-editor .se-map-tools[hidden]{display:none!important}
 .scene-editor .se-map-tools [data-map-tool="Point"],.scene-editor .se-map-tools [data-map-tool="LineString"],.scene-editor .se-map-tools [data-map-tool="Polygon"],.scene-editor .se-map-tools [data-map-tool="Rectangle"]{display:none}
 .scene-editor .se-map-tools button[hidden]{display:none}

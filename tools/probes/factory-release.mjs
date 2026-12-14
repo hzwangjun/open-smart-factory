@@ -62,8 +62,13 @@ try{
   await Promise.all([update(),second.click()]);
   assert.equal(await page.inputValue('#seProject'),asset);
   assert.equal((await draft()).document.nodes.length,nodes.length+1);
+  await page.waitForSelector('#seInspector:visible');
+  await second.click();
+  await page.waitForFunction(()=>document.getElementById('seNotice').textContent.includes('当前场景已包含这座立库'));
+  assert.equal((await draft()).document.nodes.length,nodes.length+1);
   await Promise.all([update(),click('#seUndo')]);
   assert.deepEqual((await draft()).document.nodes.map(n=>n.id),nodes.map(n=>n.id));
+  assert.ok(await page.isHidden('#seInspector'),'撤销后不应保留已移除立库的属性栏');
   await click('#seCompile');
   await page.waitForSelector('#releaseNow:enabled',{timeout:45000});
   await click('#releaseTarget [data-choice="both"]');
