@@ -28,12 +28,20 @@ export function mountSlotEditor(host, spec, exclusions, onChange, onSelect = () 
     grid.setAttribute('aria-label', '分层格口网格');
     for (let r = 1; r <= rows; r++) {
       const row = document.createElement('div'); row.style.cssText = 'display:flex;gap:3px;align-items:center;';
-      const name = document.createElement('span'); name.textContent = r + '排'; row.append(name);
+      const name = document.createElement('span'); name.style.whiteSpace = 'nowrap'; name.textContent = r + '排'; row.append(name);
       for (let c = 1; c <= cols; c++) {
         const id = key(r, c), btn = document.createElement('button'); btn.type = 'button';
         btn.textContent = String(c); btn.setAttribute('aria-label', `${r}排 ${c}列 ${layer}层 ${depth}深 · ${absent.has(id) ? '不存在' : '存在'}`);
         btn.setAttribute('aria-pressed', String(selected.has(id)));
-        btn.style.cssText = `min-width:28px;padding:3px;border:1px solid ${selected.has(id) ? 'var(--color-primary, #625bff)' : 'var(--color-base-300, #cbd5e1)'};background:${absent.has(id) ? '#9ca3af' : 'var(--color-base-100, #fff)'};`;
+        btn.style.cssText = 'min-width:28px;padding:3px;border:1px solid var(--line);background:var(--panel-2);color:var(--text)';
+        if (absent.has(id)) {
+          btn.style.color = 'var(--text-3)';
+          btn.style.textDecoration = 'line-through';
+        }
+        if (selected.has(id)) {
+          btn.style.borderColor = 'var(--accent)';
+          btn.style.boxShadow = 'inset 0 0 0 1px var(--accent)';
+        }
         btn.onclick = () => { selected.has(id) ? selected.delete(id) : selected.add(id); onSelect(selected.size === 1 ? [...selected][0].split(',').map(Number) : null); draw(); };
         row.append(btn);
       }

@@ -118,6 +118,7 @@
 .scene-editor .se-live-link { font-size:12px; color:var(--info, #3b82f6); text-decoration:none; }
 .scene-editor .se-live-link:hover, .scene-editor .se-live-link:focus-visible { text-decoration:underline; }
 
+.scene-editor .se-gis-map{isolation:isolate}
 .scene-editor .se-slot-canvas-panel{position:absolute;z-index:8;inset:20px;overflow:auto;padding:16px;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius-card,8px);box-shadow:var(--shadow-lg,0 8px 24px rgba(0,0,0,.14))}.scene-editor .se-slot-canvas-panel[hidden]{display:none}.scene-editor .se-slot-canvas-panel #seSlotEditor>div[aria-label]{max-height:calc(100vh - 340px)!important}
 .scene-editor #seSlotWorkspace .row{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
 .scene-editor .se-body[data-inspector-open="true"] .se-slot-canvas-panel{right:306px}

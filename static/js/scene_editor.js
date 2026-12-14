@@ -632,7 +632,7 @@ async function open(){if(disposed)return;connections.close();{const g=$('seGenGu
    await setView('2d');
    const open=$('seSlotEditorOpen');
    open.closest('details').open=true;
-   open.scrollIntoView({block:'nearest'});
+   inspector.scrollTop+=open.getBoundingClientRect().top-inspector.getBoundingClientRect().top-80;
    open.click();
   }else await setView('3d');
  }catch(e){$('seFactoryError').textContent=e.message;}finally{$('seFactoryCreate').disabled=false;}};
