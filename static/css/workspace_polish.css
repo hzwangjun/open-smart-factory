@@ -230,3 +230,14 @@
 .scene-editor #seRackList{max-height:240px;overflow:auto}
 .scene-editor #seRackList button strong{white-space:normal;overflow-wrap:anywhere}
 .scene-editor .se-body[data-inspector-open="true"] .se-canvas-notice.error{display:block}
+
+#seFactoryDialog{width:min(480px,92vw);max-height:88vh;overflow:auto}
+#seFactoryDialog [hidden]{display:none!important}
+#seFactoryDialog .se-model-kind{display:flex;gap:4px;margin:12px 0}
+#seFactoryDialog .se-model-kind button{flex:1}
+#seFactoryDialog .se-model-kind [aria-pressed=true]{color:var(--accent);border-color:var(--accent);background:var(--panel-2)}
+#seFactoryDialog details{margin:8px 0}
+#seFactoryDialog summary{cursor:pointer;color:var(--text-2)}
+#seFactoryDialog .muted{line-height:1.6;margin:8px 0}
+#seFactoryDialog #seRoomNumbers{max-height:170px;overflow:auto}
+#seFactoryDialog #seDockFields{padding:12px;background:var(--panel-2);border-radius:8px}

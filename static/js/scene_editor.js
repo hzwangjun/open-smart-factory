@@ -507,12 +507,51 @@ async function open(){if(disposed)return;{const g=$('seGenGuide');if(g){clearTim
  async function tool(kind){try{await save();await onTool(kind);}catch(e){say(e.message,true);}}
  async function projects(){const data=await call(api+'/editor/projects/');$('seProject').innerHTML='<option value="">新建场景</option>'+data.items.map(a=>`<option value="${a.id}">${esc(a.name)}${a.is_staging?' · 草稿':''}</option>`).join('');$('seProject').value=asset||'';$('seDeleteProject').disabled=!asset||!canWrite;}
  $('seProject').onchange=async()=>{const id=$('seProject').value;if(id==='__delete__'){$('seProject').value=asset||'';$('seDeleteProject').click();return;}try{await save();await onProject(id);await open();}catch(e){$('seProject').value=asset||'';say(e.message,true);}};
- $('seNew').onclick=()=>{if(!canWrite)return;
+ let warehouseOnly=false;
+ function roomCounts(){return Array.from($('seRoomNumbers').querySelectorAll('input'),el=>el.valueAsNumber);}
+ function plantSummary(){
+  const counts=roomCounts();
+  $('seFactorySummary').textContent=counts.length+' 个车间 · '+counts.reduce((a,b)=>a+(b||0),0)+' 台设备 · 按车间自动排布';
+ }
+ function roomFields(reset=false){
+  const count=$('seWorkshopCount').valueAsNumber,box=$('seRoomNumbers');
+  const previous=reset?[]:roomCounts();
+  box.replaceChildren();
+  if(Number.isInteger(count)&&count>=1&&count<=48){
+   $('seBuildingCount').value=Math.max(Math.ceil(count/6),Math.min(count,Number($('seBuildingCount').value)));
+   for(let i=0;i<count;i++){
+    const label=document.createElement('label'),input=$('seDeviceCount').cloneNode(false);
+    label.textContent='车间 '+(i+1);input.id='seRoomCount'+i;input.autocomplete='off';
+    input.value=previous[i]??$('seDeviceCount').value;label.append(input);box.append(label);
+   }
+  }
+  plantSummary();
+ }
+ $('seDeviceCount').oninput=()=>roomFields(true);
+ $('seWorkshopCount').oninput=()=>roomFields();
+ $('seRoomNumbers').oninput=plantSummary;
+ function dockSummary(){
+  const r=asrsRacks.find(r=>r.id===Number($('seFactoryRack').value));
+  $('seDockFields').hidden=!r;
+  $('seRackSummary').textContent=r?[r.cols+' 列',r.rows+' 排',r.levels+' 层',r.depths+' 深'].join(' · '):'';
+ }
+ function modelKind(warehouse){
+  warehouseOnly=warehouse;
   const picker=$('seFactoryRack'),previous=picker.value;
-  picker.replaceChildren(new Option('仅生成工厂',''));
+  picker.replaceChildren(new Option(warehouse?'请选择已有立库':'不配套立库',''));
   for(const rack of asrsRacks)picker.add(new Option(rack.name,rack.id));
-  picker.value=previous;
-  $('seFactoryDialog').classList.remove('rack-only');$('seWarehouseSetup').hidden=true;$('seFactoryDialog').querySelector('h3').textContent='新建工厂场景';$('seFactoryError').textContent='';loadRackTypeChoices();$('seFactoryDialog').showModal();};
+  picker.value=previous||(warehouse&&asrsRacks[0]?.id)||'';
+  $('sePlantFields').hidden=$('seExistingSource').hidden=warehouse;
+  $('seFactoryError').textContent=warehouse&&!asrsRacks.length?'请先在左侧「智能立库」新建立库。':'';
+  $('seFactoryDialog').querySelector('h3').textContent='新建场景';
+  for(const b of root.querySelectorAll('[data-model]'))b.setAttribute('aria-pressed',String((b.dataset.model==='warehouse')===warehouse));
+  dockSummary();
+ }
+ for(const b of root.querySelectorAll('[data-model]'))b.onclick=()=>modelKind(b.dataset.model==='warehouse');
+ $('seFactoryRack').onchange=dockSummary;
+ $('seNew').onclick=()=>{if(!canWrite)return;
+  $('seFactoryDialog').classList.remove('rack-only');$('seWarehouseSetup').hidden=true;
+  roomFields();modelKind(false);loadRackTypeChoices();$('seFactoryDialog').showModal();};
  /* 「新建立库」快捷入口（2026-11-12）：一条路径直达参数表单。
     为什么不是"再做一个新建对话框"：新建立库的字段与「新建场景 → 仓库」里那一组
     是同一组，再做一份就是第二套字段与第二套校验。这里只负责**把已有面板打开并
@@ -521,7 +560,7 @@ async function open(){if(disposed)return;{const g=$('seGenGuide');if(g){clearTim
     `#seNewRackDetails.open` 为 true、焦点在 `#seNewRackName`。 */
  $('seNewRackQuick').onclick=()=>{if(!canWrite){say('当前账号没有编辑权限',true);return;}$('seFactoryError').textContent='';$('seNewRackError').textContent='';loadRackTypeChoices();$('seFactoryDialog').classList.add('rack-only');$('seFactoryDialog').querySelector('h3').textContent='新建立库';$('seWarehouseSetup').hidden=false;$('seNewRackDetails').open=true;$('seFactoryDialog').showModal();requestAnimationFrame(()=>$('seNewRackName').focus());};
  $('seFactoryCancel').onclick=()=>$('seFactoryDialog').close();
- $('seIndustry').addEventListener('change',()=>{const warehouse=$('seIndustry').value==='warehouse';$('seWarehouseSetup').hidden=true;$('seDeviceCountLabel').textContent=warehouse?'示意货架数量':'设备总数';});$('seRackSetup').onclick=()=>{$('seFactoryDialog').close();$('seRackFrame').src='/app/asrs-3d/';$('seRackDialog').showModal();};$('seRackClose').onclick=()=>$('seRackDialog').close();$('seRackDialog').addEventListener('close',()=>{$('seRackFrame').removeAttribute('src');$('seFactoryDialog').showModal();});
+ $('seRackSetup').onclick=()=>{$('seFactoryDialog').close();$('seRackFrame').src='/app/asrs-3d/';$('seRackDialog').showModal();};$('seRackClose').onclick=()=>$('seRackDialog').close();$('seRackDialog').addEventListener('close',()=>{$('seRackFrame').removeAttribute('src');$('seFactoryDialog').showModal();});
  /* ---------- 缺陷 3：新建场景后必须"看得见东西"，并且说清下一步 ----------
     实测（2026-10-29 走查）：用「新建场景」生成 11 个元素（厂区 / 楼栋 / 楼层 /
     2 车间 / 6 设备）之后，画布上只有一块 56×48 米的楼板；__seDebug 读数：
@@ -548,8 +587,8 @@ async function open(){if(disposed)return;{const g=$('seGenGuide');if(g){clearTim
   history.push(before);if(history.length>40)history.shift();redo=[];buttons();
   const count=role=>document.nodes.filter(n=>n.navigation?.role===role).length,devices=count('device')+count('rack'),firstRoom=document.nodes.find(n=>n.navigation?.role==='workshop');
   if(overview)fit();else if(firstRoom)enterLevel(firstRoom.id);else fit();properties();await save();await projects();
-  showGuide(`已生成 ${count('building')} 栋楼 / ${count('workshop')} 个车间 / ${devices} 台设备。双击楼栋可进入内部编辑${overview?'' : `（已先带你看「${firstRoom?.name||''}」）`}`);
-  say('场景已生成。双击楼栋可在楼层和车间之间切换，选择设备配置数据；尺寸为通用示意，请按现场调整。');}$('seFactoryDialog').close();}
+  showGuide(!count('building')?'已生成立库和出入口。选中立库可查看库位配置。':`已生成 ${count('building')} 栋楼 / ${count('workshop')} 个车间 / ${devices} 台设备。双击楼栋可进入内部编辑${overview?'' : `（已先带你看「${firstRoom?.name||''}」）`}`);
+  say('已生成场景草稿。选中设备可关联数据。');}$('seFactoryDialog').close();}
  $('seFactoryBlank').onclick=()=>newScene(null).catch(e=>$('seFactoryError').textContent=e.message);
  $('seNewRackCreate').onclick=async()=>{const btn=$('seNewRackCreate'),error=$('seNewRackError'),name=$('seNewRackName').value.trim(),code=$('seNewRackCode').value.trim(),zone=$('seNewRackZone').value.trim();if(!name||!code||!zone){error.textContent='请填写立库名称、编码和库位编码前缀';return;}if(!$('seNewRackKind').value){error.textContent='请选择立库类型';return;}if(gisTools.activeLayer()?.locked||documentData.nodes.length>=256){error.textContent='请解锁当前图层或检查场景容量。';return;}
   btn.disabled=true;let rack;try{const payload={name,library:code,zone,short:zone,type_code:$('seNewRackKind').value,cols:Number($('seNewRackCols').value),rows:Number($('seNewRackRows').value),levels:Number($('seNewRackLevels').value),depths:Number($('seNewRackDepths').value),aisles:Number($('seNewRackAisles').value),w:Number($('seNewRackW').value),d:Number($('seNewRackD').value),h:Number($('seNewRackH').value),rack_depth_mm:Number($('seNewRackDepthMm').value),aisle_width_mm:Number($('seNewRackAisleWidthMm').value)};
@@ -562,14 +601,22 @@ async function open(){if(disposed)return;{const g=$('seGenGuide');if(g){clearTim
  $('seExistingFactory').onclick=async()=>{const button=$('seExistingFactory');button.disabled=true;$('seFactoryError').textContent='';try{const data=await call(api+'/editor/site-draft/?factory=1');await newScene(data.document,true);say(data.warnings?.join('；')||'已生成厂区草稿，不修改实际区域和设备。');}catch(e){$('seFactoryError').textContent=e.message;}finally{button.disabled=false;}};
  $('seExistingFloor').closest('details').addEventListener('toggle',async e=>{if(!e.currentTarget.open)return;const select=$('seExistingFloor');select.replaceChildren(new Option('正在读取楼层…',''));try{const data=await call('/api/v1/mdm/site/tree/');select.replaceChildren(new Option('请选择楼层',''));for(const b of data.buildings||[])for(const f of b.floors||[])if(f.id)select.add(new Option((b.name||b.code)+' · '+(f.name||String(f.level+1)+'F'),String(f.id)));if(select.options.length===1)$('seFactoryError').textContent='没有可选择的楼层，请检查空间数据与权限。';}catch(err){select.replaceChildren(new Option('读取失败，请重新展开重试',''));$('seFactoryError').textContent=err.message;}});
  $('seExistingCreate').onclick=async()=>{const id=$('seExistingFloor').value;if(!id){$('seFactoryError').textContent='请选择楼层';return;}const button=$('seExistingCreate');button.disabled=true;$('seFactoryError').textContent='';try{const data=await call(api+'/editor/site-draft/?floor_id='+encodeURIComponent(id));await newScene(data.document);if(data.warnings?.length)say(data.warnings.join('；'));else say('已根据现有楼层创建草稿，关联可见设备；调整画布不会修改设备或区域资料。');}catch(e){$('seFactoryError').textContent=e.message;}finally{button.disabled=false;}};
- $('seFactoryCreate').onclick=async()=>{try{$('seFactoryCreate').disabled=true;const document=factoryScene({name:$('seFactoryName').value,industry:$('seIndustry').value,buildings:Number($('seBuildingCount').value),workshops:Number($('seWorkshopCount').value),devices:Number($('seDeviceCount').value),floors:Number($('seFloorCount').value),floorHeight:Number($('seFloorHeight').value)},templates,uuid);const rackId=Number($('seFactoryRack').value);
-  if(rackId){
-   const rack=asrsRacks.find(r=>r.id===rackId);
-   if(!rack)throw Error('所选立库已不可用，请重新选择。');
-   addWarehouseWing(document,rack,rackParams(rack),templates,uuid);
-  }
+ $('seFactoryCreate').onclick=async()=>{try{
+  $('seFactoryCreate').disabled=true;
+  const rack=asrsRacks.find(r=>r.id===Number($('seFactoryRack').value));
+  if(!rack&&(warehouseOnly||$('seFactoryRack').value))throw Error('请选择已有立库，或在左侧新建立库。');
+  const counts=roomCounts();
+  const document=warehouseOnly?{schema:1,name:rack.name,nodes:[]}:factoryScene({
+   name:$('seFactoryName').value,industry:$('seIndustry').value,buildings:$('seBuildingCount').valueAsNumber,
+   workshops:$('seWorkshopCount').valueAsNumber,devices:counts.reduce((a,b)=>a+b,0),counts,
+   floors:$('seFloorCount').valueAsNumber,floorHeight:$('seFloorHeight').valueAsNumber
+  },templates,uuid);
+  if(rack)addWarehouseWing(document,rack,rackParams(rack),templates,uuid,{
+   inlets:$('seInlets').valueAsNumber,outlets:$('seOutlets').valueAsNumber,length:$('seBeltLength').valueAsNumber,
+   forklift:$('seForklift').checked,side:Number($('seDockSide').value)
+  });
   await newScene(document,true);
-  if(rackId)await setView('3d');
+  await setView('3d');
  }catch(e){$('seFactoryError').textContent=e.message;}finally{$('seFactoryCreate').disabled=false;}};
 
  /* ---------- 左栏：组件搜索 + 折叠记忆（2026-10-28 按 draw.io 重排）----------
