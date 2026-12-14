@@ -25,3 +25,39 @@ export function factoryScene({name,industry,buildings,workshops,devices,floors=1
  for(let d=0;d<devices;d++){const room=rooms[d%rooms.length],index=Math.floor(d/rooms.length),count=Math.ceil((devices-d%rooms.length)/rooms.length),columns=Math.min(3,count),depth=room.params.depth,rows=Math.ceil(count/columns);const device=add(kind,`${templates[kind].name}${d+1}`,kind==='rack'?'rack':'device',room.id,[room.position[0]+(index%columns-(columns-1)/2)*7,room.position[1]+.08,room.position[2]+(Math.floor(index/columns)-(rows-1)/2)*Math.min(5,depth/(rows+1))]);if(kind==='rack')Object.assign(device.params,{bays:2,layers:4});}
  return {schema:1,name:name.trim(),nodes};
 }
+
+// Append a separate warehouse bay to a freshly generated site. All dimensions
+// are in metres. The material-handling equipment is illustrative and unbound.
+export function addWarehouseWing(doc,rack,params,templates,uuid){
+ const site=doc.nodes.find(n=>n.navigation?.role==='site');
+ const width=site.params.width*(site.scale?.[0]||1);
+ const depth=site.params.depth*(site.scale?.[2]||1);
+ const rackWidth=params.cols*params.bay_width;
+ const rackDepth=params.rows*params.row_depth+(params.rows-1)*params.aisle_width;
+ const extra=rackWidth+10, fullWidth=width+extra, fullDepth=Math.max(depth,rackDepth+24);
+ const scale=Math.max(1,fullWidth/200,fullDepth/200);
+ site.params.width=fullWidth/scale;site.params.depth=fullDepth/scale;
+ site.scale=[scale,scale,scale];site.position[1]=-site.params.height*scale;
+ for(const node of doc.nodes)if(node!==site)node.position[0]-=extra/2;
+ const x=width/2,z=0;
+ function place(kind,name,role,position,overrides){
+  const spec=templates[kind];
+  const defaults=Object.fromEntries(Object.entries(spec.params).map(([k,v])=>[k,v[0]]));
+  const node={id:uuid(),kind,name,parent_id:site.id,navigation:{role},position,rotation:0,
+   color:spec.color,params:{...defaults,...overrides},binding:null};
+  doc.nodes.push(node);
+  return node;
+ }
+ const store=place('asrs',rack.name,'storage_zone',[x,0,z],params);
+ store.asrs_rack_id=rack.id;store.asrs_revision=rack.revision;
+ const front=rackDepth/2;
+ place('conveyor','示例入库输送线','device',[x,0,front+2],{length:Math.min(18,Math.max(4,rackWidth))});
+ place('forklift','示例叉车','device',[x+1,0,front+6],{});
+ if(rack.kind==='stacker'&&params.rows>1&&params.aisle_width>=.9&&rackWidth>=2){
+  const lane=(1-params.rows/2)*(params.row_depth+params.aisle_width);
+  place('stacker','示例堆垛机','device',[x-rackWidth/4,0,lane],{
+   width:Math.min(2,rackWidth/2),depth:Math.min(1,params.aisle_width*.54),
+   height:Math.min(20,Math.max(3,rack.h*.92))});
+ }
+ if(doc.nodes.length>256)throw Error('场景超过 256 个组件，请减少设备或分楼层生成。');
+}

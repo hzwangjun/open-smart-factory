@@ -6940,9 +6940,9 @@
           <div class="pd-body">
             <p class="hint" x-show="!prodDetail.versions || !prodDetail.versions.revisions.length">尚未建立产品版本；点「管理版本与方案」建档。</p>
             <div x-show="prodDetail.versions && prodDetail.versions.revisions.length">
-              <span class="hint">产品版本 </span><b x-text="prodDetail.versions.revisions.length"></b>
-              <span class="hint">　·　生产方案 </span><b x-text="prodDetail.versions.plans ? prodDetail.versions.plans.length : 0"></b>
-              <span class="badge ok" x-show="prodDetail.versions.plans && prodDetail.versions.plans.some(p => p.state === 'confirmed')">有已确认方案</span>
+              <span class="hint">产品版本 </span><b x-text="prodDetail.versions?.revisions?.length"></b>
+              <span class="hint">　·　生产方案 </span><b x-text="prodDetail.versions?.plans ? prodDetail.versions.plans.length : 0"></b>
+              <span class="badge ok" x-show="prodDetail.versions?.plans && prodDetail.versions.plans.some(p => p.state === 'confirmed')">有已确认方案</span>
             </div>
           </div>
         </section>

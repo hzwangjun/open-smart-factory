@@ -4,7 +4,7 @@ import {GLTFLoader} from '../vendor/three/addons/loaders/GLTFLoader.js';
 import {makeRackSlots} from '/static/js/asrs_slots_overlay.js';
 import {mountSlotEditor} from '/static/js/asrs_slot_editor.js';
 import {call,esc} from './runtime_client.js';
-import {levelRoles,descendants,ordered,duplicateNodes,moveDescendants,factoryScene} from './scene_hierarchy.js';
+import {addWarehouseWing,levelRoles,descendants,ordered,duplicateNodes,moveDescendants,factoryScene} from './scene_hierarchy.js';
 import {levelNavigator} from './level_navigator.js';
 import {gisEditor} from './scene_gis_editor.js';
 import {deviceControlPanel} from './device_control_panel.js';
@@ -487,7 +487,12 @@ async function open(){if(disposed)return;{const g=$('seGenGuide');if(g){clearTim
  async function tool(kind){try{await save();await onTool(kind);}catch(e){say(e.message,true);}}
  async function projects(){const data=await call(api+'/editor/projects/');$('seProject').innerHTML='<option value="">新建场景</option>'+data.items.map(a=>`<option value="${a.id}">${esc(a.name)}${a.is_staging?' · 草稿':''}</option>`).join('');$('seProject').value=asset||'';$('seDeleteProject').disabled=!asset||!canWrite;}
  $('seProject').onchange=async()=>{const id=$('seProject').value;if(id==='__delete__'){$('seProject').value=asset||'';$('seDeleteProject').click();return;}try{await save();await onProject(id);await open();}catch(e){$('seProject').value=asset||'';say(e.message,true);}};
- $('seNew').onclick=()=>{if(!canWrite)return;$('seFactoryDialog').classList.remove('rack-only');$('seWarehouseSetup').hidden=true;$('seFactoryDialog').querySelector('h3').textContent='新建工厂场景';$('seFactoryError').textContent='';loadRackTypeChoices();$('seFactoryDialog').showModal();};
+ $('seNew').onclick=()=>{if(!canWrite)return;
+  const picker=$('seFactoryRack'),previous=picker.value;
+  picker.replaceChildren(new Option('仅生成工厂',''));
+  for(const rack of asrsRacks)picker.add(new Option(rack.name,rack.id));
+  picker.value=previous;
+  $('seFactoryDialog').classList.remove('rack-only');$('seWarehouseSetup').hidden=true;$('seFactoryDialog').querySelector('h3').textContent='新建工厂场景';$('seFactoryError').textContent='';loadRackTypeChoices();$('seFactoryDialog').showModal();};
  /* 「新建立库」快捷入口（2026-11-12）：一条路径直达参数表单。
     为什么不是"再做一个新建对话框"：新建立库的字段与「新建场景 → 仓库」里那一组
     是同一组，再做一份就是第二套字段与第二套校验。这里只负责**把已有面板打开并
@@ -536,7 +541,15 @@ async function open(){if(disposed)return;{const g=$('seGenGuide');if(g){clearTim
  $('seExistingFactory').onclick=async()=>{const button=$('seExistingFactory');button.disabled=true;$('seFactoryError').textContent='';try{const data=await call(api+'/editor/site-draft/?factory=1');await newScene(data.document,true);say(data.warnings?.join('；')||'已生成厂区草稿，不修改实际区域和设备。');}catch(e){$('seFactoryError').textContent=e.message;}finally{button.disabled=false;}};
  $('seExistingFloor').closest('details').addEventListener('toggle',async e=>{if(!e.currentTarget.open)return;const select=$('seExistingFloor');select.replaceChildren(new Option('正在读取楼层…',''));try{const data=await call('/api/v1/mdm/site/tree/');select.replaceChildren(new Option('请选择楼层',''));for(const b of data.buildings||[])for(const f of b.floors||[])if(f.id)select.add(new Option((b.name||b.code)+' · '+(f.name||String(f.level+1)+'F'),String(f.id)));if(select.options.length===1)$('seFactoryError').textContent='没有可选择的楼层，请检查空间数据与权限。';}catch(err){select.replaceChildren(new Option('读取失败，请重新展开重试',''));$('seFactoryError').textContent=err.message;}});
  $('seExistingCreate').onclick=async()=>{const id=$('seExistingFloor').value;if(!id){$('seFactoryError').textContent='请选择楼层';return;}const button=$('seExistingCreate');button.disabled=true;$('seFactoryError').textContent='';try{const data=await call(api+'/editor/site-draft/?floor_id='+encodeURIComponent(id));await newScene(data.document);if(data.warnings?.length)say(data.warnings.join('；'));else say('已根据现有楼层创建草稿，关联可见设备；调整画布不会修改设备或区域资料。');}catch(e){$('seFactoryError').textContent=e.message;}finally{button.disabled=false;}};
- $('seFactoryCreate').onclick=async()=>{try{$('seFactoryCreate').disabled=true;const document=factoryScene({name:$('seFactoryName').value,industry:$('seIndustry').value,buildings:Number($('seBuildingCount').value),workshops:Number($('seWorkshopCount').value),devices:Number($('seDeviceCount').value),floors:Number($('seFloorCount').value),floorHeight:Number($('seFloorHeight').value)},templates,uuid);await newScene(document,true);}catch(e){$('seFactoryError').textContent=e.message;}finally{$('seFactoryCreate').disabled=false;}};
+ $('seFactoryCreate').onclick=async()=>{try{$('seFactoryCreate').disabled=true;const document=factoryScene({name:$('seFactoryName').value,industry:$('seIndustry').value,buildings:Number($('seBuildingCount').value),workshops:Number($('seWorkshopCount').value),devices:Number($('seDeviceCount').value),floors:Number($('seFloorCount').value),floorHeight:Number($('seFloorHeight').value)},templates,uuid);const rackId=Number($('seFactoryRack').value);
+  if(rackId){
+   const rack=asrsRacks.find(r=>r.id===rackId);
+   if(!rack)throw Error('所选立库已不可用，请重新选择。');
+   addWarehouseWing(document,rack,rackParams(rack),templates,uuid);
+  }
+  await newScene(document,true);
+  if(rackId)await setView('3d');
+ }catch(e){$('seFactoryError').textContent=e.message;}finally{$('seFactoryCreate').disabled=false;}};
 
  /* ---------- 左栏：组件搜索 + 折叠记忆（2026-10-28 按 draw.io 重排）----------
     一个搜索框同时筛「基础组件」和「工业模型」：原来搜索框只在工业模型分组里，

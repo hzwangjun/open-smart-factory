@@ -684,3 +684,8 @@ html.screen-standalone.screen-light > body { background: #eef2f8; }
 
 #wmsScreen[data-imported-active="1"] #wsTwinLabel{display:none}
 #wmsScreen .ws-component-data{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5;font-size:11px;border-top:1px solid var(--w-line);padding-top:10px}
+
+/* A published scene and the fallback are mutually exclusive, including during resize. */
+#wmsScreen[data-imported-active="1"] #wsTwinCanvas,
+#wmsScreen[data-imported-active="1"] #wsTwin3dCanvas{visibility:hidden;pointer-events:none}
+#wmsScreen[data-imported-active="1"] #wsImportedScene{bottom:86px}
