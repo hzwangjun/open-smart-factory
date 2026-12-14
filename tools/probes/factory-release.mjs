@@ -73,7 +73,12 @@ try{
   await page.selectOption('#seFactoryRack',{index:1});
   const rack=Number(await page.inputValue('#seFactoryRack'));
   await shot('setup');
-  await click('#seFactoryCreate');
+  // The previous scene is already in 3D. Wait for this new draft to finish saving.
+  await Promise.all([
+    page.waitForResponse(r=>r.url().endsWith('/editor/drafts/')&&r.request().method()==='POST'&&r.ok()),
+    click('#seFactoryCreate')
+  ]);
+  await page.waitForSelector('#seFactoryDialog',{state:'hidden'});
   await page.waitForSelector('[data-se-view="3d"][aria-pressed="true"]');
   const asset=await page.inputValue('#seProject');
   assert.ok(Number(asset)>0);
