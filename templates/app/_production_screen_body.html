@@ -1,18 +1,20 @@
 {% comment %}
-  生产总览 —— 内容本体（SPA 内嵌页与独立页共用这一份）
+  生产总览（TOC）—— 内容本体（SPA 内嵌页与独立页共用这一份）
   ==========================================================================
-  2026-11-19 第四次改版：**全部改用现有组件**（ui_spec §3.1 的 13 类）。
-  上一版自造了 31 个 .ps-*（连「四个等宽卡片」这种最基础的结构都重造了一遍），
-  那是第二套规范，必然与作业台漂移。
+  2026-12-15 TOC 首期改造：六区结构（页头 / 四态横幅 / 限制横幅 / 4 格 KPI /
+  机台工序流程条 / 人工工位 / 排名+预警 / 改善措施空态）。
 
-  ## 这一版用了什么
-    .banner                四态横幅（只有 .mute 是新增变体）
-    .stat / .stat-grid     四个指标（auto-fit，自己会折行）
-    .panel / .panel-hd     两个区块
-    .chart-panel .chart-body .chart-box   ECharts 横向堆叠条
-    .tbl                   车间明细
-    .empty                 空态
-    .badge / .btn / .material-symbols-outlined
+  ## 这一版用了什么（全部是既有组件，见 /app/components/）
+    .page-hd / .page-hd-sub / .page-hd-act   页头
+    .banner（.ok/.warn/.err/.mute）           四态横幅 + 限制横幅
+    .kpi-grid / .kpi                         4 格 KPI（不可点的加 disabled）
+    .panel / .panel-hd                       区块
+    .flow（新增容器）+ .stat                  流程条节点
+    .tbl-wrap / .tbl / .tbl.dense            排名表 / 人工工位 / 未纳入清单
+    .chart-panel / .chart-body / .chart-box  指标与预警
+    .prog / .badge / .empty / .lnk-cell
+    .filter-bar / .field / .inp              唯一筛选：车间
+    .modal / .modal-box.is-drawer / .desc-list  单层抽屉
 
   ## 渲染方式
   Alpine `x-for` 循环，与生产总览（base.html）同一套；
@@ -26,27 +28,30 @@
 <div id="prodScreen" x-data="prodScreen()" x-cloak>
   <div class="ps-wrap">
 
-    <!-- ================= 页头 ================= -->
-    <div class="ps-hd">
-      <h2>生产总览</h2>
-      <span class="badge" :class="modeBadge" x-text="modeTag"></span>
-      <span class="ps-hd-sub" x-text="subtitle"></span>
-      <span class="ps-hd-sp"></span>
-      <span class="ps-conn">
-        <span class="ps-dot" :class="conn.cls"></span>
-        <span x-text="conn.text"></span>
-      </span>
-      <span class="ps-clock" x-text="clock"></span>
-      <button type="button" class="btn" id="psTheme" @click="toggleTheme()"
-              aria-pressed="true" aria-label="切换日间或夜间模式">
-        <span class="material-symbols-outlined" id="psThemeIcon" x-text="themeIcon"></span>
-      </button>
-      <button type="button" class="btn" @click="reload()">刷新</button>
-      <button type="button" class="btn" @click="fullscreen()">全屏</button>
+    <!-- ================= ① 页头 =================
+         副标题用后端下发的 toc.subtitle（降级文案），前端不写死。 -->
+    <div class="page-hd">
+      <div>
+        <h1>生产总览 <span class="badge" :class="modeBadge" x-text="modeTag"></span></h1>
+        <p class="page-hd-sub" x-text="subtitle"></p>
+      </div>
+      <div class="page-hd-act">
+        <span class="ps-conn">
+          <span class="ps-dot" :class="conn.cls"></span>
+          <span x-text="conn.text"></span>
+        </span>
+        <span class="ps-clock" x-text="clock"></span>
+        <button type="button" class="btn" id="psTheme" @click="toggleTheme()"
+                aria-pressed="true" aria-label="切换日间或夜间模式">
+          <span class="material-symbols-outlined" id="psThemeIcon" x-text="themeIcon"></span>
+        </button>
+        <button type="button" class="btn" @click="reload()">刷新</button>
+        <button type="button" class="btn" @click="fullscreen()">全屏</button>
+      </div>
     </div>
 
-    <!-- ================= A1 四态横幅 =================
-         .mute 是本页唯一新增的变体：数据来源未校准既不是成功也不是错误，
+    <!-- ================= ② 四态横幅（数据来源态）=================
+         .mute 是第四档：数据来源未校准既不是成功也不是错误，
          用 .ok/.warn/.err 都会被误读成「系统状态」。 -->
     <div class="banner" :class="banner.cls">
       <span class="material-symbols-outlined" x-text="banner.icon"></span>
@@ -56,11 +61,48 @@
       </div>
     </div>
 
-    <!-- ================= A2 九个指标 =================
-         用 .kpi（与生产总览同一组件）：图标 + 标签 + 数字 + 备注，8 个可点进对应列表，
-         不可点的（当前瓶颈）加 disabled —— 与生产总览的 `:disabled="!k.to"` 同一用法。 -->
+    <!-- ================= ③ 限制横幅（toc.declaration 原文）=================
+         与副标题不重复：副标题说"现在是什么视图"，这里说"不能拿它做什么"。
+         文案逐字来自后端，前端不改写。 -->
+    <div class="banner mute" x-show="tocDeclaration">
+      <span class="material-symbols-outlined">info</span>
+      <div class="ps-banner-body">
+        <p class="ps-banner-l1" x-text="tocDeclaration"></p>
+      </div>
+    </div>
+
+    <!-- ================= 唯一筛选：车间 =================
+         时间窗不给切换（接口只收 window=24h）。
+         ⚠ autocomplete="off"：AGENTS.md 全站硬规矩。
+         写法与组件库筛选栏示例一致（<label class="field"> 包控件）。
+         这一格**如实登记**在 tools/check_form_handwritten.py 的 BASELINE / 台账里：
+         它是筛选条件不是表单字段，选项由 Alpine x-for 动态下发、服务端渲染器接不住。
+         ⚠ 不要为了躲棘轮改写成 <div class="field"> —— 那样这一格永远不进台账，
+         而登记 1、实测 0 会被判红（实测过）。 -->
+    <form class="filter-bar" onsubmit="return false">
+      <label class="field">
+        <span>车间</span>
+        <select class="inp" autocomplete="off" aria-label="车间"
+                x-model="workshop" @change="reload()">
+          <option value="">全部</option>
+          <template x-for="w in workshopOptions" :key="w.code">
+            <option :value="w.code" x-text="w.name"></option>
+          </template>
+        </select>
+      </label>
+      <div class="filter-bar-act">
+        <span class="ps-note">时间窗固定 24 小时</span>
+      </div>
+    </form>
+
+    <!-- ================= ④ 4 格 KPI =================
+         报工新鲜度 / 排队最长 / 末道质检覆盖率 / 超期+未开工已超期。
+         ⚠ 第 3 格原定「末道达成率」（实际÷计划），toc 段无该口径字段，
+         暂用质检覆盖率并改名保证名实相符（详见 production_screen.js 该卡注释）。
+         第 2 格必须同时带 A2 口径标注、A3 禁用声明、A4 切换条件（notes 三行）；
+         三条缺一条，后端契约判「该格不上屏」——这里由 JS 直接不出这一格。 -->
     <div class="kpi-grid">
-      <template x-for="k in kpis" :key="k.key">
+      <template x-for="k in tocKpis" :key="k.key">
         <button type="button" class="kpi" :disabled="!k.to" @click="go(k)">
           <div class="kpi-ico">
             <span class="material-symbols-outlined" x-text="k.icon"></span>
@@ -69,72 +111,208 @@
             <p class="kpi-t" x-text="k.t"></p>
             <p class="kpi-v num" :class="k.tone" x-text="k.v"></p>
             <p class="kpi-sub" x-show="k.s" x-text="k.s"></p>
+            <template x-for="n in k.notes" :key="n">
+              <p class="kpi-sub" x-text="n"></p>
+            </template>
           </div>
         </button>
       </template>
     </div>
 
-    <!-- ================= A3 分布 + 明细 ================= -->
+    <!-- ================= ⑤ 机台工序流程条 =================
+         节点来自 toc.flow.nodes；第 2 行标签固定写「排队天数」——
+         它不是负荷率（口径由后端 metric_note 给，前端不改写）。 -->
+    <section class="panel">
+      <div class="panel-hd">
+        <h3>机台工序流程条</h3>
+        <small class="chart-sub" x-text="flowBasis"></small>
+      </div>
+      <div class="flow">
+        <template x-for="n in flowNodes" :key="n.code">
+          <div class="stat">
+            <p class="stat-k" x-text="n.name"></p>
+            <p class="stat-s">排队天数</p>
+            <p class="stat-v num" x-text="n.q"></p>
+            <p class="stat-s" x-text="n.wip"></p>
+            <span class="badge info" x-show="n.is_top">队列最长</span>
+            <span class="badge mute" x-show="n.is_manual">含人工工位</span>
+          </div>
+        </template>
+      </div>
+      <div class="empty sm" x-show="!flowNodes.length"><p>接口未返回流程节点</p></div>
+    </section>
+
+    <!-- ================= ⑥ 人工工位 =================
+         只放 toc.flow.manual_stations：不排名次、不给占比、
+         不与流程条同表、不与流程条并列（独立成区、纵向排在它下面）。 -->
+    <section class="panel">
+      <div class="panel-hd">
+        <h3>人工工位</h3>
+        <small class="chart-sub">不参与排名 · 队列不可与机台工序类比</small>
+      </div>
+      <div class="tbl-wrap" tabindex="0" role="region" aria-label="人工工位" x-show="manualRows.length">
+        <table class="tbl dense">
+          <thead>
+            <tr>
+              <th>工序</th>
+              <th>编码</th>
+              <th class="num">排队天数</th>
+              <th class="num">在制</th>
+              <th>说明</th>
+            </tr>
+          </thead>
+          <tbody>
+            <template x-for="m in manualRows" :key="m.code">
+              <tr>
+                <td x-text="m.name"></td>
+                <td x-text="m.code"></td>
+                <td class="num" x-text="m.q"></td>
+                <td class="num" x-text="m.wip"></td>
+                <td x-text="m.note"></td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+      <div class="empty sm" x-show="!manualRows.length"><p>接口未返回人工工位</p></div>
+    </section>
+
+    <!-- ================= ⑦ 左：排队天数 Top 8 + 未纳入清单 / 右：指标与预警 ================= -->
     <div class="chart-grid">
 
       <section class="panel">
         <div class="panel-hd">
-          <h3>在制按车间</h3>
-          <small class="chart-sub" x-text="wipSum"></small>
+          <h3>排队天数 Top 8</h3>
+          <small class="chart-sub" x-text="rankLabel"></small>
         </div>
-        <div class="ps-share">
-          <template x-for="r in wipRows" :key="r.label">
-            <div class="ps-share-row">
-              <span class="ps-share-k" x-text="r.label"></span>
-              <div class="prog"><i :style="'width:' + r.share + '%;background:' + r.color"></i></div>
-              <span class="ps-share-v" x-text="r.v + ' 张 · ' + r.pct"></span>
-            </div>
-          </template>
-          <div class="empty sm" x-show="!wipRows.length"><p>接口未返回车间分布</p></div>
+        <!-- 约束就近标注：禁止性约束必须钉在决策点（这张排名表）旁，
+             不得只放屏级横幅。文案来自 toc.usage_note（后端原文）。 -->
+        <p class="toc-limit" x-show="rankLimit" x-text="rankLimit"></p>
+        <div class="tbl-wrap" tabindex="0" role="region" aria-label="排队天数排名" x-show="rankRows.length">
+          <table class="tbl dense">
+            <thead>
+              <tr>
+                <th class="num">名次</th>
+                <th>工序</th>
+                <th class="num">排队天数</th>
+                <th class="num">在制</th>
+              </tr>
+            </thead>
+            <tbody>
+              <template x-for="r in rankRows" :key="r.code">
+                <tr>
+                  <td class="num" x-text="r.rank"></td>
+                  <td>
+                    <span class="lnk lnk-cell" role="button" tabindex="0"
+                          @click="openRow(r)" @keydown.enter="openRow(r)"
+                          x-text="r.name"></span>
+                  </td>
+                  <td class="num" x-text="r.q"></td>
+                  <td class="num" x-text="r.wip"></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
         </div>
+        <div class="empty sm" x-show="!rankRows.length"><p x-text="rankEmpty"></p></div>
+
+        <p class="ps-note">
+          <button type="button" class="lnk" @click="exOpen = !exOpen" :aria-expanded="exOpen ? 'true' : 'false'">
+            <span x-text="exOpen ? '收起未纳入清单' : '展开未纳入清单'"></span>
+            <span x-text="'（' + exTotal + ' 道）'"></span>
+          </button>
+        </p>
+        <div class="tbl-wrap" tabindex="0" role="region" aria-label="未纳入排名的工序"
+             x-show="exOpen && exGroups.length">
+          <table class="tbl dense">
+            <thead>
+              <tr>
+                <th>原因</th>
+                <th class="num">道数</th>
+                <th>责任人</th>
+                <th>工序</th>
+              </tr>
+            </thead>
+            <tbody>
+              <template x-for="g in exGroups" :key="g.reason">
+                <tr>
+                  <td x-text="g.reason"></td>
+                  <td class="num" x-text="g.count"></td>
+                  <td x-text="g.owner"></td>
+                  <td x-text="g.itemsText"></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+        <div class="empty sm" x-show="exOpen && !exGroups.length"><p>没有未纳入的工序</p></div>
       </section>
 
-      <section class="panel">
+      <section class="panel chart-panel">
         <div class="panel-hd">
-          <h3>车间明细</h3>
-          <small class="chart-sub">在制 · 占全部</small>
+          <h3>当前值与异常预警</h3>
+          <small class="chart-sub" x-text="trendNote"></small>
         </div>
-        <!-- 列宽固定：三列不定宽时「在制 / 占比」会挤在最右，中间空出一条白带。
-             2026-12-04 截图实测：960px 的面板里两列数字只占约 60px，右边全是空气。 -->
-        <table class="tbl">
-          <colgroup>
-            <col>
-            <col style="width:72px">
-            <col style="width:80px">
-          </colgroup>
-          <thead>
-            <tr>
-              <th>车间</th>
-              <th class="num">在制</th>
-              <th class="num">占比</th>
-            </tr>
-          </thead>
-          <tbody>
-            <template x-for="r in wipRows" :key="r.label">
-              <tr>
-                <td x-text="r.label"></td>
-                <td class="num" x-text="r.v"></td>
-                <td class="num" x-text="r.pct"></td>
-              </tr>
+        <div class="chart-body">
+          <div class="chart-box">
+            <div class="ps-share">
+              <template x-for="m in metricRows" :key="m.label">
+                <div class="ps-share-row">
+                  <span class="ps-share-k" x-text="m.label"></span>
+                  <div class="prog"><i :style="'width:' + m.share + '%;background:' + m.color"></i></div>
+                  <span class="ps-share-v" x-text="m.v"></span>
+                </div>
+              </template>
+            </div>
+            <div class="empty sm" x-show="!metricRows.length"><p>接口未返回可比指标</p></div>
+            <template x-for="w in warnings" :key="w.code">
+              <div class="banner" :class="w.cls" style="margin-top:8px">
+                <span class="material-symbols-outlined" x-text="w.icon"></span>
+                <div class="ps-banner-body">
+                  <p class="ps-banner-l1" x-text="w.message"></p>
+                  <p class="ps-banner-l2" x-show="w.action" x-text="w.action"></p>
+                </div>
+              </div>
             </template>
-          </tbody>
-          <!-- 合计从 note 挪到表尾：原来"合计 3 张"在左栏副标题与右栏 note 各写一次，
-               同一个数出现两遍；表尾合计是表格的惯例位置，也顺手给了一个总数。 -->
-          <tfoot x-show="wipRows.length">
-            <tr>
-              <td>合计</td>
-              <td class="num" x-text="wipSumV"></td>
-              <td class="num">100%</td>
-            </tr>
-          </tfoot>
-        </table>
-        <p class="ps-note" x-text="wipNote"></p>
+          </div>
+        </div>
       </section>
+    </div>
+
+    <!-- ================= ⑧ 改善措施 =================
+         后端没有数据模型 → 只给空态，**不画空表骨架**。 -->
+    <section class="panel">
+      <div class="panel-hd">
+        <h3>改善措施</h3>
+        <small class="chart-sub">暂无数据模型</small>
+      </div>
+      <div class="empty">
+        <p>还没有改善措施</p>
+        <p style="color:var(--text-3);font-size:12px;margin-top:4px" x-text="improveReason"></p>
+      </div>
+    </section>
+
+    <!-- ================= 单层抽屉（只开 1 层，不嵌套）================= -->
+    <div class="modal" x-show="drawer.open" x-cloak @keydown.escape.window="closeDrawer()">
+      <div class="modal-mask" @click="closeDrawer()"></div>
+      <div class="modal-box is-drawer" role="dialog" aria-modal="true" aria-labelledby="ps-drawer-title">
+        <div class="modal-hd">
+          <h3 id="ps-drawer-title" x-text="drawer.title"></h3>
+          <button type="button" class="iconbtn" @click="closeDrawer()" aria-label="关闭详情">
+            <span class="material-symbols-outlined">close</span>
+          </button>
+        </div>
+        <div class="modal-bd">
+          <dl class="desc-list">
+            <template x-for="f in drawer.fields" :key="f.k">
+              <div :class="f.wide ? 'is-wide' : ''">
+                <dt x-text="f.k"></dt>
+                <dd :class="f.none ? 'is-none' : ''" x-text="f.v"></dd>
+              </div>
+            </template>
+          </dl>
+        </div>
+      </div>
     </div>
 
     <!-- ================= 页脚 ================= -->

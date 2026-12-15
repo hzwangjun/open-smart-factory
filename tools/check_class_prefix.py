@@ -120,6 +120,15 @@ REGISTERED = {
     "tbl": 1,
     "tl": 13,
     "topbar": 2,
+    # ---- 2026-12-15 新增：TOC 首期的约束就近标注 ----
+    # 为什么现有的不够用（守卫要求的回答）：
+    #   `.toc-limit` 是**约束就近标注专用**。不用 `.badge` 是因为其六个变体
+    #   （ok/warn/err/info/mute/estop）都是**状态语义**，用它等于新增一档状态，
+    #   而这条不是状态、是「此处不得据此决策」的禁止性约束。
+    # ⚠ 它定义在 static/css/production_screen.css（作用域 #prodScreen），
+    #   而本守卫只扫 app.css 行首的 `.xx-yy`，所以扫描结果里**永远看不到 toc**，
+    #   `main()` 会把它列进「已消失（可以删掉登记项）」—— 那是误报，别删。
+    "toc": 1,
     "tp": 8,
     "trace": 20,
     "tw": 12,

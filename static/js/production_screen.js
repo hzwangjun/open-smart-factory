@@ -24,6 +24,14 @@
      与 production-screen 并行取，互不阻塞；任一失败只降级对应卡片。 */
   var API_SUMMARY = "/api/v1/dashboard/summary";
   var POLL_MS = 30000;
+  /* 实时通道**正常**时的兜底轮询间隔。
+     与 POLL_MS 的区别：POLL_MS 是「没有实时通道 / 实时通道断开」时的常规轮询间隔，
+     SAFETY_MS 是「实时通道连着、推送在走」时仍然保留的安全兜底 ——
+     推送丢了也不会让屏一直不更新。
+     ⚠ 2026-12-15 修：这一行原本**只有引用没有定义**（`onStatus` 回调里
+     `ok ? SAFETY_MS : POLL_MS`），实时通道一连上就 ReferenceError，
+     异常降级轮询路径整条失效 —— 而页面看起来一切正常。 */
+  var SAFETY_MS = 120000;
 
   /* 车间码 → 中文（必须与 common/enums.py::Workshop 一致；未知码原样显示） */
   var WS_LABEL = {
@@ -108,6 +116,30 @@
     return digits ? n.toFixed(digits) : String(n);
   }
 
+  /* 排队天数：后端给 null（近 7 日无产出）时显示「—」，不显示 0 */
+  function qText(v) {
+    if (v === null || v === undefined || v === "") return "—";
+    var n = Number(v);
+    if (!isFinite(n)) return "—";
+    return n + " 天";
+  }
+
+  /* 在制量：null = 多单位不可合并 → 「—」，**不显示 0**（0 会被读成"没有在制"）。
+     多单位时把后端给的 wip_by_unit 明细并进同一行，读者才知道"不是没有，是不可加"。 */
+  function wipText(row) {
+    var v = row ? row.wip_qty : null;
+    if (v === null || v === undefined || v === "") {
+      var by = (row && row.wip_by_unit) || [];
+      if (by.length > 1) {
+        return "—（" + by.map(function (u) {
+          return (u.unit_display || u.unit || "") + " " + u.wip_qty;
+        }).join(" / ") + "）";
+      }
+      return "—";
+    }
+    return String(v);
+  }
+
   window.prodScreen = function () {
     return {
       /* ---- 视图状态 ---- */
@@ -124,6 +156,28 @@
       wipSumV: "—",
       wipNote: "—",
       foot: { fresh: "数据时刻 —", scope: "—", meta: "—" },
+
+      /* ---- TOC 首期（2026-12-15）：六区结构 ---- */
+      tocDeclaration: "",
+      tocMetricNote: "",
+      flowBasis: "",
+      flowNodes: [],
+      manualRows: [],
+      tocKpis: [],
+      rankLabel: "",
+      rankLimit: "",
+      rankRows: [],
+      rankEmpty: "加载中…",
+      exGroups: [],
+      exTotal: 0,
+      exOpen: false,
+      metricRows: [],
+      trendNote: "—",
+      warnings: [],
+      improveReason: "",
+      workshop: "",
+      workshopOptions: [],
+      drawer: { open: false, title: "", fields: [] },
 
       _timer: null,
       _busy: false,
@@ -220,7 +274,8 @@
         }
         /* 两个接口**并行**、各自容错：summary 挂了不该把 TOC 那 4 张也擦掉 */
         Promise.all([
-          get(API + "?window=24h").then(function (d) { self._prod = d; return true; }).catch(function () { return false; }),
+          get(API + "?window=24h" + (self.workshop ? "&workshop=" + encodeURIComponent(self.workshop) : ""))
+            .then(function (d) { self._prod = d; return true; }).catch(function () { return false; }),
           get(API_SUMMARY).then(function (d) { self._sum = d; return true; }).catch(function () { return false; })
         ]).then(function (res) {
           if (self._prod) self.apply(self._prod);
@@ -253,6 +308,11 @@
         this.conn = d.partial ? { cls: "", text: "部分数据超时" } : { cls: "ok", text: "已更新" };
         this.renderBanner(d);
         this.applyToc(d);
+        this.applyTocSection(d);
+        this.renderTocKpis(d);
+        this.renderMetrics(d);
+        this.renderWarnings(d);
+        this.renderWorkshops(d);
         this.renderWip(d);
         this.renderFoot(d);
       },
@@ -383,6 +443,230 @@
         ];
       },
 
+      /* =====================================================================
+         TOC 首期（2026-12-15）—— 六区结构的渲染。
+         三条硬纪律（写错时都不会报错，所以必须写在这里）：
+           1. 标签直接用后端 `toc.queue_rank.label`，前端不拼、不预设。
+           2. 非排序态（insufficient / interrupted）**即使 rows 非空也不渲染排名**
+              —— 后端已保证为空，这里再加一层防护。
+           3. `excluded_groups` 里 count 为 0 的组不显示（屏上出现「缺节拍 0 道」
+              会被读成"这条已确认没问题"）。
+         ===================================================================== */
+      applyTocSection: function (d) {
+        var toc = d.toc || {};
+        var qr = toc.queue_rank || {};
+        var flow = toc.flow || {};
+
+        /* 副标题：后端按数据态下发降级文案（缺字段时回落长期口径） */
+        this.subtitle = toc.subtitle || toc.subtitle_long_term || this.subtitle;
+        this.tocDeclaration = toc.declaration || "";
+        this.tocMetricNote = toc.metric_note || "";
+        this.flowBasis = toc.basis === "operation" ? "分组口径：按工序"
+                        : (toc.basis === "workshop" ? "分组口径：按车间" : "分组口径：—");
+
+        this.flowNodes = (flow.nodes || []).map(function (n) {
+          return {
+            code: n.code,
+            name: n.name || n.code || "—",
+            q: qText(n.queue_days_median),
+            wip: "在制 " + wipText(n),
+            is_top: !!n.is_top,
+            is_manual: !!n.is_manual
+          };
+        });
+
+        /* 人工工位：只列、不排名次、不给占比（占比要分母，跨单位还不可加） */
+        this.manualRows = (flow.manual_stations || []).map(function (m) {
+          return {
+            code: m.code,
+            name: m.name || m.code || "—",
+            q: qText(m.queue_days_median),
+            wip: wipText(m),
+            note: m.note || "—"
+          };
+        });
+
+        /* ---- 排名 ---- */
+        var state = qr.state || "";
+        var rankable = (state === "ranked" || state === "few_samples");
+        this.rankLabel = qr.label || "";
+        this.rankLimit = toc.usage_note || "";
+        var rows = rankable && Array.isArray(qr.rows) ? qr.rows : [];
+        this.rankRows = rows.slice(0, 8).map(function (r, i) {
+          return {
+            code: r.code,
+            rank: String(i + 1),
+            name: r.name || r.code || "—",
+            q: qText(r.queue_days_median),
+            wip: wipText(r),
+            raw: r
+          };
+        });
+        this.rankEmpty = rankable
+          ? "接口未返回可排名的工序"
+          : "当前不可排序 · 未出排名（" + (this.rankLabel || "—") + "）";
+
+        /* ---- 未纳入清单：count 为 0 的组不显示 ---- */
+        var groups = (qr.excluded_groups || []).filter(function (g) {
+          return (g.count || 0) > 0;
+        }).map(function (g) {
+          return {
+            reason: g.reason || "—",
+            count: g.count,
+            owner: g.owner || "—",
+            itemsText: (g.items || []).map(function (it) {
+              return it.name || it.code || "";
+            }).filter(Boolean).join("、") || "—"
+          };
+        });
+        this.exGroups = groups;
+        this.exTotal = groups.reduce(function (a, g) { return a + g.count; }, 0);
+
+        /* ---- 改善措施：后端没有数据模型 → 只给空态 ---- */
+        var imp = toc.improvements || {};
+        this.improveReason = imp.reason || "";
+      },
+
+      /* 4 格 KPI。第 2 格「排队最长」必须同时带 A2 口径标注 / A3 禁用声明 /
+         A4 切换条件；三条缺一条 → 该格不上屏（后端契约 §8.2 的判据）。 */
+      renderTocKpis: function (d) {
+        var toc = d.toc || {};
+        var flow = toc.flow || {};
+        var fresh = (d.details && d.details.freshness) || {};
+        var k2 = (d.cards && d.cards.k2_overdue) || {};
+        var k12 = (d.details && d.details.k12_qc_coverage) || {};
+        var out = [];
+
+        /* ① 报工新鲜度 */
+        var min = num(fresh.minutes_since_last_report);
+        var freshV = "—", freshS = "从未报工";
+        if (min !== null) {
+          if (min < 60) { freshV = min + " 分钟"; }
+          else if (min < 1440) { freshV = (min / 60).toFixed(1) + " 小时"; }
+          else {
+            var dd = Math.floor(min / 1440);
+            var hh = Math.round((min % 1440) / 60);
+            freshV = dd + " 天" + (hh > 0 ? " " + hh + " 小时" : "");
+          }
+          freshS = "最后报工 " + hhmm(fresh.last_report_at);
+        }
+
+        /* ② 排队最长 —— 只在观察口径下给值，不给任何"谁是约束"的结论 */
+        var nodes = (flow.nodes || []).filter(function (n) { return !n.is_manual; });
+        var top = null;
+        nodes.forEach(function (n) {
+          var q = num(n.queue_days_median);
+          if (q === null) return;
+          if (top === null || q > top.q) top = { q: q, name: n.name || n.code };
+        });
+        var hasNotes = !!(toc.metric_note && toc.usage_note && toc.switch_note);
+
+        out.push({
+          key: "freshness", t: "报工新鲜度", icon: "schedule",
+          v: freshV, tone: min === null || min > 240 ? "is-warn" : "", s: freshS, notes: []
+        });
+        if (hasNotes) {
+          out.push({
+            key: "queue_longest", t: "排队最长", icon: "hourglass_top",
+            v: top === null ? "—" : (top.q + " 天"),
+            tone: top === null ? "is-mute" : "",
+            s: top === null ? "近 7 日无产出记录" : top.name,
+            notes: [toc.metric_note, toc.usage_note, toc.switch_note]
+          });
+        }
+
+        /* ③ 末道质检覆盖率 —— 取 k12.overall（质检数 ÷ 末道口径良品量）。
+           ⚠ 业务侧 P0 第 3 格要的是「末道达成率」（实际 ÷ 计划），但 toc 段
+           当前没有该口径字段。这里**改名保证名实相符**，不把覆盖率叫成达成率 ——
+           读者会拿「达成率」去做交付判断，名实不符比缺一格更危险。
+           达成率需后端补 attainment 字段后再切，届时标签与数据源同批换。 */
+        var overall = k12.overall;
+        out.push({
+          key: "last_step", t: "末道质检覆盖率", icon: "verified",
+          v: (overall === null || overall === undefined) ? "—" : (String(overall) + "%"),
+          tone: (overall === null || overall === undefined) ? "is-mute" : "",
+          s: k12.has_data ? "末道口径 · 质检覆盖率" : "窗口内无末道报工",
+          notes: []
+        });
+
+        /* ④ 超期 + 未开工已超期 */
+        var overdue = num(k2.value);
+        var notStarted = num(k2.not_started_overdue);
+        var noPlan = num(k2.excluded_no_plan_end);
+        out.push({
+          key: "overdue", t: "超期工单", icon: "event_busy", to: "workorders",
+          v: overdue === null ? "—" : String(overdue),
+          tone: overdue && overdue > 0 ? "is-err" : "",
+          s: "其中未开工且已超期 " + (notStarted === null ? "—" : notStarted) + " 张" +
+             (noPlan ? " · 另 " + noPlan + " 张无计划完工日" : ""),
+          notes: []
+        });
+
+        this.tocKpis = out;
+      },
+
+      /* 指标区：窗口内没有历史序列，所以不给"趋势"，只给当前值 + 预警。
+         画一条不存在的趋势线比不画更危险 —— 它会被当成事实读。 */
+      renderMetrics: function (d) {
+        var k12 = (d.details && d.details.k12_qc_coverage) || {};
+        var rows = (k12.by_product || []).slice(0, 8);
+        var color = cssColor("--accent", "#5b3fa8");
+        this.metricRows = rows.map(function (r) {
+          var pct = num(r.coverage);
+          return {
+            label: r.product_code || "—",
+            share: pct === null ? 0 : Math.max(0, Math.min(100, pct)),
+            v: pct === null ? "—" : (pct + "%"),
+            color: color
+          };
+        });
+        this.trendNote = "末道质检覆盖率 · 窗口内无历史序列，只给当前值";
+      },
+
+      renderWarnings: function (d) {
+        var ICON = { warn: "warning", info: "info", err: "error" };
+        this.warnings = (d.warnings || []).map(function (w) {
+          var sev = w.severity === "warn" ? "warn" : (w.severity === "err" ? "err" : "mute");
+          return {
+            code: w.code || w.message,
+            cls: sev,
+            icon: ICON[sev] || "info",
+            message: w.message || "",
+            action: w.action || ""
+          };
+        });
+      },
+
+      renderWorkshops: function (d) {
+        var scope = (d.meta && d.meta.scope) || {};
+        var list = scope.workshops || [];
+        this.workshopOptions = list.map(function (c) {
+          return { code: c, name: wsName(c) };
+        });
+      },
+
+      /* ---- 抽屉：只开一层，不嵌套 ---- */
+      openRow: function (r) {
+        var raw = r.raw || {};
+        this.drawer = {
+          open: true,
+          title: r.name,
+          fields: [
+            { k: "工序编码", v: raw.code || "—" },
+            { k: "排队天数", v: r.q },
+            { k: "在制", v: r.wip },
+            { k: "口径", v: this.tocMetricNote || "—" },
+            { k: "说明", v: raw.single_machine_note || "—", wide: true, none: !raw.single_machine_note }
+          ]
+        };
+      },
+      closeDrawer: function () { this.drawer.open = false; },
+
+      /* ⚠ 死代码，保留原因：smoke.test.js:7339-7343 以 bn.process_name /
+         VERDICT_TEXT 为源码锚点（守「瓶颈卡不许把工序对象当车间编码」）。
+         清理时须同步改这两处锚点，并重跑全量守卫。
+         下面这四块（applyToc 的 _tocCards / applySummary / renderKpis / renderWip
+         及其状态）在 2026-12-15 的六区改版里**不再被模板渲染**。 */
       /* summary.stats → 5 个补充卡。字段为 null 时显示「—」（不是 0）。 */
       applySummary: function (d) {
         var s = (d && d.stats) || {};

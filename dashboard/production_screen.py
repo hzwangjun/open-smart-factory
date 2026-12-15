@@ -31,6 +31,7 @@ from django.conf import settings
 from django.utils import timezone
 
 from common.dicts import dict_labels
+from common.enums import Workshop
 from common.models import MetricSnapshot
 from common.scope import visible_workshops
 # 屏 A 不再复用 ops_analytics._data_mode：它只看快照，而屏 A 的关键四个数来自
@@ -64,6 +65,66 @@ K2_OPEN_STATUSES = ("not_started", "running", "paused")
 
 # 未完成的派工单（WIP 的口径）：契约 §3.3 K8 原文
 OPEN_DISPATCH_STATUSES = ("assigned", "running", "paused")
+
+# ==================== TOC 段（首期降级口径）====================
+# 依据：`docs/toc_metrics_framework.md` §8/§9/§10（业务侧裁定，**不可推翻**）。
+# 首期不上负荷率：工序→机台映射 0/31 全空，且即使补齐、分母若仍取
+# 「机台池台数×制度小时」实测只有个位数（§8.1「量级不成立」）。
+# 所以这一段只出**队列视图**与**主数据缺口清单**，不出任何约束判定。
+TOC_DECLARATION = ("当前队列视图仅供观察队列分布、"
+                   "不可作为约束判定或加班决策依据。")
+TOC_SUBTITLE = "队列与交付观察 · 瓶颈识别待负荷率口径补齐"
+TOC_SUBTITLE_LONG_TERM = "约束理论 · 瓶颈与流动"
+# A2/A3（§8.2）：口径标注与切换条件、禁用声明。三条缺一条该格不上屏。
+TOC_METRIC_NOTE = "排队天数，非负荷率"
+TOC_SWITCH_NOTE = "负荷率口径待工序→机台映射补齐后切换"
+TOC_USAGE_NOTE = "不可作为改善立项或加班决策依据"
+
+# W1a：近 7 日该工序报工中带机台归属的条数占比 ≥ 80%（§10.1）
+TOC_W1_COVERAGE_MIN = 0.8
+# W2：近 7 日报工 ≥ 5 条（§9.1，与 §1.1 样本门槛一致）
+TOC_W2_MIN_REPORTS = 5
+# 样本量分级（§10.4）：≥10 正常 / 5~9 样本偏少 / <5 不出排名
+TOC_RANK_MIN = 10
+TOC_FEW_MIN = 5
+
+# 人工工位（规则 46 白名单的反面）：**剔除出排名表、单独成区**，
+# 禁止用角标代替剔除 —— 排名位置本身就是结论（§8.3）。
+# 判据取主数据而不是工序名（本项目已明令禁止按名字判断）：
+#   · `ProcessStep.operation` 指向工序类型 `QC`（质检入库）；或
+#   · `ProcessStep.work_center` 指向包装台类工作中心（机台池里一台都没有）。
+# ⚠ `operation` 当前 0/31 全空，所以实际生效的是 work_center 这一条；
+#   补齐 operation 之后两条并集自动生效，不需要回来改代码。
+TOC_MANUAL_OPERATION_CODES = ("QC",)
+TOC_MANUAL_WORK_CENTER_CODES = ("PACK", "WC-卷筒包装台")
+
+# 规则 47：非独立产能单元不得单独排位（§9.1）。
+# 提手在制袋机上原位装配、不占独立产能，其队列是制袋队列的一部分，
+# 单独排位会**重复计数**。判据同样走 `operation`（当前全空 → 该组为 0）。
+TOC_NON_INDEPENDENT_OPERATION_CODES = ("HANDLE",)
+
+# 状态机 → 前端标签（规则 51：标签随内容状态切换，不与版位绑定）
+TOC_STATE_LABELS = {
+    "ranked": "排队最长",
+    "few_samples": "排队最长·样本偏少",
+    "insufficient": "队列视图·样本不足",
+    "interrupted": "队列视图·数据中断",
+}
+
+# 未纳入清单的分组定义（§10.2 S1/S2：按原因分组 + 责任人）。
+# `reason` 是给人看的文案（会上屏），`owner` 是行动对象 —— 这格的产出是行动不是观察。
+TOC_EXCLUDED_GROUPS = (
+    ("no_real_route", "首期无真实路线数据", "工艺"),
+    ("non_independent", "非独立产能单元·队列属制袋队列·单独排位会重复计数", "工艺"),
+    ("no_std_rate", "缺节拍", "工艺"),
+    ("few_reports", "样本不足", "计划"),
+    ("no_machine", "缺机台归属", "设备"),
+)
+# 数据中断时（§10.5）：W2 失败**不能**报「样本不足·计划」——
+# 全厂没报工时所有工序都不满足 W2，报「样本不足」会把「没人录入」
+# 误报成「工序没配好」，把工艺和设备叫去补一堆不需要补的主数据。
+TOC_INTERRUPTED_FEW_REPORTS = ("样本不足·全厂报工中断", "生产部")
+
 
 
 # ==================== 小工具 ====================
@@ -126,8 +187,13 @@ def _load(now, start, day7_start, workshop_filter):
     from mes.scoping import scope_by_work_order, visible_work_orders
 
     # ① 工序表（id → 名称/车间/路线/序号）—— 同时用来推"每张路线的末道工序"
-    steps = list(ProcessStep.objects.values("id", "route_id", "seq", "name",
-                                            "workshop"))
+    #    TOC 段要的 std_rate / operation / work_center / route.code **顺带取**：
+    #    values() 里多写几个字段不增加 SQL 条数（契约 §5 的 10 条预算按条数计）。
+    #    ⚠ 不在这里做"operation 为空就回填"之类的事 —— 迁移不猜，补数是独立任务。
+    steps = list(ProcessStep.objects.values(
+        "id", "route_id", "route__code", "seq", "name", "workshop",
+        "std_rate", "operation_id", "operation__code", "operation__name",
+        "work_center_id", "work_center__code", "work_center__name"))
     step_map = {s["id"]: s for s in steps}
     last_step_by_route = {}
     for s in sorted(steps, key=lambda x: (x["route_id"], -x["seq"])):
@@ -206,6 +272,22 @@ def _load(now, start, day7_start, workshop_filter):
     last_report_at = (scope_by_work_order(ReportRecord)
                       .aggregate(m=Max("reported_at"))["m"])
 
+    # ⑨ TOC 白名单判据用：近 7 日**按工序**的报工条数 / 带机台归属条数 / 涉及机台数。
+    #    W1a（归属覆盖率）、W1b（机台数 ≥1）、W2（样本 ≥5）三个判据全从这一条取，
+    #    **不按行查库**（30 秒轮询下 N+1 会把库打满）。
+    #    机台归属来自 `ReportRecord.dispatch.machine_id`（报工行本身没有机台列），
+    #    所以"带机台归属"= 该报工的派工单挂到了机台。
+    toc7_qs = (scope_by_work_order(ReportRecord)
+               .filter(reported_at__gte=day7_start,
+                       dispatch__step_id__isnull=False))
+    if workshop_filter:
+        toc7_qs = toc7_qs.filter(dispatch__workshop=workshop_filter)
+    toc7_rows = list(toc7_qs.values("dispatch__step_id")
+                     .annotate(n=Count("id"),
+                               with_machine=Count("dispatch__machine_id"),
+                               machines=Count("dispatch__machine_id",
+                                              distinct=True)))
+
     return {
         "step_map": step_map,
         "wos": wos,
@@ -217,6 +299,7 @@ def _load(now, start, day7_start, workshop_filter):
         "qc_rows": qc_rows,
         "disp_stats": disp_stats,
         "last_report_at": last_report_at,
+        "toc7_rows": toc7_rows,
     }
 
 
@@ -691,6 +774,269 @@ def _k12(reports, qc_rows, last_step_of_wo):
     }
 
 
+def _toc(data, now, unit_labels, data_mode_ops):
+    r"""TOC 段：队列视图 + 主数据缺口清单（首期降级口径）。
+
+    ## 这一段**不出**什么
+    不出负荷率、不出约束工序、不出任何"瓶颈"判定 —— 工序→机台映射 0/31 全空，
+    且即使补齐、分母若仍取「机台池台数×制度小时」实测只有个位数（§8.1 量级不成立）。
+    所以这里只有两样东西有业务价值：**队列分布**与**该找谁补主数据**。
+
+    ## 判据顺序不可调（§10.1 W1c）
+    **W2（样本 ≥5）必须先于 W1（归属覆盖率）判定** —— 报工只有 2 条时算出来的
+    「覆盖率 100%」没有任何意义，W1 的比例门槛在样本不足时不成立。
+
+    ## 状态机先判中断（§10.5）
+    数据中断时所有工序都不满足 W2。若此时报 `insufficient`，会把「没人录入」
+    误报成「工序没配好」，把工艺和设备叫去补一堆其实不需要补的主数据。
+    """
+    step_map = data["step_map"]
+    steps = sorted(step_map.values(), key=lambda s: (s["route_id"], s["seq"]))
+    used_routes = {w["route_id"] for w in data["wos"]}
+    report_stats = {r["dispatch__step_id"]: r for r in data["toc7_rows"]}
+
+    # ---- 队列天数：按 (工序 × 单位) 各自算（跨单位相加是物理上不存在的数）----
+    daily = {}
+    for row in data["rep7_rows"]:
+        sid = row["dispatch__step_id"]
+        if sid not in step_map:
+            continue
+        unit = row["unit"] or row["work_order__product__unit"] or ""
+        per_day = daily.setdefault((sid, unit), {})
+        per_day[row["day"]] = per_day.get(row["day"], Decimal("0")) + _dec(row["good"])
+
+    wip_by_key, dispatch_by_step = {}, {}
+    for row in data["wip_rows"]:
+        sid = row["step_id"]
+        if not sid or sid not in step_map:
+            continue
+        unit = row["work_order__product__unit"] or ""
+        wip_by_key[(sid, unit)] = wip_by_key.get((sid, unit), Decimal("0")) + _dec(row["wip"])
+        dispatch_by_step[sid] = dispatch_by_step.get(sid, 0) + (row["n"] or 0)
+
+    candidates = {}
+    for (sid, unit), per_day in daily.items():
+        rate = _median(list(per_day.values()))
+        if not rate:      # 零产出不当 ∞（JSON 里没有 ∞，且它会霸占榜首）
+            continue
+        wip = wip_by_key.get((sid, unit), Decimal("0"))
+        candidates.setdefault(sid, []).append({
+            "unit": unit,
+            "unit_display": unit_labels.get(unit, unit),
+            "queue_days": round(float(wip) / float(rate), 2),
+        })
+
+    def _step_code(step):
+        return f"{step['route__code']}#{step['seq']}"
+
+    def _step_wip(step):
+        """该工序的在制量（未完工派工 plan-done 合计），**跨单位不合并**——
+        单位不同就只取各自的值；这里返回 {unit: Decimal}，由调用方决定怎么用。
+
+        为什么不能从 `candidates` 里取 WIP：`candidates` 要求近 7 日有产出，
+        而**在制与产出是两件事** —— 一道工序可以堆着 500 件在制、一条报工都没有。
+        从 candidates 取 WIP 会让"没产出"的工序在流程条上显示成 0 件，
+        而真相是它堆着东西（那恰恰是排队最长的那种）。
+        """
+        return {unit: qty for (sid, unit), qty in wip_by_key.items()
+                if sid == step["id"]}
+
+    def _wip_str(step):
+        """工序级 WIP 展示值。
+
+        无在制 → "0.000"（真没在制）；单单位 → 合计；
+        **多单位 → null**（跨单位相加是物理上不存在的数，而它看起来完全正常）。
+        """
+        units = _step_wip(step)
+        if len(units) > 1:
+            return None
+        if not units:
+            return _q(Decimal("0"))
+        return _q(next(iter(units.values())))
+
+    def _queue_of(step):
+        """该工序的排队天数（多单位取中位数）。无近 7 日产出 → None（不是 0）。"""
+        cands = candidates.get(step["id"]) or []
+        if not cands:
+            return None
+        return _median([c["queue_days"] for c in cands])
+
+    def _is_manual(step):
+        return (step["operation__code"] in TOC_MANUAL_OPERATION_CODES
+                or step["work_center__code"] in TOC_MANUAL_WORK_CENTER_CODES)
+
+    # ---- 逐工序过白名单，收集排名行 / 未纳入原因 ----
+    rows, manual_rows = [], []
+    excluded = {key: [] for key, _, _ in TOC_EXCLUDED_GROUPS}
+    for step in steps:
+        code, name = _step_code(step), step["name"]
+        q_days = _queue_of(step)
+        wip_qty = _wip_str(step)
+        stat = report_stats.get(step["id"]) or {}
+        n_reports = stat.get("n") or 0
+        with_machine = stat.get("with_machine") or 0
+        machines = stat.get("machines") or 0
+
+        if _is_manual(step):
+            # 规则 46：人工工位**剔除出排名表**，单独成区。
+            # 队列数值照出，但不参与任何排序（§8.3 三条口径）。
+            manual_rows.append({
+                "code": code, "name": name,
+                "queue_days_median": q_days, "wip_qty": wip_qty,
+                "note": "人工工位·不在机台池｜队列不可与机台工序类比",
+            })
+            continue
+        if step["route_id"] not in used_routes:
+            excluded["no_real_route"].append({"code": code, "name": name})
+            continue
+        if step["operation__code"] in TOC_NON_INDEPENDENT_OPERATION_CODES:
+            excluded["non_independent"].append({"code": code, "name": name})
+            continue
+        if not _dec(step["std_rate"]):
+            excluded["no_std_rate"].append({"code": code, "name": name})
+            continue
+        # W2 先于 W1（§10.1 W1c）—— 样本不足时覆盖率门槛不成立
+        if n_reports < TOC_W2_MIN_REPORTS:
+            excluded["few_reports"].append({"code": code, "name": name})
+            continue
+        if machines < 1 or (with_machine / n_reports) < TOC_W1_COVERAGE_MIN:
+            excluded["no_machine"].append({"code": code, "name": name})
+            continue
+
+        row = {"code": code, "name": name,
+               "queue_days_median": q_days, "wip_qty": wip_qty,
+               # 机台数 = 1 只标注、**禁止自动剔除**（会误杀真实专机，而专机往往就是约束）
+               "single_machine": machines == 1}
+        if machines == 1:
+            row["single_machine_note"] = "单机关联·待现场确认是否专机"
+        rows.append(row)
+
+    # ---- 状态机：先判中断，再判样本量（§10.5 / §10.4）----
+    last_report_at = data["last_report_at"]
+    gap_minutes = (None if last_report_at is None
+                   else int((now - last_report_at).total_seconds() // 60))
+    interrupted = (gap_minutes is None
+                   or gap_minutes > INTERRUPT_THRESHOLD_MINUTES)
+    ranked_count = len({r["code"] for r in rows})
+    if interrupted:
+        state = "interrupted"
+    elif ranked_count >= TOC_RANK_MIN:
+        state = "ranked"
+    elif ranked_count >= TOC_FEW_MIN:
+        state = "few_samples"
+    else:
+        state = "insufficient"
+
+    rows.sort(key=lambda r: (r["queue_days_median"] is None,
+                             -(r["queue_days_median"] or 0), r["code"]))
+    if state in ("insufficient", "interrupted"):
+        # 不可排序态**必须清空 rows**：state 说不能排序、rows 却有 1~4 行数据，
+        # 前端任何一处漏判 state（如直接遍历 rows）就会渲染出不该有的排名 ——
+        # 而"不可作为加班决策依据"是首期最硬的那条约束（§8.2 A3）。
+        # 判据：**数据与声明不一致时，读者信数据**。
+        #
+        # 工序信息不会丢：把这几道移进「样本不足」组，excluded_groups 仍装着全部工序。
+        # 守恒不变（未纳入 + 人工 + rows == 工序总数），由
+        # `tests_toc.ConservationTests` 守着。
+        for r in rows:
+            excluded["few_reports"].append({"code": r["code"], "name": r["name"]})
+        rows = []
+
+    groups = []
+    for key, reason, owner in TOC_EXCLUDED_GROUPS:
+        items = excluded[key]
+        if key == "few_reports" and interrupted:
+            # §10.5：中断时这一组的责任人是**生产部**（查录入），不是计划（补主数据）
+            reason, owner = TOC_INTERRUPTED_FEW_REPORTS
+        groups.append({"reason": reason, "count": len(items),
+                       "owner": owner, "items": items})
+
+    # ---- 流程条：优先按 operation，全空时降级按 workshop（迁移不猜）----
+    basis = ("operation"
+             if steps and all(s["operation_id"] for s in steps)
+             else "workshop")
+    node_acc = {}
+    for step in steps:
+        if basis == "operation":
+            key = step["operation__code"] or ""
+            label = step["operation__name"] or ""
+        else:
+            key = step["workshop"] or ""
+            label = dict(Workshop.choices).get(key, key)
+        node = node_acc.setdefault(key, {
+            "code": key, "name": label, "queue_days": [],
+            "wip": {}, "dispatch_count": 0, "is_manual": False,
+            "has_manual": False,
+        })
+        q_days = _queue_of(step)
+        if q_days is not None:
+            node["queue_days"].append(q_days)
+        # 节点 WIP 按单位分桶累加，**不跨单位相加**（D6：把"万个"和"个"加在一起
+        # 得到的数物理上不存在，而它看起来完全正常）。
+        for unit, qty in _step_wip(step).items():
+            node["wip"][unit] = node["wip"].get(unit, Decimal("0")) + qty
+        node["dispatch_count"] += dispatch_by_step.get(step["id"], 0)
+        if _is_manual(step):
+            node["has_manual"] = True
+
+    nodes = []
+    for node in node_acc.values():
+        units = node["wip"]
+        nodes.append({
+            "code": node["code"], "name": node["name"],
+            "queue_days_median": _median(node["queue_days"]),
+            # 多单位 → null（不是把两种单位加起来）；单单位给合计；无在制给 "0.000"
+            "wip_qty": (_q(next(iter(units.values()))) if len(units) == 1
+                        else (None if len(units) > 1 else _q(Decimal("0")))),
+            # `wip_qty` 为 null 时前端靠这一行知道"不是没在制，是单位不可合并"
+            "wip_by_unit": [{"unit": u,
+                             "unit_display": unit_labels.get(u, u),
+                             "wip_qty": _q(q)} for u, q in sorted(units.items())],
+            "dispatch_count": node["dispatch_count"],
+            "is_top": False,
+            "is_manual": node["has_manual"],
+        })
+    nodes.sort(key=lambda n: (n["queue_days_median"] is None,
+                              -(n["queue_days_median"] or 0), n["code"]))
+    # is_top 只在**允许出排名**的态下给 —— 样本不足/中断时标"最长"等于给结论
+    if state in ("ranked", "few_samples"):
+        for n in nodes:
+            if n["queue_days_median"] is not None and not n["is_manual"]:
+                n["is_top"] = True
+                break
+
+    if data_mode_ops != "live":
+        toc_mode = "unverified"
+    elif gap_minutes is None or gap_minutes > STALE_THRESHOLD_MINUTES:
+        toc_mode = "stale"
+    else:
+        toc_mode = "live"
+
+    return {
+        "basis": basis,
+        "data_mode": toc_mode,
+        "report_gap_minutes": gap_minutes,
+        "subtitle": TOC_SUBTITLE,
+        "subtitle_long_term": TOC_SUBTITLE_LONG_TERM,
+        "declaration": TOC_DECLARATION,
+        "metric_note": TOC_METRIC_NOTE,
+        "switch_note": TOC_SWITCH_NOTE,
+        "usage_note": TOC_USAGE_NOTE,
+        "flow": {"nodes": nodes, "manual_stations": manual_rows},
+        "queue_rank": {
+            "state": state,
+            "label": TOC_STATE_LABELS[state],
+            "rows": rows,
+            "excluded_groups": groups,
+        },
+        # 全仓 grep improvement/kaizen/改善措施 命中 0 —— 没有数据模型就不编数
+        "improvements": {
+            "available": False,
+            "reason": "需先建改善措施数据模型",
+        },
+    }
+
+
 def _freshness(last_report_at, now, stuck_count):
     minutes = (None if last_report_at is None
                else int((now - last_report_at).total_seconds() // 60))
@@ -821,6 +1167,8 @@ def build_payload(request, workshop_filter=None):
 
     finished = sum(1 for w in wos if w["status"] == "done")
     fresh = _freshness(data["last_report_at"], now, k3["value"])
+    data_mode = _data_mode_ops()
+    toc = _toc(data, now, unit_labels, data_mode)
 
     # ---- warnings（封闭集，契约 §3.4）----
     warnings = []
@@ -886,7 +1234,7 @@ def build_payload(request, workshop_filter=None):
         # 理由见 `_data_mode_ops`：本屏红牌区四个数来自无 origin 列的工单/派工/报工表。
         # 位置与 ops_analytics.build_payload 一致（顶层，不进 meta）：两屏 payload 形状
         # 不同，前端只能指望"键在顶层"，放进 meta 就得写两条取值分支。
-        "data_mode": _data_mode_ops(),
+        "data_mode": data_mode,
         "meta": {
             "window": {"kind": "rolling", "hours": WINDOW_HOURS,
                        "start": _iso(start), "end": _iso(now)},
@@ -947,8 +1295,24 @@ def build_payload(request, workshop_filter=None):
                     "k10_fpy": k10, "k12_qc_coverage": k12,
                     "freshness": fresh},
         "warnings": warnings,
+        # TOC 段（首期降级口径）。**不改** k1~k12 任何字段 —— 前端仍在用。
+        "toc": toc,
         "partial": False,
     }
+
+
+def _toc_hashable(toc):
+    """ETag 用的 TOC 摘要：去掉由 `now` 推出的两个字段。
+
+    为什么不能整段进 hash：`report_gap_minutes` 每分钟都在长，`data_mode`
+    跟着它翻（stale/live）。它们进 hash → ETag 每次都不同 → 一次 304 都打不中，
+    缓存等于没做（与 `as_of` / `meta.window` 被排除是同一个理由）。
+    随数据变的部分（state / label / rows / excluded_groups / flow）全部保留。
+    """
+    if not isinstance(toc, dict):
+        return toc
+    return {k: v for k, v in toc.items()
+            if k not in ("report_gap_minutes", "data_mode")}
 
 
 def etag_of(payload):
@@ -965,6 +1329,12 @@ def etag_of(payload):
         "cards": payload.get("cards"),
         "details": payload.get("details"),
         "warnings": payload.get("warnings"),
+        # TOC 段也必须进 hash：否则队列/未纳入清单变了而 ETag 没变，
+        # 前端会拿到 304 并继续显示上一版的主数据缺口清单（那正是这块唯一的产出）。
+        # ⚠ 但 `report_gap_minutes` / `data_mode` 是**由 now 推出来的**，每分钟必变 ——
+        #   它们进 hash 就等于 ETag 每次都不同、一次 304 都打不中（与 as_of 同理）。
+        #   真正随数据变的 `state`/`label`/`rows`/`excluded_groups` 仍然进 hash。
+        "toc": _toc_hashable(payload.get("toc")),
         "config_version": (payload.get("meta") or {}).get("config_version"),
         "scope": (payload.get("meta") or {}).get("scope"),
     }

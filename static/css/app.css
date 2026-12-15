@@ -1040,6 +1040,18 @@ html.dark .seg-b.on {
 }
 .banner .iconbtn { margin-left: auto; width: 24px; height: 24px; }
 .banner .iconbtn .material-symbols-outlined { font-size: 16px; }
+/* 第四档 .mute：数据来源未校准 / 演示 既不是成功也不是错误，用 .ok/.warn/.err
+   都会被误读成「系统状态」。视觉上比普通 .banner 更平：虚线边 + 灰底，
+   读起来是「这是个声明，不是告警」。
+   2026-12-15 从 production_screen.css 提到全局（原先只有 TOC 大屏一份定义，
+   是组件库页记的「同一变体只在页面级定义」待收敛项）。 */
+.banner.mute {
+  background: var(--panel-2);
+  border-style: dashed;
+  border-color: var(--line);
+  color: var(--text-2);
+}
+.banner.mute .material-symbols-outlined { color: var(--text-3); }
 
 /* ---------- 口径 / 只读提示条 ---------- */
 .note {
@@ -1335,6 +1347,19 @@ html.dark .seg-b.on {
 @media (min-width: 640px) {
   .split-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* ---------- 流程条容器（2026-12-15，TOC 大屏的车间/工序顺序节点） ----------
+   只新增**容器**，节点本身复用 .stat 卡、箭头复用图标字体 —— 不新造节点类，
+   也不新增带连字符的类名（tools/check_class_prefix.py 只扫 app.css 行首的
+   `.xx-yy`，容器叫 .flow 就不会顶起前缀预算）。
+   节点顺序即流程顺序（自左向右），所以用 flex + 横向滚动而不是 grid 折行：
+   折行会把「先后」读成「并列」。 */
+.flow {
+  display: flex; align-items: stretch; gap: 8px;
+  overflow-x: auto; min-width: 0;
+}
+.flow > .stat { flex: 1 0 150px; min-width: 0; }
+.flow > .material-symbols-outlined { align-self: center; flex: 0 0 auto; color: var(--text-3); }
 
 @media (min-width: 1024px) {
   .lg\:flex-row { flex-direction: row; }

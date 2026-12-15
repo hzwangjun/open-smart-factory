@@ -7,8 +7,10 @@
 
    本文件只剩三件事：
      1. 页面容器（限宽居中、纵向间距）
-     2. 页头/页脚里那些还没有组件的零碎（连接点、时钟、副标题）
-     3. `.banner.mute` —— 四态横幅里"未校准/演示"这一档，全站唯一新增的变体
+     2. 页头/页脚里那些还没有组件的零碎（连接点、时钟）
+     3. TOC 首期的口径标注 `.toc-limit` 与表头字号归一
+
+   `.banner.mute` 第四档已于 2026-12-15 提到全局 app.css，本文件不再定义它。
 
    配色一律走 token（app.css 的 --panel/--line/--text/--accent…），
    本文件不写死任何颜色，也不改字号档位。
@@ -61,11 +63,9 @@ html.screen-standalone #prodScreen .ps-wrap { padding: 20px 24px 16px; }
   display: flex; flex-direction: column; gap: 12px;
 }
 
-/* ---------- 页头 ---------- */
-#prodScreen .ps-hd { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-#prodScreen .ps-hd h2 { margin: 0; font-size: 20px; font-weight: 600; color: var(--text); }
-#prodScreen .ps-hd-sub { font-size: 12px; color: var(--text-3); }
-#prodScreen .ps-hd-sp { flex: 1 1 auto; }
+/* ---------- 页头 ----------
+   标题区改用全局 .page-hd（标题 + 副标题 + 右侧操作），
+   这里只留大屏特有的连接点与时钟。 */
 #prodScreen .ps-conn { display: inline-flex; align-items: center; gap: 6px;
                        font-size: 12px; color: var(--text-3); }
 #prodScreen .ps-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); }
@@ -73,16 +73,9 @@ html.screen-standalone #prodScreen .ps-wrap { padding: 20px 24px 16px; }
 #prodScreen .ps-dot.err { background: var(--danger); }
 #prodScreen .ps-clock { font-size: 13px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 
-/* ---------- 四态横幅：新增 .mute ----------
-   "数据来源未校准"既不是成功也不是错误，用 .ok/.warn/.err 都会被误读成系统状态。
-   视觉上比普通 .banner 更"平"：灰底 + 虚线边，读起来是"这是个声明，不是告警"。 */
-#prodScreen .banner.mute {
-  background: var(--panel-2);
-  border-style: dashed;
-  border-color: var(--line);
-  color: var(--text-2);
-}
-#prodScreen .banner.mute .material-symbols-outlined { color: var(--text-3); }
+/* ---------- 四态横幅 ----------
+   `.banner.mute` 第四档已提到全局 app.css（2026-12-15），本页不再重复定义 ——
+   同一变体两处定义就是第二份来源，改一处忘另一处必然漂。 */
 #prodScreen .ps-banner-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 #prodScreen .ps-banner-l1 { margin: 0; font-size: 13px; }
 #prodScreen .ps-banner-l2 { margin: 0; font-size: 12px; color: var(--text-3); }
@@ -176,3 +169,43 @@ html.screen-standalone #prodScreen .ps-wrap { padding: 20px 24px 16px; }
 #prodScreen .ps-foot-strong { color: var(--text-2); font-weight: 600; }
 #prodScreen .ps-foot-sep { color: var(--line-strong); }
 #prodScreen .ps-foot-right { margin-left: auto; }
+
+/* =====================================================================
+   TOC 首期口径（2026-12-15）—— 以下为业务侧实测验证过的定稿，逐字照抄。
+   ===================================================================== */
+
+/* static/css/production_screen.css —— 全部作用域到 #prodScreen，不提全局 */
+#prodScreen {
+  /* 表头字号单一事实源：压掉 workspace_polish.css:7 在 SPA 里的 16px 覆盖。
+     只在本屏作用域定义，不提全局 —— 本屏归一是为承载约束标注的口径决策，
+     提到全局会影响其他屏的既有层级。
+     ⚠ 改动本变量必须同步复核 .toc-limit 的 font-size（见该规则注释）。 */
+  --toc-hd-fs: var(--ui-fs-base);
+}
+#prodScreen .panel-hd h3 {
+  font-size: var(--toc-hd-fs);
+  font-weight: 700;
+}
+#prodScreen .kpi-v { font-size: var(--ui-fs-xl); }
+
+/* 约束就近标注：禁止性约束必须钉在决策点旁，不得只放屏级横幅。
+   ⚠ 依赖：font-size 固定 16px，须高于 --toc-hd-fs 一级。
+   若 --toc-hd-fs 调到 18px 或以上，此处必须同步上调，
+   否则「不低于表头」被违反且零报错。 */
+#prodScreen .toc-limit {
+  font-size: var(--ui-fs-lg);
+  font-weight: 700;
+  color: var(--ui-fg-1);
+}
+
+/* 流程条的先后关系：箭头画在节点卡之间的空隙里（不新增类名），
+   折行/滚动都不影响 —— 箭头只是"下一个是谁"的视觉提示。 */
+#prodScreen .flow { gap: 20px; }
+#prodScreen .flow > .stat { position: relative; }
+#prodScreen .flow > .stat:not(:last-child)::after {
+  content: "→";
+  position: absolute; top: 50%; right: -15px;
+  transform: translateY(-50%);
+  font-size: 14px; line-height: 1; color: var(--text-3);
+  pointer-events: none;
+}

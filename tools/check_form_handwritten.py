@@ -65,6 +65,8 @@ BASELINE = {
     # 7 个都是**筛选条件**，不是业务表单；服务端渲染器只接静态 value/choices，
     # 且本页要"输入成品 → 三层树结果"，不在渲染器能力范围。
     "_lots_body.html": 7,
+    # 2026-12-15：TOC 大屏的**车间筛选条**，不是表单字段（理由见 BASELINE_CHANGES）。
+    "_production_screen_body.html": 1,
 }
 
 #: 基线**上调**审计台账（2026-11-17 起）。
@@ -110,6 +112,14 @@ BASELINE_CHANGES = [
         "anchors": ["seLogicMachine", "seLogicTag", "seLogicAlarmRef", "seLogicLL",
                     "seLogicRuleRef", "seLogicRuleOp", "seLogicRuleValue", "seLogicRuleAction",
                     "seLogicSimEnabled", "seLogicSimSpeed"],
+    },
+    {
+        "date": "2026-12-15",
+        "file": "_production_screen_body.html",
+        "from": 0,
+        "to": 1,
+        "why": "TOC 大屏新增六区结构，唯一筛选是**车间筛选条**，不是表单字段：选项由 Alpine x-for 按 meta.scope.workshops 动态下发、绑定 workshop 并触发 reload，服务端渲染器只接静态 value/choices，接不住；不属渲染器能力范围，不是把表单页绕开渲染器。⚠ 本条登记的是 `<label class=field>` 写法（与组件库筛选栏示例一致）；曾用 `<div class=field>` 规避本棘轮，那会让这一格永远不进台账 —— 实测登记 1 而实测 0 会判红，故改回 label 并如实登记",
+        "anchors": ['x-model="workshop"', "workshopOptions"],
     },
 ]
 
