@@ -13,7 +13,9 @@
    `.banner.mute` 第四档已于 2026-12-15 提到全局 app.css，本文件不再定义它。
 
    配色一律走 token（app.css 的 --panel/--line/--text/--accent…），
-   本文件不写死任何颜色，也不改字号档位。
+   本文件不写死任何颜色。
+   字号不写死 px（2026-12-16）：按**屏幕分辨率 / 视口宽度**用 clamp() 自适应，
+   判据是分辨率与容器宽度，见 #prodScreen 的 --ps-fs-* 刻度表。
    ========================================================================== */
 
 /* 独立页外壳：body 底色跟着本屏走（screen-standalone 只写在独立页 <html> 上，
@@ -32,7 +34,30 @@ html.screen-standalone.screen-light > body { background: var(--color-base-100); 
   --panel-2: var(--color-base-100);
 }
 
-/* ---------- 页面容器 ---------- */
+/* ---------- 页面容器 + 字号刻度（跟随屏幕分辨率） ----------
+   ## 为什么要自适应，以及判据是什么
+   同一块屏可能落在 1366×768 工控机、1920×1080 会议屏、2560×1440 大屏上；
+   写死一套 px，分辨率一变要么偏小要么挤。所以整页字号统一写成
+   `clamp(下限, 斜率vw, 上限)`：斜率让字随视口宽度连续变大，上下限只负责兜底。
+   判据只有**屏幕分辨率（视口宽度）与容器宽度**，不做主观估读。
+   clamp 的上下限只取 ui_spec §2.1 的整数锚点（12/13/14/16/20/28…），
+   中间值交给 vw，不设台阶式的分档跳变。
+
+   三档计算值（= clamp(下限, 斜率 × 视口宽 ÷ 100, 上限)，保留一位小数）：
+     变量            1366      1440      1920      2560    用途
+     --ps-fs-xs      12.0      12.0      13.4      17.9    说明 / 脚注 / 表头标签
+     --ps-fs-sm      13.0      13.0      16.1      21.0    标签 / 按钮 / 控件
+     --ps-fs-base    15.0      15.0      18.0      24.0    正文 / 表格 / 横幅主行
+     --ps-fs-hd      14.2      15.0      20.0      26.6    面板标题
+     --ps-fs-limit   16.0      16.6      22.1      29.4    约束就近标注（恒高于 hd）
+     --ps-fs-title   20.0      21.0      28.0      36.0    页面标题
+     --ps-fs-stat    28.0      28.0      32.1      40.0    流程条节点数字
+     --ps-fs-kpi     32.8      34.6      46.1      60.0    KPI 主数字（1920 档 ≥40）
+
+   ⚠ --ps-fs-hd 与 --ps-fs-limit 必须成对复核：
+     limit 在 1366 / 1920 / 2560 三档都严格高于 hd（16>14.2 / 22.1>20.0 / 29.4>26.6），
+     因为 `.toc-limit` 是「先于表格被读到」的禁止性约束，必须压过面板标题一级。
+     只改其中一个的下限 / 斜率会让这条关系静默失效。 */
 #prodScreen {
   height: 100%;
   overflow: auto;                 /* PC 页面：宁可滚，也不压字 */
@@ -45,9 +70,31 @@ html.screen-standalone.screen-light > body { background: var(--color-base-100); 
   min-height: 0;
   display: flex;
   flex-direction: column;
+
+  /* 字号刻度：clamp(下限, 斜率, 上限)，随屏幕分辨率（视口宽度）连续变化 */
+  --ps-fs-xs: clamp(12px, 0.70vw, 18px);
+  --ps-fs-sm: clamp(13px, 0.84vw, 21px);
+  --ps-fs-base: clamp(15px, 0.94vw, 24px);
+  --ps-fs-hd: clamp(14px, 1.04vw, 28px);
+  --ps-fs-limit: clamp(16px, 1.15vw, 32px);
+  --ps-fs-title: clamp(20px, 1.46vw, 36px);
+  --ps-fs-stat: clamp(28px, 1.67vw, 40px);
+  --ps-fs-kpi: clamp(28px, 2.40vw, 60px);
+
+  /* 间距随同一把尺子微调：上下限只取 4/8/12/16/20/24 这些规范档位，
+     斜率与字号同源，避免「字大了、内距没动」显得挤。 */
+  --ps-gap: clamp(12px, 0.84vw, 20px);      /* 12.0 / 12.1 / 16.1 / 20.0 */
+  --ps-pad-v: clamp(8px, 0.63vw, 12px);     /*  8.6 /  9.1 / 12.0 / 12.0 */
+  --ps-pad-h: clamp(12px, 0.84vw, 20px);    /* 12.0 / 12.1 / 16.1 / 20.0 */
+  --ps-flow-gap: clamp(20px, 1.04vw, 28px); /* 20.0 / 20.0 / 20.0 / 26.6 */
+
+  font-size: var(--ps-fs-base);
 }
 html.screen-standalone #prodScreen { height: 100vh; }
-html.screen-standalone #prodScreen .ps-wrap { padding: 20px 24px 16px; }
+html.screen-standalone #prodScreen .ps-wrap {
+  /* 上下左右内距同样跟随视口：16/16/12 → 24/24/20（1366 → 2560） */
+  padding: clamp(16px, 1.04vw, 24px) clamp(16px, 1.25vw, 24px) clamp(12px, 0.84vw, 20px);
+}
 #prodScreen .ps-wrap {
   /* 撑满内容区：不再 max-width 收窄。
      上一版加 1400 是我自己想的"超宽屏别散"——但生产总览也不收窄，
@@ -60,47 +107,138 @@ html.screen-standalone #prodScreen .ps-wrap { padding: 20px 24px 16px; }
      于是这里也不撑满、下方 chart-grid 的 flex:1 就分不到空间。 */
   flex: 1 1 auto;
   min-height: 0;
-  display: flex; flex-direction: column; gap: 12px;
+  display: flex; flex-direction: column; gap: var(--ps-gap);
 }
+/* flex 列的子项默认 flex-shrink:1：字号放大后总高超过视口时，浏览器会把
+   各个 `.panel`（overflow:hidden）一路压扁到 0 高——面板直接消失，且不报错。
+   `#prodScreen` 已经声明「宁可滚，也不压字」，所以除可伸缩的图表区外，
+   其余区块一律不许被压；装不下就交给外层滚动。 */
+#prodScreen .ps-wrap > *:not(.chart-grid):not(.modal) { flex-shrink: 0; }
 
 /* ---------- 页头 ----------
    标题区改用全局 .page-hd（标题 + 副标题 + 右侧操作），
-   这里只留大屏特有的连接点与时钟。 */
+   这里只补本页的字号刻度、连接点与时钟。 */
+#prodScreen .page-hd { gap: var(--ps-gap); margin-bottom: var(--ps-gap); }
+#prodScreen .page-hd h1 { font-size: var(--ps-fs-title); }
+#prodScreen .page-hd-sub { font-size: var(--ps-fs-xs); }
 #prodScreen .ps-conn { display: inline-flex; align-items: center; gap: 6px;
-                       font-size: 12px; color: var(--text-3); }
+                       font-size: var(--ps-fs-xs); color: var(--text-3); }
 #prodScreen .ps-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); }
 #prodScreen .ps-dot.ok { background: var(--ok); }
 #prodScreen .ps-dot.err { background: var(--danger); }
-#prodScreen .ps-clock { font-size: 13px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+#prodScreen .ps-clock { font-size: var(--ps-fs-sm); color: var(--text-3); font-variant-numeric: tabular-nums; }
 
-/* ---------- 四态横幅 ----------
+/* 页头操作按钮（主题 / 刷新 / 全屏）：字号、内距、控件高跟随同一把尺子；
+   高度只取 ui_spec §2.3 的 32 / 40 两档（1366/1440 → 32，1920 → 32.1，2560 → 40）。 */
+#prodScreen .btn {
+  height: clamp(32px, 1.67vw, 40px);
+  padding-inline: clamp(12px, 0.84vw, 20px);
+  font-size: var(--ps-fs-sm);
+}
+#prodScreen .btn .material-symbols-outlined { font-size: clamp(16px, 1.04vw, 20px); }
+#prodScreen .badge { font-size: var(--ps-fs-xs); }
+
+/* ---------- 横幅（限制横幅 + 预警横幅） ----------
    `.banner.mute` 第四档已提到全局 app.css（2026-12-15），本页不再重复定义 ——
-   同一变体两处定义就是第二份来源，改一处忘另一处必然漂。 */
+   同一变体两处定义就是第二份来源，改一处忘另一处必然漂。
+   ⚠ 2026-12-16 起原四态来源横幅已删除，这里只剩限制横幅与预警横幅。 */
+#prodScreen .banner {
+  padding: var(--ps-pad-v) clamp(12px, 0.84vw, 20px);
+  gap: clamp(8px, 0.63vw, 16px);
+}
+#prodScreen .banner .material-symbols-outlined { font-size: clamp(18px, 1.15vw, 28px); }
 #prodScreen .ps-banner-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-#prodScreen .ps-banner-l1 { margin: 0; font-size: 13px; }
-#prodScreen .ps-banner-l2 { margin: 0; font-size: 12px; color: var(--text-3); }
+#prodScreen .ps-banner-l1 { margin: 0; font-size: var(--ps-fs-base); }
+#prodScreen .ps-banner-l2 { margin: 0; font-size: var(--ps-fs-xs); color: var(--text-3); }
 
-/* ---------- 在制按车间：逐行 .prog ----------
+/* ---------- KPI 排：左侧车间筛选 + 右侧 KPI 卡同排 ----------
+   2026-12-16 用户要求：车间筛选不再单独占一行，收进 KPI 那一排最左侧。
+   不改全局 .kpi-grid（首页等共用），只在本页加一层行容器 .ps-kpi-row：
+   左列固定占比、右列 KPI 栅格自己仍按 1→2→4 列布局。 */
+#prodScreen .ps-kpi-row {
+  display: grid;
+  /* 左列随视口微调：1366→164 / 1920→230 / 2560→240（封顶），只做侧栏，不挤 KPI 主数字 */
+  grid-template-columns: clamp(160px, 12vw, 240px) minmax(0, 1fr);
+  gap: var(--ps-gap);
+  align-items: stretch;
+}
+/* 筛选卡与 KPI 卡同排：竖排「标签→下拉→时间窗说明」，上下居中
+   （KPI 卡因 notes 行数不同会更高，筛选卡 stretch 后文字不贴顶） */
+#prodScreen .ps-kpi-row > .filter-bar {
+  margin: 0;
+  padding: var(--ps-pad-v) var(--ps-pad-h);
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  justify-content: center;
+  gap: 8px;
+}
+/* 侧栏比原整行窄：取消全局 .filter-bar .field 的 150px 下限，让下拉吃满列宽 */
+#prodScreen .ps-kpi-row .filter-bar .field { min-width: 0; width: 100%; }
+#prodScreen .ps-kpi-row .filter-bar-act { margin-left: 0; }
+#prodScreen .ps-kpi-row .ps-note { margin-top: 0; }
+/* 窄视口回退成上下两行（与 .chart-grid 的 1100 断点同口径），避免筛选列与 KPI 互挤 */
+@media (max-width: 1099px) {
+  #prodScreen .ps-kpi-row { grid-template-columns: 1fr; }
+  #prodScreen .ps-kpi-row > .filter-bar {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: clamp(8px, 0.63vw, 16px);
+  }
+  #prodScreen .ps-kpi-row .filter-bar .field { min-width: 150px; width: auto; }
+  #prodScreen .ps-kpi-row .filter-bar-act { margin-left: auto; }
+}
+
+/* ---------- 筛选栏：字号与内距跟随页面刻度 ---------- */
+#prodScreen .filter-bar { padding: var(--ps-pad-v) var(--ps-pad-h); }
+#prodScreen .field > span { font-size: var(--ps-fs-xs); }
+#prodScreen .inp { font-size: var(--ps-fs-sm); height: clamp(32px, 1.67vw, 40px); }
+
+/* ---------- KPI 卡与数值 ----------
+   .kpi-grid / .kpi / .kpi-t / .kpi-v / .kpi-sub 的骨架来自 app.css，
+   本页按分辨率覆盖字号与内距（作用域只在 #prodScreen，不动全局）。 */
+#prodScreen .kpi-grid { gap: clamp(12px, 0.84vw, 20px); }
+#prodScreen .kpi {
+  gap: clamp(8px, 0.63vw, 16px);
+  /* 竖向 12/12.1/16.1/20，横向 16/16/20/24（1366/1440/1920/2560） */
+  padding: clamp(12px, 0.84vw, 20px) clamp(16px, 1.04vw, 24px);
+}
+/* 图标底托 36→48、图标 20→28，与主数字同向放大，避免大数字旁挂一个小方块 */
+#prodScreen .kpi-ico {
+  width: clamp(36px, 2.08vw, 48px); height: clamp(36px, 2.08vw, 48px);
+  flex: 0 0 clamp(36px, 2.08vw, 48px);
+}
+#prodScreen .kpi-ico .material-symbols-outlined { font-size: clamp(20px, 1.25vw, 28px); }
+#prodScreen .kpi-t { font-size: var(--ps-fs-sm); }
+#prodScreen .kpi-sub { font-size: var(--ps-fs-xs); }
+#prodScreen .kpi-v { font-size: var(--ps-fs-kpi); }
+
+/* ---------- 在制按车间 / 指标占比：逐行 .prog ----------
    .prog 是既有组件（进度条），这里只补三列布局；
    不自己画条形，也不引 canvas。 */
-#prodScreen .ps-share { display: flex; flex-direction: column; gap: 12px; }
-#prodScreen .ps-share-row { display: flex; align-items: center; gap: 10px; }
-/* 列宽按最长标签「未分配」定（3 字 + 内边距），否则它会挤到条上 */
-#prodScreen .ps-share-k { flex: 0 0 80px; font-size: 14px; color: var(--text-2); }
-/* 条高 24：这块屏常投在车间（2 m 外看），16px 的条在远处只剩一条细线。
+#prodScreen .ps-share { display: flex; flex-direction: column; gap: clamp(8px, 0.63vw, 16px); }
+#prodScreen .ps-share-row { display: flex; align-items: center; gap: clamp(8px, 0.63vw, 16px); }
+/* 列宽按最长标签「未分配」定（3 字 + 内边距）；用 em 让列宽跟着字号一起放大 */
+#prodScreen .ps-share-k { flex: 0 0 5.7em; font-size: var(--ps-fs-base); color: var(--text-2); }
+/* 条高跟随分辨率放大（24→36）：字号长大以后，细条在同一行里会显得塌。
    只覆盖本页，`.prog` 是共用组件，改全局会连带后台表格里的进度条一起变粗。 */
-#prodScreen .ps-share-row .prog { flex: 1 1 auto; height: 24px; }
-#prodScreen .ps-share-v { flex: 0 0 110px; text-align: right; font-size: 14px;
+#prodScreen .ps-share-row .prog { flex: 1 1 auto; height: clamp(24px, 1.46vw, 36px); }
+#prodScreen .ps-share-v { flex: 0 0 7.9em; text-align: right; font-size: var(--ps-fs-base);
                           color: var(--text-2); font-variant-numeric: tabular-nums; }
 
-/* ---------- 车间明细表：字号与行高比后台表格大一档 ----------
-   后台 `.tbl` 是 13px/8px，给 0.5 m 前坐着看的；这块屏常投在车间，2 m 外看，
-   同一张表要放大一档才读得清（ui_spec §3.4 的大屏阈值）。只覆盖本页。 */
-#prodScreen .chart-grid .tbl { font-size: 14px; }
-#prodScreen .chart-grid .tbl th,
-#prodScreen .chart-grid .tbl td { padding: 10px 12px; }
+/* ---------- 表格：字号跟随页面刻度，行距/内距同步放大 ----------
+   后台 `.tbl` 是 13px、`.tbl.dense td` 是 13px/4px；这块屏是整页主信息区，
+   所有表格（人工工位 / 排名 Top 8 / 未纳入清单）统一用 --ps-fs-base，
+   内距用同一把 clamp（竖向 8/9/12/12，横向 12/12/16/20）。只覆盖本页。 */
+#prodScreen .tbl,
+#prodScreen .tbl th,
+#prodScreen .tbl td,
+#prodScreen .tbl.dense td { font-size: var(--ps-fs-base); }
+#prodScreen .tbl th,
+#prodScreen .tbl td { padding: var(--ps-pad-v) var(--ps-pad-h); }
 /* 表尾合计：用 line-strong 与数据行分开，数字仍走 .num 的等宽字形 */
-#prodScreen .chart-grid .tbl tfoot td {
+#prodScreen .tbl tfoot td {
   border-top: 1px solid var(--line-strong);
   color: var(--text-2);
   font-weight: 600;
@@ -119,13 +257,14 @@ html.screen-standalone #prodScreen .ps-wrap { padding: 20px 24px 16px; }
   /* 三件事同时要成立，缺一件都会出问题：
      ① `flex: 1 1 auto` —— 图表区吃掉剩余高度（smoke 守卫：数据少时别整页缩在上半）
      ② `align-items: stretch` —— 两栏等高，不然左右面板一高一矮（smoke 守卫）
-     ③ `max-height: 320px` —— 给「吃掉剩余高度」加个上限。
-        2026-12-04 实测：独立投屏页视口 1020px、在制只落在 2 个车间时，
-        ① 会把面板拉成 695px 高而内容只有 56px，虚空比留白更难看。
-        320px 足够放 8 个车间（每行约 36px），再多才需要分页 —— 那时另说。 */
+     ③ `max-height` —— 给「吃掉剩余高度」加个上限，数据少时不把面板拉出大片虚空。
+        上限同样跟随分辨率：原 320px 是按 14px 行高量的，字号随视口放大后
+        仍卡 320 会把 Top 8 压成半截滚动。clamp(320px, 22vw, 560px)
+        → 1366: 320 / 1920: 422 / 2560: 560。 */
   flex: 1 1 auto;
   align-items: stretch;
-  max-height: 320px;
+  gap: var(--ps-gap);
+  max-height: clamp(320px, 22vw, 560px);
   /* 3 : 2 而不是 1 : 1：两栏读的是同一份数据，左栏的条形要靠宽度才看得出比例差，
      右栏只有三列数字，给 40% 已经绰绰有余。 */
   grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
@@ -139,11 +278,14 @@ html.screen-standalone #prodScreen .ps-wrap { padding: 20px 24px 16px; }
 #prodScreen .chart-grid > .panel { display: flex; flex-direction: column; }
 /* 在制列表在面板剩余高度里垂直居中（只有 2 行时不贴着上沿） */
 #prodScreen .ps-share { flex: 1 1 auto; justify-content: center; }
+#prodScreen .chart-sub { font-size: var(--ps-fs-xs); }
+#prodScreen .chart-body { padding: clamp(8px, 0.63vw, 12px) var(--ps-pad-h); }
 
 /* ---------- KPI 数值的状态色（2026-11-26 修） ----------
    模板一直写 `:class="k.tone"`（is-err / is-warn / is-mute），但 `.kpi-v`
    **一条对应规则都没有** —— 于是「超期工单 4 张」和「在制工单 3 张」同色，
-   卡片紧不紧张只剩数字大小在表达。大屏是隔着 8 米看的，颜色比字号先被读到。
+   卡片紧不紧张只剩数字大小在表达；而大屏上数字与颜色是两个独立通道，
+   颜色先于字号被读到，缺一条就少一个通道。
 
    为什么写在本文件而不是 app.css：`.kpi-v` 虽是共用组件，但 `tone` 目前只有
    生产大屏在传；而 app.css 有「页面私有前缀只许降不许升」的配额守卫
@@ -154,8 +296,13 @@ html.screen-standalone #prodScreen .ps-wrap { padding: 20px 24px 16px; }
 #prodScreen .kpi-v.is-warn { color: var(--warn, #8a4a08); }
 #prodScreen .kpi-v.is-mute { color: var(--text-3); }
 
-/* ---------- 明细脚注 ---------- */
-#prodScreen .ps-note { margin: 8px 0 0; font-size: 12px; color: var(--text-3); }
+/* ---------- 面板与明细 ---------- */
+#prodScreen .panel-hd { padding: var(--ps-pad-v) var(--ps-pad-h); gap: clamp(8px, 0.63vw, 16px); }
+/* 明细脚注 / 空态说明 */
+#prodScreen .ps-note { margin: 8px 0 0; font-size: var(--ps-fs-xs); color: var(--text-3); }
+#prodScreen .empty p { font-size: var(--ps-fs-sm); }
+/* 改善措施空态里的原因说明：原来是模板内联的 12px，换成可自适应的类 */
+#prodScreen .ps-empty-reason { margin: 4px 0 0; font-size: var(--ps-fs-xs); color: var(--text-3); }
 
 /* ---------- 页脚 ---------- */
 #prodScreen .ps-foot {
@@ -163,8 +310,8 @@ html.screen-standalone #prodScreen .ps-wrap { padding: 20px 24px 16px; }
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
   /* 不把页脚推到视口底部：推到底会在页脚上方留下一大片空白（1440×900 实测 123px），
      那正是被反复指出的"空"。让它跟着内容走，页面自然结束。 */
-  padding-top: 12px; border-top: 1px solid var(--line);
-  font-size: 12px; color: var(--text-3);
+  padding-top: clamp(8px, 0.63vw, 12px); border-top: 1px solid var(--line);
+  font-size: var(--ps-fs-xs); color: var(--text-3);
 }
 #prodScreen .ps-foot-strong { color: var(--text-2); font-weight: 600; }
 #prodScreen .ps-foot-sep { color: var(--line-strong); }
@@ -179,33 +326,42 @@ html.screen-standalone #prodScreen .ps-wrap { padding: 20px 24px 16px; }
   /* 表头字号单一事实源：压掉 workspace_polish.css:7 在 SPA 里的 16px 覆盖。
      只在本屏作用域定义，不提全局 —— 本屏归一是为承载约束标注的口径决策，
      提到全局会影响其他屏的既有层级。
+     值走 --ps-fs-hd（clamp 自适应：1366 14.2 / 1920 20.0 / 2560 26.6）。
      ⚠ 改动本变量必须同步复核 .toc-limit 的 font-size（见该规则注释）。 */
-  --toc-hd-fs: var(--ui-fs-base);
+  --toc-hd-fs: var(--ps-fs-hd);
 }
 #prodScreen .panel-hd h3 {
   font-size: var(--toc-hd-fs);
   font-weight: 700;
 }
-#prodScreen .kpi-v { font-size: var(--ui-fs-xl); }
 
 /* 约束就近标注：禁止性约束必须钉在决策点旁，不得只放屏级横幅。
-   ⚠ 依赖：font-size 固定 16px，须高于 --toc-hd-fs 一级。
-   若 --toc-hd-fs 调到 18px 或以上，此处必须同步上调，
+   ⚠ 依赖：字号走 --ps-fs-limit，与 --toc-hd-fs 同一套 clamp 且恒高一档
+   （1366: 16.0 > 14.2 / 1920: 22.1 > 20.0 / 2560: 29.4 > 26.6）。
+   若只改 --ps-fs-hd 或 --ps-fs-limit 的上下限、斜率，必须先成对复核这条关系，
    否则「不低于表头」被违反且零报错。 */
 #prodScreen .toc-limit {
-  font-size: var(--ui-fs-lg);
+  font-size: var(--ps-fs-limit);
   font-weight: 700;
   color: var(--ui-fg-1);
 }
 
 /* 流程条的先后关系：箭头画在节点卡之间的空隙里（不新增类名），
-   折行/滚动都不影响 —— 箭头只是"下一个是谁"的视觉提示。 */
-#prodScreen .flow { gap: 20px; }
-#prodScreen .flow > .stat { position: relative; }
+   折行/滚动都不影响 —— 箭头只是"下一个是谁"的视觉提示。
+   间距与箭头字号同尺放大：gap 20→28，箭头用 translate 居中在 gap 里，
+   不再写死 right:-15px（那是按 14px 箭头量的，字号放大后会压到卡片上）。 */
+#prodScreen .flow { gap: var(--ps-flow-gap); }
+#prodScreen .flow > .stat {
+  position: relative;
+  padding: clamp(12px, 0.84vw, 20px);
+}
+#prodScreen .flow .stat-k,
+#prodScreen .flow .stat-s { font-size: var(--ps-fs-xs); }
+#prodScreen .flow .stat-v { font-size: var(--ps-fs-stat); }
 #prodScreen .flow > .stat:not(:last-child)::after {
   content: "→";
-  position: absolute; top: 50%; right: -15px;
-  transform: translateY(-50%);
-  font-size: 14px; line-height: 1; color: var(--text-3);
+  position: absolute; top: 50%; right: calc(-0.5 * var(--ps-flow-gap));
+  transform: translate(50%, -50%);
+  font-size: var(--ps-fs-sm); line-height: 1; color: var(--text-3);
   pointer-events: none;
 }

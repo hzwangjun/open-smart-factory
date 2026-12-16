@@ -1,12 +1,14 @@
 {% comment %}
   生产总览（TOC）—— 内容本体（SPA 内嵌页与独立页共用这一份）
   ==========================================================================
-  2026-12-15 TOC 首期改造：六区结构（页头 / 四态横幅 / 限制横幅 / 4 格 KPI /
+  2026-12-15 TOC 首期改造：六区结构（页头 / 限制横幅 / 4 格 KPI /
   机台工序流程条 / 人工工位 / 排名+预警 / 改善措施空态）。
+  2026-12-16：车间筛选并入 KPI 同一排最左侧；删除原四态来源横幅
+  （数据来源态收敛到页头徽标，不再单独占一行）。预警横幅仍复用 .banner。
 
   ## 这一版用了什么（全部是既有组件，见 /app/components/）
     .page-hd / .page-hd-sub / .page-hd-act   页头
-    .banner（.ok/.warn/.err/.mute）           四态横幅 + 限制横幅
+    .banner（.ok/.warn/.err/.mute）           限制横幅 + 预警横幅
     .kpi-grid / .kpi                         4 格 KPI（不可点的加 disabled）
     .panel / .panel-hd                       区块
     .flow（新增容器）+ .stat                  流程条节点
@@ -22,7 +24,7 @@
   数据由 window.prodScreen() 提供（js/production_screen.js）。
 
   ## 保留与尺寸无关的规则
-  四态横幅（data_mode，缺字段兜底 unverified）、缺数显「—」不显 0、
+  数据来源态徽标（data_mode，缺字段兜底 unverified）、缺数显「—」不显 0、
   业务严重度染色、阈值从 payload 读（thresholds.interrupt_min）。
 {% endcomment %}
 <div id="prodScreen" x-data="prodScreen()" x-cloak>
@@ -50,20 +52,11 @@
       </div>
     </div>
 
-    <!-- ================= ② 四态横幅（数据来源态）=================
-         .mute 是第四档：数据来源未校准既不是成功也不是错误，
-         用 .ok/.warn/.err 都会被误读成「系统状态」。 -->
-    <div class="banner" :class="banner.cls">
-      <span class="material-symbols-outlined" x-text="banner.icon"></span>
-      <div class="ps-banner-body">
-        <p class="ps-banner-l1" x-text="banner.l1"></p>
-        <p class="ps-banner-l2" x-show="banner.l2" x-text="banner.l2"></p>
-      </div>
-    </div>
-
-    <!-- ================= ③ 限制横幅（toc.declaration 原文）=================
+    <!-- ================= ② 限制横幅（toc.declaration 原文）=================
          与副标题不重复：副标题说"现在是什么视图"，这里说"不能拿它做什么"。
-         文案逐字来自后端，前端不改写。 -->
+         文案逐字来自后端，前端不改写。
+         ⚠ 原四态来源横幅已按用户要求删除；
+         数据来源态只保留页头徽标，不做独立整行横幅。 -->
     <div class="banner mute" x-show="tocDeclaration">
       <span class="material-symbols-outlined">info</span>
       <div class="ps-banner-body">
@@ -71,55 +64,58 @@
       </div>
     </div>
 
-    <!-- ================= 唯一筛选：车间 =================
-         时间窗不给切换（接口只收 window=24h）。
+    <!-- ================= ③ KPI 排：左车间筛选 + 右 4 格 KPI =================
+         唯一筛选是车间（时间窗固定 24h，接口只收 window=24h）；
+         原先是独立一整行 filter-bar，用户要求并入下面一排的最左侧，不再单独占一行。
          ⚠ autocomplete="off"：AGENTS.md 全站硬规矩。
          写法与组件库筛选栏示例一致（<label class="field"> 包控件）。
          这一格**如实登记**在 tools/check_form_handwritten.py 的 BASELINE / 台账里：
          它是筛选条件不是表单字段，选项由 Alpine x-for 动态下发、服务端渲染器接不住。
          ⚠ 不要为了躲棘轮改写成 <div class="field"> —— 那样这一格永远不进台账，
          而登记 1、实测 0 会被判红（实测过）。 -->
-    <form class="filter-bar" onsubmit="return false">
-      <label class="field">
-        <span>车间</span>
-        <select class="inp" autocomplete="off" aria-label="车间"
-                x-model="workshop" @change="reload()">
-          <option value="">全部</option>
-          <template x-for="w in workshopOptions" :key="w.code">
-            <option :value="w.code" x-text="w.name"></option>
-          </template>
-        </select>
-      </label>
-      <div class="filter-bar-act">
-        <span class="ps-note">时间窗固定 24 小时</span>
-      </div>
-    </form>
-
-    <!-- ================= ④ 4 格 KPI =================
-         报工新鲜度 / 排队最长 / 末道质检覆盖率 / 超期+未开工已超期。
-         ⚠ 第 3 格原定「末道达成率」（实际÷计划），toc 段无该口径字段，
-         暂用质检覆盖率并改名保证名实相符（详见 production_screen.js 该卡注释）。
-         第 2 格必须同时带 A2 口径标注、A3 禁用声明、A4 切换条件（notes 三行）；
-         三条缺一条，后端契约判「该格不上屏」——这里由 JS 直接不出这一格。 -->
-    <div class="kpi-grid">
-      <template x-for="k in tocKpis" :key="k.key">
-        <button type="button" class="kpi" :disabled="!k.to" @click="go(k)">
-          <div class="kpi-ico">
-            <span class="material-symbols-outlined" x-text="k.icon"></span>
-          </div>
-          <div class="grow">
-            <p class="kpi-t" x-text="k.t"></p>
-            <p class="kpi-v num" :class="k.tone" x-text="k.v"></p>
-            <p class="kpi-sub" x-show="k.s" x-text="k.s"></p>
-            <template x-for="n in k.notes" :key="n">
-              <p class="kpi-sub" x-text="n"></p>
+    <div class="ps-kpi-row">
+      <form class="filter-bar" onsubmit="return false">
+        <label class="field">
+          <span>车间</span>
+          <select class="inp" autocomplete="off" aria-label="车间"
+                  x-model="workshop" @change="reload()">
+            <option value="">全部</option>
+            <template x-for="w in workshopOptions" :key="w.code">
+              <option :value="w.code" x-text="w.name"></option>
             </template>
-          </div>
-        </button>
-      </template>
+          </select>
+        </label>
+        <div class="filter-bar-act">
+          <span class="ps-note">时间窗固定 24 小时</span>
+        </div>
+      </form>
+
+      <!-- ---- 4 格 KPI ----
+           报工新鲜度 / 排队最长 / 末道质检覆盖率 / 超期+未开工已超期。
+           ⚠ 第 3 格原定「末道达成率」（实际÷计划），toc 段无该口径字段，
+           暂用质检覆盖率并改名保证名实相符（详见 production_screen.js 该卡注释）。
+           第 2 格必须同时带 A2 口径标注、A3 禁用声明、A4 切换条件（notes 三行）；
+           三条缺一条，后端契约判「该格不上屏」——这里由 JS 直接不出这一格。 -->
+      <div class="kpi-grid">
+        <template x-for="k in tocKpis" :key="k.key">
+          <button type="button" class="kpi" :disabled="!k.to" @click="go(k)">
+            <div class="kpi-ico">
+              <span class="material-symbols-outlined" x-text="k.icon"></span>
+            </div>
+            <div class="grow">
+              <p class="kpi-t" x-text="k.t"></p>
+              <p class="kpi-v num" :class="k.tone" x-text="k.v"></p>
+              <p class="kpi-sub" x-show="k.s" x-text="k.s"></p>
+              <template x-for="n in k.notes" :key="n">
+                <p class="kpi-sub" x-text="n"></p>
+              </template>
+            </div>
+          </button>
+        </template>
+      </div>
     </div>
 
-    <!-- ================= ⑤ 机台工序流程条 =================
+    <!-- ================= ④ 机台工序流程条 =================
          节点来自 toc.flow.nodes；第 2 行标签固定写「排队天数」——
          它不是负荷率（口径由后端 metric_note 给，前端不改写）。 -->
     <section class="panel">
@@ -142,7 +138,7 @@
       <div class="empty sm" x-show="!flowNodes.length"><p>接口未返回流程节点</p></div>
     </section>
 
-    <!-- ================= ⑥ 人工工位 =================
+    <!-- ================= ⑤ 人工工位 =================
          只放 toc.flow.manual_stations：不排名次、不给占比、
          不与流程条同表、不与流程条并列（独立成区、纵向排在它下面）。 -->
     <section class="panel">
@@ -177,7 +173,7 @@
       <div class="empty sm" x-show="!manualRows.length"><p>接口未返回人工工位</p></div>
     </section>
 
-    <!-- ================= ⑦ 左：排队天数 Top 8 + 未纳入清单 / 右：指标与预警 ================= -->
+    <!-- ================= ⑥ 左：排队天数 Top 8 + 未纳入清单 / 右：指标与预警 ================= -->
     <div class="chart-grid">
 
       <section class="panel">
@@ -279,7 +275,7 @@
       </section>
     </div>
 
-    <!-- ================= ⑧ 改善措施 =================
+    <!-- ================= ⑦ 改善措施 =================
          后端没有数据模型 → 只给空态，**不画空表骨架**。 -->
     <section class="panel">
       <div class="panel-hd">
@@ -288,7 +284,7 @@
       </div>
       <div class="empty">
         <p>还没有改善措施</p>
-        <p style="color:var(--text-3);font-size:12px;margin-top:4px" x-text="improveReason"></p>
+        <p class="ps-empty-reason" x-text="improveReason"></p>
       </div>
     </section>
 

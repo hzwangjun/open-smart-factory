@@ -8,7 +8,8 @@
 
    ## 四条不变纪律（与尺寸无关）
    1. 缺数显示「—」，绝不显示 0（0 是断言，缺失是事实）。
-   2. 数据质量类文案只在 live 态出现；unverified/demo 由横幅统一声明。
+   2. 数据质量类文案只在 live 态出现；unverified/demo 由页头徽标声明
+      （2026-12-16 起删除原四态来源横幅，不再单独占一行）。
    3. 业务严重度照常染色（超期>0→err）；去色会教客户「上线后也不变色」。
    4. 阈值从 payload 读（thresholds.interrupt_min），不写死在前端。
 
@@ -149,7 +150,6 @@
       modeBadge: "mute",
       subtitle: "约束理论 · 瓶颈与流动",
       conn: { cls: "", text: "连接中…" },
-      banner: { cls: "mute", icon: "info", l1: "加载中…", l2: "" },
       kpis: [],
       wipRows: [],
       wipSum: "—",
@@ -279,22 +279,12 @@
           get(API_SUMMARY).then(function (d) { self._sum = d; return true; }).catch(function () { return false; })
         ]).then(function (res) {
           if (self._prod) self.apply(self._prod);
-          else self.applyPartialFailure("生产大屏接口");
           if (self._sum) self.applySummary(self._sum);
-          else self.applyPartialFailure("summary 接口");
           self.renderKpis();
           self.conn = (res[0] && res[1]) ? { cls: "ok", text: "已更新" }
             : (res[0] || res[1]) ? { cls: "", text: "部分接口失败" }
             : { cls: "err", text: "连接失败" };
         }).then(function () { self._busy = false; });
-      },
-      applyPartialFailure: function (name) {
-        if (!this._failed) this._failed = [];
-        this._failed.push(name);
-        if (!this.kpis.length) {
-          this.banner = { cls: "warn", icon: "cloud_off",
-            l1: name + "取数失败", l2: "每 30 秒自动重试；其余卡片照常显示" };
-        }
       },
       go: function (k) {
         if (!k || !k.to) return;
@@ -306,7 +296,7 @@
       /* ---- 渲染（数据 → 视图状态）---- */
       apply: function (d) {
         this.conn = d.partial ? { cls: "", text: "部分数据超时" } : { cls: "ok", text: "已更新" };
-        this.renderBanner(d);
+        this.applyMode(d);
         this.applyToc(d);
         this.applyTocSection(d);
         this.renderTocKpis(d);
@@ -317,45 +307,22 @@
         this.renderFoot(d);
       },
 
-      renderBanner: function (d) {
-        /* 顶层为主（2026-11-19 起），meta 里为旧形状兜底 —— 字段搬家不该让四态静默失效 */
+      /* 数据来源态只驱动页头徽标：live / demo / unverified（缺字段兜底 unverified）。
+         ⚠ 原四态来源横幅已于 2026-12-16 按用户要求删除，
+         这里不再拼任何横幅文案；限制横幅仍由 toc.declaration 驱动。 */
+      applyMode: function (d) {
+        /* 顶层为主（2026-11-19 起），meta 里为旧形状兜底 —— 字段搬家不该让状态徽标静默失效 */
         var m = d.data_mode || (d.meta && d.meta.data_mode);
         if (m !== "demo" && m !== "live" && m !== "mixed") m = "unverified";
         this.mode = m;
-
-        var fresh = (d.details && d.details.freshness) || {};
-        var th = (d.meta && d.meta.thresholds) || {};
-        var lagMin = num(fresh.minutes_since_last_report);
-        var interruptMin = num(th.interrupt_min);
-        var stalled = lagMin !== null && interruptMin !== null && lagMin > interruptMin;
-
-        if (m === "live" && !stalled) {
+        if (m === "live") {
           this.modeTag = "实时"; this.modeBadge = "ok";
-          this.banner = { cls: "ok", icon: "check_circle",
-            l1: "数据来自真实采集", l2: "" };
-          return;
-        }
-        if (m === "live" && stalled) {
-          /* 唯一允许用红的场景：真实数据且真的停摆 */
-          var days = Math.floor(lagMin / 1440), hours = Math.round((lagMin % 1440) / 60);
-          this.modeTag = "实时"; this.modeBadge = "ok";
-          this.banner = { cls: "err", icon: "error",
-            l1: "报工已停 " + (days > 0 ? days + " 天 " : "") + hours + " 小时",
-            l2: "最后一条报工 " + hhmm(fresh.last_report_at) + " · 影响 3 项算不出来" };
-          return;
-        }
-        if (m === "demo") {
+        } else if (m === "demo") {
           this.modeTag = "演示"; this.modeBadge = "info";
-          this.banner = { cls: "mute", icon: "science",
-            l1: "演示数据 · 结构验证，不可用于决策",
-            l2: "全部为演示种子 · 数量类可对到单号，率值不出数" };
-          return;
+        } else {
+          /* unverified（默认，也是缺字段时的兜底） */
+          this.modeTag = "未校"; this.modeBadge = "mute";
         }
-        /* unverified（默认，也是缺字段时的兜底） */
-        this.modeTag = "未校"; this.modeBadge = "mute";
-        this.banner = { cls: "mute", icon: "help",
-          l1: "数据来源未校准 · 不可用于决策",
-          l2: "工单数据来源未标注 · 率值暂不出数 · 上线后这里显示报工间隔与影响面" };
       },
 
       applyToc: function (d) {
