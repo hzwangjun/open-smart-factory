@@ -15,6 +15,7 @@ from dashboard import sim_readiness
 from dashboard import views as dash
 from dashboard import charts as charts
 from dashboard import reports as reports
+from dashboard import toc_buffer
 
 
 def root_redirect(request):
@@ -83,6 +84,13 @@ urlpatterns = [
     # 生产大屏（单端点聚合）：路径**不带尾斜杠**，与 summary / charts/* 一致
     path("api/v1/dashboard/production-screen", dash.production_screen,
          name="production-screen"),
+    # TOC M2a 按单生产缓冲（PB）优先序列：独立只读端点，不改 production-screen
+    # 的 toc 段结构。规范路径与 production-screen 同风格（无尾斜杠）；
+    # 同时接受尾斜杠写法，避免调用方因斜杠差异拿到 404。
+    path("api/v1/dashboard/toc-buffer", toc_buffer.toc_buffer,
+         name="toc-buffer"),
+    path("api/v1/dashboard/toc-buffer/", toc_buffer.toc_buffer,
+         name="toc-buffer-slash"),
     path("api/v1/dashboard/charts/production-trend",
          charts.production_trend, name="chart-production-trend"),
     path("api/v1/dashboard/charts/workshop-achievement",
