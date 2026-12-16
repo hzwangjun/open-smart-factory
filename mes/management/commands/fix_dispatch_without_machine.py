@@ -130,10 +130,13 @@ class Command(BaseCommand):
             # ⚠ `.update()` 绕过 auto_now，updated_at 必须显式写（同 mes/services.py 的做法）。
             #   不写的话，按"最近更新"排序的列表看不到这批刚被改的单，
             #   调度员会以为数据没动过。
+            # 退回待派工 = 撤销放行：与 DispatchList.withdraw() 同口径清空
+            # 放行时刻，否则这张单回到待派工却还带着旧的 released_at。
             return (DispatchList.objects
                     .filter(pk__in=ids, machine__isnull=True,
                             status__in=VIOLATING_STATUSES)
                     .update(status=FALLBACK_STATUS,
+                            released_at=None,
                             updated_at=timezone.now(),
                             updated_by=actor))
 

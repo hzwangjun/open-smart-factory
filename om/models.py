@@ -273,6 +273,50 @@ class SalesOrder(TimestampMixin, OperatorMixin):
                 and self.remaining_qty > 0)
 
 
+class DeliveryChange(TimestampMixin, OperatorMixin):
+    """销售订单承诺交期的变更记录（交期版本 / 改期留痕）。
+
+    为什么需要它（TOC 规划 §9.7：重承诺交期要留版本）
+    --------------------------------------------------
+    按单缓冲（PB）的时钟锚在「承诺交期」上：交期一改，穿透率就立刻不可比 ——
+    同一张单昨天按 12-20 算是绿、今天改成 12-25 还是绿，但两次的"剩余缓冲"
+    根本不是同一把尺。只留 `SalesOrder.delivery_date` 一个字段，改过几次、
+    每次从哪天改到哪天、为什么改（客户催/缺料/产能不足）都查不到；
+    事后对账会把"改期后变红"误读成"生产突然变慢"。
+
+    为什么是独立表、不是 SalesOrder 上加一个 original_delivery_date
+    --------------------------------------------------------------
+    改期可能发生多次，原因还要并入红单原因码枚举（§9.7）。只留"原承诺 + 最近
+    一次原因"会丢掉中间版本；一张纯追加的轻表（每次改期一行）就够，不造大表。
+
+    口径：
+      * `SalesOrder.delivery_date` 永远是**最新承诺**（现有查询/排产全部不变）；
+      * 「原承诺」= 本表最早一条的 `old_date`；无记录 = 从未改期，即当前值；
+      * `old_date == new_date` 不记（没改期）；建单时的初始交期不记（不是变更）；
+      * 老数据不需要回填：没有记录就是"没改过期"这个事实本身（不拿代理值填）；
+      * 写入点：`SalesOrderSerializer.update()` —— 销售订单改单的唯一 API 入口。
+        `delivery_change_reason` 可从同一 PATCH 体里带（非模型字段，可空）。
+      * 演示数据平移命令 `seed_demo_recenter` 直接 update 模型，不写本表
+        —— 那是演示日期整体平移，不是业务改期，不该伪造改期历史。
+    """
+
+    order = models.ForeignKey(
+        SalesOrder, on_delete=models.PROTECT, related_name="delivery_changes",
+        verbose_name="销售订单")
+    old_date = models.DateField("原承诺交期")
+    new_date = models.DateField("新承诺交期")
+    reason = models.CharField("改期原因", max_length=200, blank=True)
+    # created_at（TimestampMixin）= 改期发生的时刻；created_by = 操作人。
+
+    class Meta:
+        verbose_name = "交期变更记录"
+        verbose_name_plural = "交期变更记录"
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        return f"{self.order_id}: {self.old_date} → {self.new_date}"
+
+
 from .crm_models import (CRMProfile, CRMContact, CRMOpportunity, CRMStageEvent,
                          CRMActivity, CRMQuotation, CRMQuoteLine, CRMTarget,
                          CRMReceipt, CRMInvoice, CRMRefund,

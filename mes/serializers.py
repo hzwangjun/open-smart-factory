@@ -820,6 +820,7 @@ class DispatchListSerializer(WhitelistModelSerializer):
                   "plan_qty", "done_qty", "good_qty", "scrap_qty",
                   "progress_pct", "good_rate", "remaining_qty",
                   "plan_start", "plan_end", "actual_start", "actual_end",
+                  "released_at",
                   "status", "status_display", "is_auto_scheduled", "remark",
                   "report_count", "can_retry_output", "can_retry_backflush", "can_generate_issue", "report_block_reason", "created_at"]
         # status 同上：PATCH 能改状态就等于绕过状态机。

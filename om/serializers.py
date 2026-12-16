@@ -255,6 +255,38 @@ class SalesOrderSerializer(WhitelistModelSerializer):
 
         return super().create(validated_data)
 
+    def update(self, instance, validated_data):
+        """改单：交付日期发生变化时落一条 `DeliveryChange`（交期版本，§9.7）。
+
+        为什么挂在序列化器而不是某个视图/命令：
+          · 订单改期的唯一真实入口是销售订单改单（PATCH /om/orders/{id}/，
+            走本序列化器）；CRM 转单与 seed 是建单（初始承诺，不是改期），
+            `seed_demo_recenter` 是演示平移（不该伪造改期历史）。
+          · 改期原因 `delivery_change_reason` 是本次改单附带的**输入**，不是模型
+            字段：从原始请求体读（不在 WRITABLE_FIELDS 白名单里，避免落成模型属性）。
+            现有改单表单还没有原因输入，所以允许为空；改期入口接入后应传它，
+            并把枚举并入红单原因码（§9.7）。
+        """
+        old_date = instance.delivery_date
+        reason = ""
+        initial = getattr(self, "initial_data", None)
+        if hasattr(initial, "get"):
+            reason = str(initial.get("delivery_change_reason") or "").strip()
+
+        updated = super().update(instance, validated_data)
+
+        if updated.delivery_date != old_date:
+            from .models import DeliveryChange
+
+            request = self.context.get("request")
+            actor = getattr(request, "user", None) if request is not None else None
+            if actor is not None and not getattr(actor, "is_authenticated", False):
+                actor = None
+            DeliveryChange.objects.create(
+                order=updated, old_date=old_date, new_date=updated.delivery_date,
+                reason=reason[:200], created_by=actor, updated_by=actor)
+        return updated
+
     def get_releasable_qty(self, obj):
         """还可转工单的数量（不会小于 0）。"""
         from decimal import Decimal

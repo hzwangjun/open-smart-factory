@@ -746,6 +746,24 @@ class DispatchList(TimestampMixin, OperatorMixin):
     plan_end = models.DateTimeField("计划结束", null=True, blank=True)
     actual_start = models.DateTimeField("实际开始", null=True, blank=True)
     actual_end = models.DateTimeField("实际完工", null=True, blank=True)
+    # 放行时刻 = 「确认派工」（待派工 → 已派工）那一刻的独立时间戳。
+    #
+    # 为什么必须是独立字段、不许用代理值（TOC 规划 §9.7 静默失真口径）：
+    #   · 不能用 `created_at`：把钟拨早会让按单缓冲（PB）的穿透率虚高、假红、天天催办；
+    #   · 不能用 `actual_start`（或首次报工）：把钟拨晚会漏红，且 `actual_start`
+    #     在撤回派工时会被清空 —— 放行这件事会被静默抹掉/前移。
+    #   两者都属于"不对不会报错，只让穿透色悄悄变成假的"。
+    # 写入点（只认"确认派工"事件，见 assign() 与 _dispatch_locked()）：
+    #   · `assign()`：待派工 → 已派工（POST /dispatches/{id}/assign/，
+    #     以及报工时对 pending 的自动补齐）；
+    #   · `_dispatch_locked()`：批量派工时就指定了机台的派工单，建单即已派工。
+    # 撤回语义：放行是一次"决定"，撤回即收回这次决定 —— `withdraw()` 清空它，
+    # 重新确认派工时由 `assign()` 写入新的时刻（见 withdraw() 内注释）。
+    # 老数据与直接 create(status=assigned) 的行保持 NULL：**不回填**，
+    # 任何代理值回填都是造价（迁移里也刻意没有 RunPython）。
+    released_at = models.DateTimeField(
+        "放行时刻", null=True, blank=True,
+        help_text="确认派工（待派工→已派工）的时刻；撤回派工清空，待重新确认")
 
     status = models.CharField("状态", max_length=32,
                               choices=DispatchStatus.choices,
@@ -861,6 +879,11 @@ class DispatchList(TimestampMixin, OperatorMixin):
                 f"已派工必须有设备（生产工单按工序分配到设备才能生成派工单）："
                 f"请先选择机台再派工；暂时定不到机台的单应停在「待派工」。")
         self._move(DispatchStatus.ASSIGNED)
+        # 放行时刻（TOC 规划 §9.7）：确认派工这一刻才是"允许投放"的事件。
+        # 唯一合法来路是 PENDING（见 _DISPATCH_TRANSITIONS），而 PENDING 只可能是
+        # 从未派过工、或撤回后已重置 released_at 的单 —— 所以这里写 now
+        # 就是"最近一次确认派工"的时刻，不是任何代理值。
+        self.released_at = timezone.now()
 
     def claim(self, operator_name=""):
         """机台/班组认领（已派工 → 执行中），记实际开始时间。
@@ -971,6 +994,11 @@ class DispatchList(TimestampMixin, OperatorMixin):
         self.status = DispatchStatus.PENDING
         self.machine = None
         self.actual_start = None
+        # 撤回 = 撤销这次放行（单回到「待派工」，还没被允许投放）。
+        # 不清空的话，这张单在待派工期间仍带着旧放行时刻参与 PB 计算 ——
+        # 放行是一次决定，撤回就是把决定收回；重新确认派工时 assign() 写新时刻。
+        # 若业务最终要的是「保留首次放行」，只需删掉这一行（口径待 team-lead 裁定）。
+        self.released_at = None
         # 备注留痕：谁在什么时候把哪张单从什么状态撤回来的。
         # 不写的话，"这张单为什么突然回到待派工"永远查不到。
         tag = f" [撤回 {prev}→待派工"
@@ -1191,6 +1219,8 @@ class DispatchList(TimestampMixin, OperatorMixin):
         rows = []
         # 单号一次性备好，见 _no_series 的注释
         numbers = cls._no_series(work_order, len(plans))
+        # 本批「确认派工」的时刻只取一次：同一批派工单应是同一个事件时刻。
+        released_at = timezone.now()
         # created_by 是指向 auth.User 的外键，不是字符串字段。
         # 这里传进来的是 username（视图层拿到的就是用户名），要转成 User 实例。
         # 为什么要容忍"转不到"：后台脚本/定时任务可能没有登录用户，
@@ -1262,6 +1292,9 @@ class DispatchList(TimestampMixin, OperatorMixin):
                 # 全都发生在"不知道在哪台机器上"的单上，而账面看不出异常。
                 status=(DispatchStatus.ASSIGNED if machine_id
                         else DispatchStatus.PENDING),
+                # 建单即已派工（给定了机台）= 这一刻就是确认派工；没机台的
+                # 单停在待派工，还没放行，released_at 留空。
+                released_at=(released_at if machine_id else None),
                 plan_start=p.get("plan_start") or work_order.plan_start,
                 plan_end=p.get("plan_end") or work_order.plan_end,
                 remark=p.get("remark") or "",
