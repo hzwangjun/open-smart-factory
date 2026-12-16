@@ -1869,6 +1869,13 @@ class ScheduleRun(models.Model):
     # 默认 dict（不是 None、不是 list）：老记录（89 条历史）没有这个字段，
     # 读出来是 {}，`dict.get()` 拿得到空值，消费方不用写 `if x is None` 分支。
     equivalence = models.JSONField("机台等价性快照", default=dict, blank=True)
+    # TOC M4 ③：本次排产结果的「约束段 + 冻结区」时间基准（供 M2b 缓冲穿透使用）。
+    # 口径见 mes/scheduling.py::build_toc_basis：
+    #   {available, reason, constraint, base_time, time_basis,
+    #    segment:[{wo_id, wo_no, step_seq, start, end, start_at, end_at, ...}],
+    #    freeze:{shifts, shift_minutes, freeze_minutes, locked:[...], ...}}
+    # 默认 dict（不是 None）：老记录读出来是 {}，下游不用写 None 分支。
+    toc_basis = models.JSONField("TOC 约束排程基准", default=dict, blank=True)
     note = models.CharField("说明", max_length=256, blank=True)
     created_by = models.CharField("发起人", max_length=64, blank=True)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)

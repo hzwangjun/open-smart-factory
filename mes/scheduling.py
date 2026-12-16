@@ -44,13 +44,17 @@
 import logging
 import sys
 from collections import defaultdict
+from datetime import timedelta
 from decimal import Decimal
 
+from django.conf import settings
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
-from .models import (DispatchList, ScheduleObjective, ScheduleRun,
-                     SchedulingPolicy, WoStatus)
+from .models import (DispatchList, DispatchStatus, ScheduleObjective,
+                     ScheduleRun, SchedulingPolicy, TocObjectType, WoStatus)
+from .toc_constraint_read import primary_capacity_constraint
 
 logger = logging.getLogger(__name__)
 
@@ -113,6 +117,28 @@ def load_cp_model():
 # 为什么要个上限：CP-SAT 的变量都有定义域，不设上界时求解器要搜一个无穷区间。
 # 30 天对"未开始的工单"是合理量级（超过一个月还没排的活，本来就该重新评审订单）。
 HORIZON_MIN = 30 * 24 * 60
+
+# ============================================================
+# TOC M4 · 约束排程与冻结（Drum + Frozen Zone）
+# ============================================================
+# 依据：docs/toc_product_roadmap.md §3 M4。三样东西，不新增排产内核：
+#   ① 冻结区：已有派工/计划在「近 2 个班次（或已开始的）」里的任务，开始/顺序锁定；
+#   ② 约束优先：只用「主约束且产能类」给**现有目标**加权，不新增第 6 个目标；
+#   ③ 结果约束段：写成缓冲时间基准（ScheduleRun.toc_basis），供后续 M2b 使用。
+#
+# 冻结区长度 = 2 个班次。班次有效工时唯一来源是 settings.WORK_CALENDAR
+# ["hours_per_shift"]（与 M1 的 TOC_SHIFT_HOURS / 大屏工作日历同一口径）。
+# ⚠ 班制变更须复核：若改成三班倒 / 每班有效工时 ≠ 当前值，这里的
+#   TOC_SHIFT_MINUTES / TOC_FREEZE_MINUTES 必须同步复核并更新测试。
+TOC_FREEZE_SHIFTS = 2
+TOC_SHIFT_MINUTES = int(round(
+    float(settings.WORK_CALENDAR.get("hours_per_shift", 8.0)) * 60))
+TOC_FREEZE_MINUTES = TOC_FREEZE_SHIFTS * TOC_SHIFT_MINUTES
+
+# 约束权重：主约束（产能类）相关工单在现有目标里的加权倍数。
+# 初值 3 是可在测试里观察到差异的最小整数档；**不是业务已定的系数**，
+# 4 周后按实测校准（与 M1 缓冲初值同一处理原则：先给一个可复核的数）。
+TOC_CONSTRAINT_WEIGHT = 3
 
 # 每道工序的机台候选上限。
 # 制袋车间有 80 台机，一张工单的每道工序都开 80 个可选 interval 会让
@@ -373,6 +399,7 @@ def collect_jobs(workorders, machines_by_workshop):
             ops.append({
                 "step": st,
                 "minutes": minutes,
+                "workshop": st.workshop or wo.workshop,
                 "machines": cands[:MAX_MACHINE_CANDIDATES],
             })
         if bad:
@@ -382,8 +409,295 @@ def collect_jobs(workorders, machines_by_workshop):
     return jobs, skipped
 
 
+def _iso_local(dt):
+    """本地时区 ISO 字符串（秒精度；与调度响应/大屏同一形状）。"""
+    if dt is None:
+        return None
+    return timezone.localtime(dt).isoformat(timespec="seconds")
+
+
+def _op_matches_constraint(op, constraint):
+    """这道工序是否「与主约束相关」（TOC 的约束段 / 约束优先判定）。
+
+    约束对象四类在排产输入里的可判据（不猜、不按同车间全量顶替）：
+      · machine：候选机台里有 `object_ref == Machine.code`（且工序落在约束车间）；
+      · workstation：工序名 `step.name` 与 `object_ref` 原文一致（工序落在约束车间）；
+      · team / policy：没有工序→班组/规则的映射表，按**约束车间内的工序**
+        视作相关（并在 `toc_basis.constraint.match_basis` 写明，供复核）。
+    """
+    if constraint is None:
+        return False
+    if op.get("workshop") != constraint.workshop:
+        return False
+    ref = constraint.object_ref or ""
+    ot = constraint.object_type
+    if ot == TocObjectType.MACHINE:
+        return any(getattr(m, "code", None) == ref for m in op.get("machines", []))
+    if ot == TocObjectType.WORKSTATION:
+        return bool(ref) and getattr(op.get("step"), "name", "") == ref
+    return True                      # team / policy：约束车间内工序
+
+
+def _job_constraint_weight(job, constraint):
+    """现有目标里这张工单的权重：经过约束工序 → TOC_CONSTRAINT_WEIGHT，否则 1。"""
+    if constraint is None:
+        return 1
+    for op in job["ops"]:
+        if _op_matches_constraint(op, constraint):
+            return TOC_CONSTRAINT_WEIGHT
+    return 1
+
+
+def _freeze_reason(dispatch, now, freeze_end):
+    """派生冻结区判据：已开始（running/paused/有 actual_start）或计划开工落在
+    [now, now + 2 班次) 内 → 返回原因码；否则空串（不进冻结区）。
+
+    「已开始的」还包括 `plan_start <= now` 的已到点计划：它已经不是"未来计划"，
+    不能被排产改到更早或更晚（否则缓冲时间基准会漂）。
+    """
+    if (dispatch.status in (DispatchStatus.RUNNING, DispatchStatus.PAUSED)
+            or dispatch.actual_start is not None):
+        return "started"
+    if dispatch.plan_start is None:
+        return ""
+    if dispatch.plan_start <= now:
+        return "planned_started"
+    if dispatch.plan_start < freeze_end:
+        return "in_freeze_window"
+    return ""
+
+
+def _dispatch_span_minutes(dispatch):
+    """已有派工单占用时长（分钟）：优先 plan_end/actual_end，其次按工序工时口径。"""
+    if dispatch.plan_start and dispatch.plan_end:
+        return max(1, int(round(
+            (dispatch.plan_end - dispatch.plan_start).total_seconds() / 60.0)))
+    if dispatch.actual_start and dispatch.actual_end:
+        return max(1, int(round(
+            (dispatch.actual_end - dispatch.actual_start).total_seconds() / 60.0)))
+    if dispatch.step_id is not None:
+        minutes = op_minutes(dispatch.step, dispatch.plan_qty)
+        if minutes > 0:
+            return minutes
+    return None
+
+
+def collect_freeze_plan(workorders, *, now=None, release_min=0,
+                        horizon=HORIZON_MIN):
+    """收集冻结区已有任务（规划 §3 M4 ①）。
+
+    范围：机器非空、未完工（DONE 不算占用）的派工单里，
+      · 已开始（running / paused / 有 actual_start）；
+      · 或计划开工落在近 TOC_FREEZE_MINUTES（= 2 个班次，取 WORK_CALENDAR）
+        内，或计划开工时刻已经到达（plan_start <= now）；
+      · 或属于本次参与排产的工单（供锁开始/机台）。
+    没有 `plan_start` / `actual_start` 的派工单**不能冻结**（不编一个时间锁），
+    不进入冻结区清单（`dispatches` 只列真正落在冻结区的行）。
+
+    返回 dict：
+      locks: {(wo_id, step_id): {start, end, machine_id, machine_code, ...}}
+      machine_blocked_until: {machine_id: 分钟偏移}（该机台冻结区最后一项的结束）
+      dispatches: 冻结区派工单清单（含未命中候选工序的，如实列出）
+    """
+    now = now or timezone.localtime()
+    freeze_end = now + timedelta(minutes=TOC_FREEZE_MINUTES)
+    candidate_ids = [wo.id for wo in workorders if getattr(wo, "id", None)]
+    cond = (Q(plan_start__isnull=False, plan_start__lt=freeze_end)
+            | Q(status__in=[DispatchStatus.RUNNING, DispatchStatus.PAUSED])
+            | Q(actual_start__isnull=False))
+    if candidate_ids:
+        cond = cond | Q(work_order_id__in=candidate_ids)
+    dispatches = list(
+        DispatchList.objects
+        .select_related("step", "machine", "work_order")
+        .filter(machine__isnull=False)
+        .exclude(status=DispatchStatus.DONE)
+        .filter(cond)
+        .order_by("plan_start", "id"))
+
+    locks = {}
+    machine_blocked_until = {}
+    seen = []
+    for d in dispatches:
+        reason = _freeze_reason(d, now, freeze_end)
+        if not reason:
+            continue
+        ref_start = d.plan_start or d.actual_start or now
+        start_off = max(release_min, int(round(
+            (ref_start - now).total_seconds() / 60.0)))
+        span = _dispatch_span_minutes(d)
+        if d.plan_end:
+            end_off = max(start_off + 1, int(round(
+                (d.plan_end - now).total_seconds() / 60.0)))
+        elif span:
+            end_off = start_off + span
+        else:
+            end_off = start_off + 1
+        start_off = min(start_off, horizon)
+        end_off = min(end_off, horizon)
+        if end_off <= start_off:
+            end_off = min(horizon, start_off + 1)
+
+        machine = d.machine
+        entry = {
+            "dispatch_no": d.dispatch_no,
+            "dispatch_id": d.id,
+            "wo_id": d.work_order_id,
+            "wo_no": getattr(d.work_order, "wo_no", ""),
+            "step_id": d.step_id,
+            "step_seq": d.step.seq if d.step_id and d.step else None,
+            "step_name": d.step.name if d.step_id and d.step else "",
+            "machine_id": d.machine_id,
+            "machine_code": machine.code if machine else "",
+            "start": start_off,
+            "end": end_off,
+            "reason": reason,
+            "status": d.status,
+            "plan_start": _iso_local(d.plan_start),
+            "plan_end": _iso_local(d.plan_end),
+        }
+        seen.append(entry)
+        machine_blocked_until[d.machine_id] = max(
+            machine_blocked_until.get(d.machine_id, 0), end_off)
+        if d.step_id is None:
+            entry["skip_reason"] = "dispatch_without_step"
+            continue
+        key = (d.work_order_id, d.step_id)
+        if key not in locks:
+            locks[key] = entry
+        else:
+            entry["skip_reason"] = "duplicate_workorder_step"
+    return {
+        "now": now,
+        "freeze_end": freeze_end,
+        "locks": locks,
+        "machine_blocked_until": machine_blocked_until,
+        "dispatches": seen,
+    }
+
+
+def _constraint_snapshot(constraint):
+    if constraint is None:
+        return None
+    match_basis = {
+        TocObjectType.MACHINE: "候选机台含 object_ref（按机台编号原文匹配）",
+        TocObjectType.WORKSTATION: "工序名 step.name == object_ref",
+        TocObjectType.TEAM: "约束车间内工序（无工序→班组映射，按车间口径）",
+        TocObjectType.POLICY: "约束车间内工序（规则无工序映射，按车间口径）",
+    }.get(constraint.object_type, "")
+    return {
+        "id": constraint.pk,
+        "workshop": constraint.workshop,
+        "object_type": constraint.object_type,
+        "object_type_display": constraint.get_object_type_display(),
+        "object_ref": constraint.object_ref,
+        "constraint_type": constraint.constraint_type,
+        "constraint_type_display": constraint.get_constraint_type_display(),
+        "buffer_hours": float(constraint.buffer_hours),
+        "match_basis": match_basis,
+    }
+
+
+def build_toc_basis(*, constraint, now, freeze_plan, rows,
+                    constraint_keys, status="solved"):
+    """把本次排产结果写成 TOC 缓冲时间基准（ScheduleRun.toc_basis）。
+
+    · `segment` = 约束相关行（约束段）的 start/end（相对 now 的分钟偏移）
+      + 绝对时刻 start_at/end_at；下游 M2b 用这个时间基准算缓冲穿透。
+    · 无主约束（或主约束非产能类）→ `available=False` + reason，不编段。
+    · `freeze` 记录冻结区长度与锁定了哪些已有任务（可审计：为什么没被重排）。
+    """
+    lock_seq = {}
+    for entry in freeze_plan.get("locks", {}).values():
+        if entry.get("wo_id") and entry.get("step_seq") is not None:
+            lock_seq[(entry["wo_id"], entry["step_seq"])] = entry
+
+    def _abs(minutes):
+        return _iso_local(now + timedelta(minutes=minutes))
+
+    segment = []
+    for row in rows:
+        if (row.get("wo_id"), row.get("step_seq")) not in constraint_keys:
+            continue
+        item = {
+            "wo_id": row.get("wo_id"),
+            "wo_no": row.get("wo_no") or "",
+            "step_seq": row.get("step_seq"),
+            "step_name": row.get("step_name") or "",
+            "machine_id": row.get("machine_id"),
+            "machine_code": row.get("machine_code") or "",
+            "workshop": row.get("workshop") or "",
+            "start": row.get("start"),
+            "end": row.get("end"),
+            "minutes": row.get("minutes"),
+            "start_at": _abs(row.get("start")),
+            "end_at": _abs(row.get("end")),
+        }
+        segment.append(item)
+    segment.sort(key=lambda r: (r["start"] if r["start"] is not None else 0,
+                                r["machine_code"], r["wo_no"], r["step_seq"] or 0))
+
+    locked_rows = []
+    for row in rows:
+        entry = lock_seq.get((row.get("wo_id"), row.get("step_seq")))
+        if entry is None:
+            continue
+        locked_rows.append({
+            "dispatch_no": entry["dispatch_no"],
+            "wo_id": row.get("wo_id"),
+            "wo_no": row.get("wo_no") or "",
+            "step_seq": row.get("step_seq"),
+            "step_name": row.get("step_name") or "",
+            "machine_id": row.get("machine_id"),
+            "machine_code": row.get("machine_code") or "",
+            "start": row.get("start"),
+            "end": row.get("end"),
+            "minutes": row.get("minutes"),
+            "reason": entry["reason"],
+            "planned_start_offset": entry["start"],
+        })
+    locked_rows.sort(key=lambda r: (r["start"], r["machine_code"], r["wo_no"]))
+
+    machine_blocked = {}
+    for machine_id, until in freeze_plan.get("machine_blocked_until", {}).items():
+        machine_blocked[str(machine_id)] = until
+
+    if constraint is None:
+        available = False
+        reason = "no_primary_capacity_constraint"
+    elif not segment:
+        available = False
+        reason = "constraint_segment_empty"
+    else:
+        available = True
+        reason = ""
+
+    return {
+        "available": available,
+        "reason": reason,
+        "status": status,
+        "constraint": _constraint_snapshot(constraint),
+        "time_basis": "ScheduleRun.result 的 start/end 为相对 base_time 的分钟偏移",
+        "base_time": _iso_local(now),
+        "segment_count": len(segment),
+        "segment": segment,
+        "freeze": {
+            "shifts": TOC_FREEZE_SHIFTS,
+            "shift_minutes": TOC_SHIFT_MINUTES,
+            "freeze_minutes": TOC_FREEZE_MINUTES,
+            "zone_end": _iso_local(freeze_plan.get("freeze_end")),
+            "locked_count": len(locked_rows),
+            "locked": locked_rows,
+            "machine_blocked_until": machine_blocked,
+            "dispatches": freeze_plan.get("dispatches", []),
+            "basis_note": ("冻结区 = 2 个班次（班次有效工时取 settings."
+                           "WORK_CALENDAR.hours_per_shift）；班制变更须复核"),
+        },
+    }
+
+
 def solve_schedule(*, policy, workorders, machines_by_workshop,
-                   release_min=0, horizon=HORIZON_MIN):
+                   release_min=0, horizon=HORIZON_MIN, now=None):
     """建模并求解。返回 dict（不落库、不碰派工单）。
 
     返回：
@@ -393,7 +707,8 @@ def solve_schedule(*, policy, workorders, machines_by_workshop,
          "skipped": [...], "skipped_summary": "...", "note": "",
          "machine_assignment_basis": "arbitrary_stable",
          "workshop_ambiguous": [{workshop, machine_count, same_pair_ratio}],
-         "capacity_truncated": False}
+         "capacity_truncated": False,
+         "toc_basis": {...}}   # TOC M4：约束段缓冲时间基准 + 冻结区留痕
 
     后三个是**机台等价性**字段（口径见 `machine_assignment_basis()` 与
     `workshop_ambiguity()` 的 docstring）。它们每一条 return 分支都带 ——
@@ -421,6 +736,10 @@ def solve_schedule(*, policy, workorders, machines_by_workshop,
         "capacity_truncated": truncated,
     }
 
+    now = now or timezone.localtime()
+    constraint = primary_capacity_constraint()
+    freeze_plan = collect_freeze_plan(workorders, now=now,
+                                      release_min=release_min, horizon=horizon)
     jobs, skipped = collect_jobs(workorders, machines_by_workshop)
     if not jobs:
         summary = summarize_skipped(skipped)
@@ -435,6 +754,9 @@ def solve_schedule(*, policy, workorders, machines_by_workshop,
             # 而它进的是排产记录列表 —— 用户扫一眼就该知道该去补什么。
             "note": f"没有可排的工单 —— {summary}" if summary
                     else "没有可排的工单（没有待排对象）",
+            "toc_basis": build_toc_basis(
+                constraint=constraint, now=now, freeze_plan=freeze_plan,
+                rows=[], constraint_keys=set(), status="no_jobs"),
         }
 
     from .route_signature import route_signature
@@ -485,7 +807,9 @@ def solve_schedule(*, policy, workorders, machines_by_workshop,
                 model.Add(op_s >= prev_end)
             prev_end = op_e
             op_vars.append({"wo": wo, "step": st, "minutes": dur,
-                            "start": op_s, "end": op_e, "choices": choices})
+                            "start": op_s, "end": op_e, "choices": choices,
+                            "toc_constraint": _op_matches_constraint(
+                                op, constraint)})
         job_end[wo.id] = prev_end
 
     # 一台机同一时刻只能做一件事
@@ -493,10 +817,44 @@ def solve_schedule(*, policy, workorders, machines_by_workshop,
         if len(ivs) > 1:
             model.AddNoOverlap(ivs)
 
+    # ---------- 冻结区（TOC M4 ①）：已有任务的开始 / 顺序锁定 ----------
+    # 锁「开始时刻」：已有派工/计划在近 2 个班次（或已开始）的任务，其 start
+    # 固定为原计划（相对 now 的分钟偏移）；能定位到原机台时同时锁机台。
+    # 锁「顺序」：同一机台上冻结任务存在时，非冻结的新任务只能排在冻结区
+    # 最后一项之后（冻结期内新来的急单排到冻结区之后）。
+    op_by_key = {(item["wo"].id, item["step"].id): item for item in op_vars}
+    blocked_until = freeze_plan.get("machine_blocked_until", {})
+    for key, entry in freeze_plan.get("locks", {}).items():
+        item = op_by_key.get(key)
+        if item is None:
+            continue                  # 该派工对应工序未被排产（缺工时/无路线）
+        fixed_start = max(release_min, min(horizon, int(entry["start"])))
+        model.Add(item["start"] == fixed_start)
+        machine_code = entry.get("machine_code")
+        if machine_code:
+            for choice in item["choices"]:
+                if choice["machine"].code == machine_code:
+                    model.Add(choice["lit"] == 1)
+                    break
+        item["frozen"] = True
+    if blocked_until:
+        for item in op_vars:
+            if item.get("frozen"):
+                continue
+            for choice in item["choices"]:
+                until = blocked_until.get(choice["machine"].id)
+                if until and until > 0:
+                    model.Add(choice["s"] >= until).OnlyEnforceIf(choice["lit"])
+
     # ---------- 目标函数 ----------
     # 交期用**分钟偏移**：从 now 到 delivery_date 当天 23:59 的分钟数。
     # 用 23:59 而不是 00:00：交期是"那天交"，当天做完不算迟。
-    now = timezone.localtime()
+    # TOC M4 ②：不新增第 6 个目标，只给现有目标的「与约束相关工单」项加权：
+    #   · 无主约束 / 主约束非产能类 → 所有 job_weights=1，目标表达式与改前一致；
+    #   · 有主约束且产能类 → 经过约束工序的工单权重 = TOC_CONSTRAINT_WEIGHT。
+    job_weights = {job["wo"].id: _job_constraint_weight(job, constraint)
+                   for job in jobs}
+    max_weight = max(job_weights.values()) if job_weights else 1
     due_min = {}
     for job in jobs:
         wo = job["wo"]
@@ -509,37 +867,41 @@ def solve_schedule(*, policy, workorders, machines_by_workshop,
 
     obj = policy.objective
     if obj == ScheduleObjective.MAKESPAN:
-        makespan = model.NewIntVar(0, horizon, "makespan")
-        for end in job_end.values():
-            model.Add(makespan >= end)
+        makespan = model.NewIntVar(0, horizon * max_weight, "makespan")
+        for wo_id, end in job_end.items():
+            weight = job_weights.get(wo_id, 1)
+            model.Add(makespan >= (end * weight if weight != 1 else end))
         model.Minimize(makespan)
         value_var = makespan
 
     elif obj == ScheduleObjective.TOTAL_TARDINESS:
-        tards = []
+        tard_terms = []
         for wo_id, end in job_end.items():
             if wo_id not in due_min:
                 continue          # 没交期的单不参与拖期（不编一个假交期）
             t = model.NewIntVar(0, horizon, f"tard_{wo_id}")
             model.Add(t >= end - due_min[wo_id])
             model.Add(t >= 0)
-            tards.append(t)
-        total = model.NewIntVar(0, horizon * 100, "total_tard")
-        model.Add(total == sum(tards) if tards else 0)
+            weight = job_weights.get(wo_id, 1)
+            tard_terms.append(t * weight if weight != 1 else t)
+        total = model.NewIntVar(0, horizon * 100 * max_weight, "total_tard")
+        model.Add(total == sum(tard_terms) if tard_terms else 0)
         model.Minimize(total)
         value_var = total
 
     elif obj == ScheduleObjective.NUM_TARDY:
-        lates = []
+        late_terms = []
         for wo_id, end in job_end.items():
             if wo_id not in due_min:
                 continue
             late = model.NewBoolVar(f"late_{wo_id}")
             model.Add(end > due_min[wo_id]).OnlyEnforceIf(late)
             model.Add(end <= due_min[wo_id]).OnlyEnforceIf(late.Not())
-            lates.append(late)
-        cnt = model.NewIntVar(0, len(lates) + 1, "n_tardy")
-        model.Add(cnt == sum(lates) if lates else 0)
+            weight = job_weights.get(wo_id, 1)
+            late_terms.append(late * weight if weight != 1 else late)
+        cnt = model.NewIntVar(0, (len(late_terms) + 1) * max_weight,
+                              "n_tardy")
+        model.Add(cnt == sum(late_terms) if late_terms else 0)
         model.Minimize(cnt)
         value_var = cnt
 
@@ -551,24 +913,26 @@ def solve_schedule(*, policy, workorders, machines_by_workshop,
             t = model.NewIntVar(0, horizon, f"mt_{wo_id}")
             model.Add(t >= end - due_min[wo_id])
             model.Add(t >= 0)
-            tards.append(t)
-        mx = model.NewIntVar(0, horizon, "max_tard")
+            weight = job_weights.get(wo_id, 1)
+            tards.append((t, weight))
+        mx = model.NewIntVar(0, horizon * 100, "max_tard")
         if tards:
-            for t in tards:
-                model.Add(mx >= t)
+            for t, weight in tards:
+                model.Add(mx >= (t * weight if weight != 1 else t))
         else:
             model.Add(mx == 0)
         model.Minimize(mx)
         value_var = mx
 
     else:  # TOTAL_FLOW_TIME
-        flows = []
+        flow_terms = []
         for wo_id, end in job_end.items():
             f = model.NewIntVar(0, horizon, f"flow_{wo_id}")
             model.Add(f == end - release_min)
-            flows.append(f)
-        total = model.NewIntVar(0, horizon * 100, "total_flow")
-        model.Add(total == sum(flows))
+            weight = job_weights.get(wo_id, 1)
+            flow_terms.append(f * weight if weight != 1 else f)
+        total = model.NewIntVar(0, horizon * 100 * max_weight, "total_flow")
+        model.Add(total == sum(flow_terms))
         model.Minimize(total)
         value_var = total
 
@@ -594,6 +958,9 @@ def solve_schedule(*, policy, workorders, machines_by_workshop,
             "skipped_summary": summarize_skipped(skipped),
             "note": f"求解未得到可行解（{status}）。"
                     f"常见原因：交期早于现在、或某车间的机台全被占满。",
+            "toc_basis": build_toc_basis(
+                constraint=constraint, now=now, freeze_plan=freeze_plan,
+                rows=[], constraint_keys=set(), status="infeasible"),
         }
 
     # ---------- 解码 ----------
@@ -628,6 +995,14 @@ def solve_schedule(*, policy, workorders, machines_by_workshop,
         })
     rows.sort(key=lambda r: (r["wo_no"], r["step_seq"]))
 
+    constraint_keys = {
+        (item["wo"].id, item["step"].seq)
+        for item in op_vars if item.get("toc_constraint")
+    }
+    toc_basis = build_toc_basis(
+        constraint=constraint, now=now, freeze_plan=freeze_plan,
+        rows=rows, constraint_keys=constraint_keys, status="solved")
+
     return {
         **equiv,
         "rows": rows,
@@ -640,6 +1015,7 @@ def solve_schedule(*, policy, workorders, machines_by_workshop,
         "skipped": skipped,
         "skipped_summary": summarize_skipped(skipped),
         "note": "",
+        "toc_basis": toc_basis,
     }
 
 
@@ -678,6 +1054,7 @@ def run_preview(*, policy, workorders, machines_by_workshop, operator="",
         wo_count=res["wo_count"],
         op_count=res["op_count"],
         result=res["rows"],
+        toc_basis=res.get("toc_basis") or {},
         # 机台等价性**随快照落库**（不是只在响应里给）：主数据事后补了节拍、
         # 换了机型，重算就会给出另一个答案。三个月后翻这条 run 问
         # "当时为什么排到这台机"，只能靠这份快照，不能靠现在重算。
@@ -688,6 +1065,7 @@ def run_preview(*, policy, workorders, machines_by_workshop, operator="",
     # 也回填进 res：调用方要保证"响应里的值 == 落库的值"，
     # 各拼一份是两者不一致的经典来源。
     res["equivalence"] = equivalence
+    res["toc_basis"] = run.toc_basis or {}
     logger.info("排产预览 #%s 策略=%s 目标=%s 值=%s 状态=%s 耗时=%sms",
                 run.pk, policy.name, res["objective"], res["value"],
                 res["status"], res["solve_ms"])

@@ -2325,6 +2325,8 @@ def scheduling_run(request):
         "scheduled_wo": existing_list,     # [{wo_id, wo_no, count, in_progress}]
         # 因标了"人工排产"而没被纳入的张数（只在全量排产时有值）
         "manual_skipped": (manual_skipped if not raw_ids else 0),
+        # TOC M4 ③：约束段缓冲时间基准 + 冻结区留痕（随 ScheduleRun 落库的同一份）。
+        "toc_basis": res.get("toc_basis") or run.toc_basis or {},
         "rows": res["rows"],
         # 绝对时间基准：前端画甘特图时用它把"分钟偏移"换算成时刻。
         # 与 rows 一起下发而不是让前端各自 new Date()，否则两边差几秒。
