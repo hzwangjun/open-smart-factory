@@ -14,6 +14,9 @@
     · POST /{id}/transfer/       M6 约束转移（仅管理层；关旧档 + 开新档 + 重挂 open 改善单）
     · GET  /toc-improvements/    改善单列表（scoped；constraint / status / workshop /
                                  overdue / page）+ 顶层 summary{total,open,done,closed,overdue}
+  只读展示（两块独立取数，写操作不在此页）：
+    · GET /api/v1/dashboard/toc-constraint-buffer/  M2b 约束前缓冲（available=false 显示 reason）
+    · GET /api/v1/dashboard/toc-rope-a2/           绳 A2 负荷锚（显示 reason / required / 公式 / a）
     · POST /toc-improvements/    新建改善单（必填 constraint,title,hypothesis,action,
                                  acceptance_metric,owner,review_on；默认 open）
     · PATCH /toc-improvements/{id}/  部分更新（status 只能 open↔done）
@@ -162,6 +165,33 @@
           <span class="pager-cur" id="tccPageCur">第 1 页</span>
           <button type="button" class="btn" id="tccNext">下一页</button>
         </div>
+      </div>
+    </section>
+
+    <!-- ================= 约束前缓冲（M2b，只读） =================
+         消费 GET /api/v1/dashboard/toc-constraint-buffer/（可带 ?workshop=）；
+         available=false 如实显示 reason；available=true 按 summary 字段展示，
+         空值（null）一律显示「—」，不按 0 计。 -->
+    <section class="panel" id="tccM2bPanel" data-testid="tcc-m2b-panel">
+      <div class="panel-hd">
+        <h3>约束前缓冲（M2b）</h3>
+        <span class="tcc-hd-note" id="tccM2bNote">只读 · 只针对主约束</span>
+      </div>
+      <div class="tcc-pad tcc-ro-body" id="tccM2bBody">
+        <div class="empty sm"><p>正在加载约束前缓冲…</p></div>
+      </div>
+    </section>
+
+    <!-- ================= 绳 A2 负荷锚（只读，如实空态） =================
+         消费 GET /api/v1/dashboard/toc-rope-a2/；available=false 时只显示 reason +
+         required 三项（present 用 badge ok/mute）+ formula + a_default，不画任何结果数字。 -->
+    <section class="panel" id="tccA2Panel" data-testid="tcc-a2-panel">
+      <div class="panel-hd">
+        <h3>绳 A2 负荷锚</h3>
+        <span class="tcc-hd-note" id="tccA2Note">只读 · 口径不成立不硬上</span>
+      </div>
+      <div class="tcc-pad tcc-ro-body" id="tccA2Body">
+        <div class="empty sm"><p>正在加载绳 A2 负荷锚…</p></div>
       </div>
     </section>
 

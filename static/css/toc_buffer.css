@@ -211,8 +211,73 @@
   color: var(--text-3);
 }
 
+/* ---------- 红单原因分布 + 填写率（M2a 红单归因） ---------- */
+#tocBufferPage .tcb-red-head {
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+#tocBufferPage .tcb-red-rate {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#tocBufferPage .tcb-red-rate-k { font-size: 12px; color: var(--text-3); }
+#tocBufferPage .tcb-red-rate-v {
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.15;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+#tocBufferPage .tcb-red-rate.is-null .tcb-red-rate-v { color: var(--text-3); }
+#tocBufferPage .tcb-red-rate-sub { font-size: 12px; color: var(--text-2); }
+#tocBufferPage .tcb-red-desc {
+  flex: 1 1 320px;
+  min-width: 0;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+#tocBufferPage .tcb-red-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 8px;
+}
+#tocBufferPage .tcb-red-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+  min-width: 0;
+}
+#tocBufferPage .tcb-red-label {
+  font-size: 13px;
+  color: var(--text);
+  white-space: nowrap;
+}
+#tocBufferPage .tcb-red-count {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+#tocBufferPage .tcb-red-item.is-zero { background: var(--panel); border-style: dashed; }
+#tocBufferPage .tcb-red-item.is-zero .tcb-red-label,
+#tocBufferPage .tcb-red-item.is-zero .tcb-red-count { color: var(--text-3); }
+
 /* ---------- 优先序列表格 ---------- */
 #tocBufferPage .tbl td { vertical-align: top; }
+#tocBufferPage .tcb-cell-mute { color: var(--text-3); }
 #tocBufferPage .tcb-cell-note {
   display: block;
   margin-top: 4px;

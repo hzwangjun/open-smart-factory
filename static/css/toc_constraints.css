@@ -242,6 +242,104 @@
   line-height: 1.55;
 }
 
+/* ---------- 只读 TOC 视图：M2b 约束前缓冲 / 绳 A2 负荷锚 ---------- */
+#tocConstraintsPage .tcc-ro-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+#tocConstraintsPage .tcc-ro-body .banner {
+  align-items: flex-start;
+  font-size: 13px;
+  line-height: 1.55;
+}
+#tocConstraintsPage .tcc-ro-body .banner .material-symbols-outlined { margin-top: 2px; }
+#tocConstraintsPage .tcc-ro-constraint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text);
+}
+#tocConstraintsPage .tcc-ro-ref {
+  font-weight: 600;
+  color: var(--text);
+  word-break: break-all;
+}
+#tocConstraintsPage .tcc-ro-subhd {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+#tocConstraintsPage .desc-list.tcc-ro-desc {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+#tocConstraintsPage .tcc-ro-req {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#tocConstraintsPage .tcc-ro-req-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+#tocConstraintsPage .tcc-ro-req-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--text);
+}
+#tocConstraintsPage .tcc-ro-req-note {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-3);
+  word-break: break-word;
+}
+#tocConstraintsPage .tcc-ro-gaps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+#tocConstraintsPage .tcc-ro-gaps li {
+  position: relative;
+  padding-left: 12px;
+  word-break: break-word;
+}
+#tocConstraintsPage .tcc-ro-gaps li::before {
+  content: "·";
+  position: absolute;
+  left: 2px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+
 /* ---------- 弹窗：确认文案 / 目标摘要 / 表单 ---------- */
 #tocConstraintsPage .tcc-confirm-text {
   margin: 0 0 12px;

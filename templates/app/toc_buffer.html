@@ -13,6 +13,8 @@
       不拿 0 冒充数据；
     · penetration 为 null 显示「—」，绝不显示 0；
     · red_ratio 为 null 显示「—」，按 red_ratio_status 四档标注；
+    · red_reason_available=true 且有可计数单时显示红单原因分布（六码）
+      与填写率；无红单时填写率显示「—」（不是 0%）；counted=0 空态隐藏该块；
     · red_reason_available=false 时如实显示「红单原因码暂无」，不编原因。
 
   复用 app.css 共用组件：page-hd / panel / panel-hd / desc-list / stat-grid /
@@ -101,6 +103,25 @@
       </div>
     </section>
 
+    <!-- ================= 红单原因分布 + 填写率（空态隐藏，只留空态说明） ================= -->
+    <section class="panel" id="tcbRedPanel" hidden>
+      <div class="panel-hd">
+        <h3>红单原因分布</h3>
+        <span class="tcb-hd-note" id="tcbRedNote"></span>
+      </div>
+      <div class="tcb-pad">
+        <div class="tcb-red-head">
+          <div class="tcb-red-rate" id="tcbRedRateBox">
+            <span class="tcb-red-rate-k">原因填写率</span>
+            <span class="tcb-red-rate-v" id="tcbRedRate">—</span>
+            <span class="tcb-red-rate-sub" id="tcbRedFilled"></span>
+          </div>
+          <p class="tcb-red-desc" id="tcbRedDesc"></p>
+        </div>
+        <div class="tcb-red-grid" id="tcbRedGrid"></div>
+      </div>
+    </section>
+
     <!-- ================= 空态：没有可计数的单 ================= -->
     <section class="panel" id="tcbEmptyPanel" hidden>
       <div class="panel-hd">
@@ -146,6 +167,7 @@
               <th class="r tw-90">剩余(h)</th>
               <th class="tw-110">穿透</th>
               <th class="tw-90">颜色</th>
+              <th class="tw-130">红单原因</th>
             </tr>
           </thead>
           <tbody id="tcbRows"></tbody>

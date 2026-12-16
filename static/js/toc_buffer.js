@@ -42,6 +42,16 @@
     above_target: { label: "高于上限", badge: "err" }
   };
 
+  /* 红单原因六码：与后端 summary.red_reason_counts 的固定键一致（顺序固定） */
+  var RED_REASONS = [
+    ["material_shortage", "缺料"],
+    ["equipment_failure", "故障"],
+    ["changeover", "换型"],
+    ["waiting_material", "待料"],
+    ["no_order", "无单"],
+    ["planned_downtime", "计划停机"]
+  ];
+
   var state = {
     workshop: readWorkshop(),   /* 当前筛选（空串 = 全部） */
     seq: 0,                     /* 请求序号：只认最后一次响应，防快速切换乱序覆盖 */
@@ -264,6 +274,55 @@
     $("tcbSummaryPanel").hidden = false;
   }
 
+  /* ---------- 红单原因分布 + 填写率（只统计红单 is_red：红 + 黑） ---------- */
+  function reasonItem(code, label, count) {
+    var n = num(count);
+    var isZero = n === null || n === 0;
+    var cell = el("div", "tcb-red-item" + (isZero ? " is-zero" : ""));
+    cell.setAttribute("data-reason", code);
+    cell.appendChild(el("span", "tcb-red-label", label));
+    cell.appendChild(el("span", "tcb-red-count", fmtInt(count)));
+    return cell;
+  }
+
+  function renderRedReason(d) {
+    var s = d.summary || {};
+    var panel = $("tcbRedPanel");
+    /* 空态（counted=0）只留空态说明，不展示原因分布；无此能力时不展示 */
+    var hasData = !!s.has_data && Number(s.counted) > 0;
+    if (!hasData || s.red_reason_available !== true) {
+      panel.hidden = true;
+      return;
+    }
+    panel.hidden = false;
+
+    var counts = s.red_reason_counts || {};
+    $("tcbRedNote").textContent = "红单（含黑单）" + fmtInt(s.red_count) +
+      " 张 · 已填 " + fmtInt(s.red_reason_filled) + " 张";
+
+    /* 填写率：无红单时后端给 null → 显示「—」，不显示 0% */
+    var rateBox = $("tcbRedRateBox");
+    var rateNull = num(s.red_reason_fill_rate) === null;
+    rateBox.className = "tcb-red-rate" + (rateNull ? " is-null" : "");
+    $("tcbRedRate").textContent = pct(s.red_reason_fill_rate, 1);
+    $("tcbRedFilled").textContent = "已填 " + fmtInt(s.red_reason_filled) +
+      " / 红单 " + fmtInt(s.red_count) + " 张";
+    $("tcbRedDesc").textContent = s.red_reason_note || "—";
+
+    var grid = $("tcbRedGrid");
+    clear(grid);
+    var seen = {};
+    RED_REASONS.forEach(function (it) {
+      seen[it[0]] = true;
+      grid.appendChild(reasonItem(it[0], it[1], counts[it[0]]));
+    });
+    /* 防御：后端若新增未知原因码也如实列出，不丢计数 */
+    Object.keys(counts).forEach(function (code) {
+      if (seen[code]) return;
+      grid.appendChild(reasonItem(code, code, counts[code]));
+    });
+  }
+
   /* ---------- 空态 ---------- */
   function renderEmpty(d) {
     var s = d.summary || {};
@@ -357,7 +416,7 @@
     if (!rows.length) {
       var tr0 = el("tr");
       var td0 = el("td", "empty-cell", "接口未返回明细行");
-      td0.colSpan = 11;
+      td0.colSpan = 12;
       tr0.appendChild(td0);
       tb.appendChild(tr0);
       return;
@@ -388,8 +447,35 @@
       tdColor.appendChild(colorBadge(r.color, COLOR_LABEL[r.color] || r.color || "—"));
       tr.appendChild(tdColor);
 
+      /* 红单原因：只对红单（is_red：红 + 黑）展示；未填显示「未填」；非红单占位 */
+      tr.appendChild(redReasonCell(r));
+
       tb.appendChild(tr);
     });
+  }
+
+  function redReasonCell(r) {
+    var td = el("td");
+    var isRed = r.is_red === true ||
+      r.color === "red" || r.color === "black";
+    if (!isRed) {
+      td.appendChild(el("span", "tcb-cell-mute", "—"));
+      return td;
+    }
+    var code = r.red_reason;
+    if (!code || code === "none") {
+      td.appendChild(el("span", "badge warn", "未填"));
+      return td;
+    }
+    td.appendChild(el("span", "badge mute", r.red_reason_display || code));
+    if (r.red_reason_note) {
+      td.appendChild(el("span", "tcb-cell-note", r.red_reason_note));
+    }
+    var meta = [];
+    if (r.red_reason_by_name) meta.push("填写：" + r.red_reason_by_name);
+    if (r.red_reason_at) meta.push(fmtTime(r.red_reason_at));
+    if (meta.length) td.title = meta.join(" · ");
+    return td;
   }
 
   /* ---------- 末尾说明：红单原因码暂无 ---------- */
@@ -413,6 +499,7 @@
     renderFilter(d);
     renderMeta(d);
     renderSummary(d);
+    renderRedReason(d);
     renderEmpty(d);
     renderExcluded(d);
     renderRows(d);

@@ -20,6 +20,10 @@
    M6 约束转移：POST /api/v1/mes/toc-constraints/{id}/transfer/
      （仅管理层；关旧档 + 开新档 + 重挂 open 改善单；403 / 400 原样显示后端 message）
 
+   只读 TOC 视图（独立取数，失败只在各自面板内提示）：
+     GET /api/v1/dashboard/toc-constraint-buffer/  M2b 约束前缓冲（availability + summary）
+     GET /api/v1/dashboard/toc-rope-a2/            绳 A2 负荷锚（required / formula / a_default）
+
    ## 口径纪律（与按单缓冲页同一套）
    1. 空态是常态：count=0 且无筛选时展示「还没有约束档案」+ 新建入口，
       不编造默认约束，不拿 0 条冒充有数据；
@@ -35,6 +39,9 @@
 
   var API = "/api/v1/mes/toc-constraints/";
   var IMP_API = "/api/v1/mes/toc-improvements/";
+  /* 只读 TOC 视图：M2b 约束前缓冲 + 绳 A2 负荷锚（均按 ?workshop= 收窄范围） */
+  var M2B_API = "/api/v1/dashboard/toc-constraint-buffer/";
+  var A2_API = "/api/v1/dashboard/toc-rope-a2/";
   var CSRF = (document.querySelector('meta[name="csrf-token"]') || {}).content || "";
 
   /* 枚举中文映射（显示名优先用接口下发的 *_display，这里只做兜底） */
@@ -102,6 +109,8 @@
   };
 
   var filterSelects = {};
+  var m2bSeq = 0;
+  var a2Seq = 0;
 
   var boot = readBoot();
   var WORKSHOPS = Array.isArray(boot.workshops) ? boot.workshops : [];
@@ -287,6 +296,7 @@
         state.page = 1;
         syncClearBtn();
         load();
+        loadReadonlyViews();
       });
       filterSelects[def.key] = sel;
       wrap.appendChild(sel);
@@ -302,6 +312,7 @@
       Object.keys(filterSelects).forEach(function (k) { filterSelects[k].value = ""; });
       syncClearBtn();
       load();
+      loadReadonlyViews();
     });
     act.appendChild(clearBtn);
     host.appendChild(act);
@@ -1853,6 +1864,221 @@
     });
   }
 
+  /* ======================================================================
+   * 只读 TOC 视图：M2b 约束前缓冲 + 绳 A2 负荷锚
+   *   · 两个接口只读、独立取数，失败只在各自 panel 内提示，不覆盖主列表；
+   *   · null 一律显示「—」，不按 0 计；
+   *   · 绳 A2 当前恒 available=false：只展示 reason + required + 公式 + a_default，
+   *     不画 PL 末端日 / 投料日 / 承诺交期等任何结果数字。
+   * ====================================================================== */
+  var COLOR_TEXT = { green: "绿", yellow: "黄", red: "红", black: "黑" };
+
+  function fmtIntVal(v) {
+    if (v === null || v === undefined || v === "") return "—";
+    var n = Number(v);
+    return isFinite(n) ? String(n) : "—";
+  }
+
+  function fmtPctVal(v) {
+    if (v === null || v === undefined || v === "") return "—";
+    var n = Number(v);
+    if (!isFinite(n)) return "—";
+    return (n * 100).toFixed(1) + "%";
+  }
+
+  function fmtHoursVal(v) {
+    if (v === null || v === undefined || v === "") return "—";
+    var n = Number(v);
+    return isFinite(n) ? n.toFixed(2) : "—";
+  }
+
+  function fmtAsOf(iso) {
+    if (!iso) return "—";
+    var s = String(iso);
+    return s.length >= 16 ? s.slice(0, 16).replace("T", " ") : s;
+  }
+
+  function roQuery() {
+    return state.filters.workshop
+      ? "?workshop=" + encodeURIComponent(state.filters.workshop) : "";
+  }
+
+  function roBanner(cls, icon, text) {
+    var b = el("div", "banner " + cls);
+    var ic = el("span", "material-symbols-outlined", icon);
+    ic.setAttribute("aria-hidden", "true");
+    b.appendChild(ic);
+    b.appendChild(el("span", null, text));
+    return b;
+  }
+
+  function roGaps(gaps) {
+    var list = (gaps || []).filter(function (g) { return !!g; });
+    if (!list.length) return null;
+    var frag = document.createDocumentFragment();
+    frag.appendChild(el("p", "tcc-ro-subhd", "数据缺口 / 口径说明（如实列出）"));
+    var ul = el("ul", "tcc-ro-gaps");
+    list.forEach(function (g) { ul.appendChild(el("li", null, g)); });
+    frag.appendChild(ul);
+    return frag;
+  }
+
+  function addRoDesc(dl, label, value) {
+    var row = el("div");
+    row.appendChild(el("dt", null, label));
+    row.appendChild(el("dd", null,
+      value === null || value === undefined || value === "" ? "—" : String(value)));
+    dl.appendChild(row);
+  }
+
+  function roConstraintLine(c) {
+    var box = el("div", "tcc-ro-constraint");
+    box.appendChild(el("span", "badge info", "主约束"));
+    box.appendChild(el("span", "tcc-ro-ref", c.object_ref || "—"));
+    var parts = [];
+    if (c.object_type_display) parts.push(c.object_type_display);
+    if (c.constraint_type_display) parts.push(c.constraint_type_display);
+    if (c.workshop_display) parts.push(c.workshop_display);
+    box.appendChild(el("span", "tcc-muted", parts.join(" · ") || "—"));
+    if (c.buffer_hours !== undefined && c.buffer_hours !== null) {
+      box.appendChild(el("span", "badge mute", "缓冲 " + fmtHoursVal(c.buffer_hours) + " h"));
+    }
+    return box;
+  }
+
+  /* ---------- M2b 约束前缓冲 ---------- */
+  function renderM2bError(msg) {
+    var body = $("tccM2bBody");
+    clear(body);
+    body.appendChild(roBanner("err", "error", "约束前缓冲加载失败：" + msg));
+  }
+
+  function renderM2b(d) {
+    var body = $("tccM2bBody");
+    clear(body);
+    $("tccM2bNote").textContent = "只读 · 只针对主约束 · 数据时刻 " + fmtAsOf(d.as_of);
+
+    if (d.available !== true) {
+      body.appendChild(roBanner("mute", "info",
+        d.reason || "约束前缓冲当前不可用（available=false）"));
+      if (d.constraint) body.appendChild(roConstraintLine(d.constraint));
+      var restGaps = ((d.summary && d.summary.data_gaps) || []).filter(function (g) {
+        return g && g !== d.reason;
+      });
+      var gaps0 = roGaps(restGaps);
+      if (gaps0) body.appendChild(gaps0);
+      return;
+    }
+
+    if (d.constraint) body.appendChild(roConstraintLine(d.constraint));
+    var s = d.summary || {};
+    var color = s.color;
+    var colorTxt = color ? (COLOR_TEXT[color] || color) : "—";
+    var grid = el("div", "stat-grid tcc-stats");
+    grid.appendChild(statCard(
+      "缓冲消耗", fmtPctVal(s.buffer_consumed),
+      "颜色 " + colorTxt + (s.color_basis ? " · " + s.color_basis : "")));
+    grid.appendChild(statCard(
+      "约束前在制标准工时", fmtHoursVal(s.pre_constraint_wip_hours),
+      "排队 " + fmtIntVal(s.pre_constraint_wip_count) + " 张 · 可算 " +
+      fmtIntVal(s.computable_wip_count) + " / 不可算 " + fmtIntVal(s.uncomputable_wip_count)));
+    grid.appendChild(statCard(
+      "缓冲标准工时", fmtHoursVal(s.buffer_hours),
+      "取 M1 主约束 buffer_hours"));
+    grid.appendChild(statCard(
+      "相关派工单", fmtIntVal(s.related_total),
+      "加工中 " + fmtIntVal(s.running_count) + " · 已完工 " + fmtIntVal(s.completed_count)));
+    body.appendChild(grid);
+
+    var desc = el("dl", "desc-list tcc-ro-desc");
+    addRoDesc(desc, "计算公式", (d.meta && d.meta.formula) || "—");
+    addRoDesc(desc, "统计口径", (d.meta && d.meta.semantics) || "—");
+    body.appendChild(desc);
+
+    var gaps = roGaps(s.data_gaps);
+    if (gaps) body.appendChild(gaps);
+  }
+
+  function loadM2b() {
+    var seq = ++m2bSeq;
+    api("GET", M2B_API + roQuery()).then(function (res) {
+      if (seq !== m2bSeq) return;
+      if (!res) { renderM2bError(errorText(null)); return; }
+      if (!res.ok) { renderM2bError(errorText(res)); return; }
+      if (!res.body || typeof res.body !== "object") {
+        renderM2bError(errorText({ status: 0, body: null }));
+        return;
+      }
+      renderM2b(res.body);
+    });
+  }
+
+  /* ---------- 绳 A2 负荷锚 ---------- */
+  function renderA2Error(msg) {
+    var body = $("tccA2Body");
+    clear(body);
+    body.appendChild(roBanner("err", "error", "绳 A2 负荷锚加载失败：" + msg));
+  }
+
+  function renderA2(d) {
+    var body = $("tccA2Body");
+    clear(body);
+    $("tccA2Note").textContent = "只读 · 口径不成立不硬上 · 数据时刻 " + fmtAsOf(d.as_of);
+
+    var available = d.available === true;
+    body.appendChild(roBanner(available ? "ok" : "mute",
+      available ? "check_circle" : "info",
+      d.reason || (available ? "绳 A2 负荷锚可用" : "绳 A2 负荷锚当前不可用（available=false）")));
+
+    if (d.primary_constraint) body.appendChild(roConstraintLine(d.primary_constraint));
+
+    var desc = el("dl", "desc-list tcc-ro-desc");
+    addRoDesc(desc, "公式", d.formula);
+    addRoDesc(desc, "默认 a", d.a_default === null || d.a_default === undefined
+      ? "—" : String(d.a_default));
+    addRoDesc(desc, "结果说明", d.result_note);
+    body.appendChild(desc);
+
+    var req = d.required || [];
+    if (req.length) {
+      body.appendChild(el("p", "tcc-ro-subhd",
+        "依赖条件（required · 三项全部具备前 available 保持 false）"));
+      var ul = el("ul", "tcc-ro-req");
+      req.forEach(function (item) {
+        if (!item) return;
+        var li = el("li", "tcc-ro-req-item");
+        var main = el("div", "tcc-ro-req-main");
+        var present = item.present === true;
+        main.appendChild(el("span", "badge " + (present ? "ok" : "mute"),
+          present ? "已具备" : "缺失"));
+        main.appendChild(el("span", null, item.label || item.key || "—"));
+        li.appendChild(main);
+        if (item.note) li.appendChild(el("div", "tcc-ro-req-note", item.note));
+        ul.appendChild(li);
+      });
+      body.appendChild(ul);
+    }
+  }
+
+  function loadA2() {
+    var seq = ++a2Seq;
+    api("GET", A2_API + roQuery()).then(function (res) {
+      if (seq !== a2Seq) return;
+      if (!res) { renderA2Error(errorText(null)); return; }
+      if (!res.ok) { renderA2Error(errorText(res)); return; }
+      if (!res.body || typeof res.body !== "object") {
+        renderA2Error(errorText({ status: 0, body: null }));
+        return;
+      }
+      renderA2(res.body);
+    });
+  }
+
+  function loadReadonlyViews() {
+    loadM2b();
+    loadA2();
+  }
+
   /* ---------- 事件绑定与启动 ---------- */
   $("tccModalMask").addEventListener("click", function () { closeModal(); });
   $("tccModalX").addEventListener("click", function () { closeModal(); });
@@ -1867,6 +2093,7 @@
     if (!state.busy) load();
     if (!state.imp.busy) loadImprovements();
     refreshConstraintOptions();
+    loadReadonlyViews();
   });
   $("tccNew").addEventListener("click", openCreate);
   $("tccEmptyNew").addEventListener("click", openCreate);
@@ -1899,4 +2126,5 @@
   refreshConstraintOptions();
   load();
   loadImprovements();
+  loadReadonlyViews();
 })();
