@@ -29,6 +29,10 @@ from mdm.models import (Operation, ProcessRoute, ProcessStep, Product,
                         WorkCenter)
 
 MIG = import_module("mdm.migrations.0053_nonwoven_demo_routes")
+WC_MIG = import_module("mdm.migrations.0054_nonwoven_workcenter_names")
+
+#: 塑料薄膜袋时代的机组词 —— 挂在无纺布袋工序上的机组名不得再出现这些词
+BANNED_WC_WORDS = ("吹膜", "柔印", "复合", "塑料", "印刷")
 
 ROUTE_CODES = [
     "PR-P-BQ-003", "PR-P-BX-002", "PR-P-DD-005", "PR-P-LJ-006",
@@ -233,6 +237,91 @@ class NonwovenTocFlowTests(TestCase):
         self.assertTrue(all(m["name"] == "质检入库" for m in manual))
 
 
+class NonwovenWorkCenterRenameTests(TestCase):
+    """0054：挂在无纺布袋工序上的工作中心改名为对应工艺（只改 name/remark，不换 FK）。
+
+    造法：先按 `_OLD` 造 31 道旧工序（旧机组名 吹膜机组/柔印机组/…）→ 跑 0053
+    把工序改成无纺布袋工艺（此时机组名还是旧的、与工序矛盾）→ 再验 0054。
+
+    ⚠ 测试库是"跑完所有迁移"的：0036 预置的 5 个机组（吹膜/柔印/印刷/淋膜/复合）
+    在 0054 里已被改名成 制布机组/凹印机组N#/淋膜机组N#。所以这里先把它们还原成
+    旧名（只动 name/remark），再造 31 道旧工序 —— 否则 `build_old_state` 的
+    get_or_create("吹膜机组") 会造出一个重复的「吹膜机组」，和新名同时存在。
+    """
+
+    def setUp(self):
+        for old, new in WC_MIG.RENAMES:
+            wc = WorkCenter.objects.filter(name=new).first()
+            if wc is not None:
+                wc.name = old
+                wc.remark = WC_MIG._strip_note(wc.remark, WC_MIG._note(old))
+                wc.save(update_fields=["name", "remark"])
+        build_old_state()
+        MIG.forward(apps, None)
+
+    def test_forward_renames_workcenters_and_keeps_step_fk(self):
+        steps_before = sorted(ProcessStep.objects.values_list("pk", "work_center_id"))
+        wc_before = {wc.name: (wc.pk, wc.code) for wc in WorkCenter.objects.all()}
+
+        WC_MIG.forward(apps, None)
+
+        # ① 只改名字：工序→机组的外键（机组分组）一行没动
+        self.assertEqual(
+            sorted(ProcessStep.objects.values_list("pk", "work_center_id")),
+            steps_before, "0054 只该改机组名，不得改 ProcessStep.work_center 外键")
+        # ② 新名在、旧名不在；主键与 code 不变（只改 name/remark）
+        names = set(WorkCenter.objects.values_list("name", flat=True))
+        self.assertFalse(names & {old for old, _ in WC_MIG.RENAMES},
+                         f"旧塑料薄膜袋机组名仍存在：{names & {o for o, _ in WC_MIG.RENAMES}}")
+        for old, new in WC_MIG.RENAMES:
+            wc = WorkCenter.objects.get(name=new)
+            self.assertEqual((wc.pk, wc.code), wc_before[old],
+                             f"「{old}」→「{new}」不该换行/换 code")
+            self.assertIn(old, wc.remark, "remark 要留原机组名，别丢设备类型可追溯性")
+        # ③ 每条挂了机组的工序：名称不含塑料薄膜袋词；非质检工序以工序名开头
+        for s in ProcessStep.objects.select_related("work_center", "operation"):
+            if s.work_center is None:
+                continue
+            name = s.work_center.name
+            for bad in BANNED_WC_WORDS:
+                self.assertNotIn(bad, name, f"{s.route.code}#{s.seq} {s.name} 的机组「{name}」含「{bad}」")
+            if s.operation.code == "QC":
+                self.assertIn(name, {"包装台", "卷筒包装台"},
+                              "质检/人工工位维持现状")
+            else:
+                self.assertTrue(
+                    name.startswith(s.operation.name),
+                    f"{s.route.code}#{s.seq} 工序「{s.name}」挂的机组却叫「{name}」")
+        # 未被任何工序引用的「冲孔机组」不在本次改名范围（保持原样）
+        self.assertTrue(WorkCenter.objects.filter(name="冲孔机组").exists())
+
+    def test_forward_is_idempotent(self):
+        WC_MIG.forward(apps, None)
+        first = sorted(WorkCenter.objects.values_list("pk", "name", "code", "remark"))
+        WC_MIG.forward(apps, None)
+        self.assertEqual(
+            sorted(WorkCenter.objects.values_list("pk", "name", "code", "remark")),
+            first, "0054 forward 重跑改变了数据（不幂等）")
+
+    def test_backward_restores_old_workcenter_names_and_remarks(self):
+        before = sorted(WorkCenter.objects.values_list("pk", "name", "code", "remark"))
+        WC_MIG.forward(apps, None)
+        self.assertNotEqual(
+            sorted(WorkCenter.objects.values_list("pk", "name", "code", "remark")),
+            before)
+        WC_MIG.backward(apps, None)
+        self.assertEqual(
+            sorted(WorkCenter.objects.values_list("pk", "name", "code", "remark")),
+            before, "0054 backward 没把机组名/备注还原回旧态")
+
+    def test_conflicting_names_are_refused_not_guessed(self):
+        WorkCenter.objects.create(code="QA-CONFLICT", name="制布机组")
+        with self.assertRaises(RuntimeError):
+            WC_MIG.forward(apps, None)
+        self.assertTrue(WorkCenter.objects.filter(name="吹膜机组").exists(),
+                        "冲突时应报错且不改旧机组")
+
+
 class NonwovenSeedDemoTests(TestCase):
     """`seed_demo` 的路线规格必须与迁移后的无纺布袋目标一致（否则重跑 seed 会写回塑料薄膜袋）。"""
 
@@ -241,10 +330,12 @@ class NonwovenSeedDemoTests(TestCase):
 
         self.assertEqual(set(ROUTE_SPECS), {c.removeprefix("PR-")
                                             for c in ROUTE_CODES})
+        wc_rename = dict(WC_MIG.RENAMES)
         for route_code in ROUTE_CODES:
             product_code = route_code.removeprefix("PR-")
             spec = ROUTE_SPECS[product_code]
             target = MIG._AFTER[route_code]
+            old_wc_by_name = {s[1]: s[3] for s in MIG._OLD[route_code]}
             self.assertEqual(len(spec), len(target), route_code)
             for got, want in zip(spec, target):
                 # got: (name, workshop, wc, hours, rate, op, remark)
@@ -257,3 +348,14 @@ class NonwovenSeedDemoTests(TestCase):
                 if want[3] == "BAG":
                     self.assertTrue(want[6] is False)
                 self.assertEqual(got[6], want[7], route_code)
+                # 工作中心名：新工序为 None；沿用的旧工序要跟 0054 的改名一致
+                src = want[8]
+                expected_wc = None
+                if src is not None:
+                    old_wc = old_wc_by_name[src]
+                    expected_wc = wc_rename.get(old_wc, old_wc)
+                self.assertEqual(got[2], expected_wc,
+                                 f"{route_code} {want[1]} 的机组名与 0054 目标不一致")
+                if got[2]:
+                    for bad in BANNED_WC_WORDS:
+                        self.assertNotIn(bad, got[2], route_code)

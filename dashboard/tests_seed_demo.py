@@ -123,3 +123,16 @@ class SeedDemoRunsTests(TestCase):
                             .values_list('name', flat=True))
         bad_names = set(steps.values_list('name', flat=True)) - allowed_names
         self.assertEqual(bad_names, set(), f'仍有旧 demo 工序名：{bad_names}')
+        # 机组名同样不得再是塑料薄膜袋机组（吹膜/柔印/复合/印刷…）
+        banned_wc = ('吹膜', '柔印', '复合', '塑料', '印刷')
+        for st in steps.select_related('work_center', 'operation'):
+            if st.work_center is None:
+                continue
+            wname = st.work_center.name
+            for bad in banned_wc:
+                self.assertNotIn(bad, wname, f'{st.route.code}#{st.seq} 机组「{wname}」含「{bad}」')
+            if st.operation.code == 'QC':
+                self.assertIn(wname, {'包装台', '卷筒包装台'})
+            else:
+                self.assertTrue(wname.startswith(st.operation.name),
+                                f'{st.route.code}#{st.seq} {st.name} 挂的机组叫「{wname}」')
