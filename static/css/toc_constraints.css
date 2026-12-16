@@ -1,0 +1,226 @@
+/* 约束档案（TOC M1）页面样式
+   ==========================================================================
+   作用域：#tocConstraintsPage（独立页 /app/toc-constraints/；私有类一律 tcc- 前缀）。
+   只写共用组件没有的东西，其余全部复用 app.css：
+     .page-hd / .panel / .panel-hd / .stat-grid / .stat / .filter-bar /
+     .tbl / .badge / .empty / .banner / .pager / .modal / .field /
+     .form-grid / .inp / .btn / .lnk / .iconbtn
+
+   三条硬约束（docs/ui_spec.md §2 / §4 / §5）：
+     1) 颜色只用 token（--accent / --warn / --danger / --text / --panel …），不写死 hex；
+     2) 字号只取 7 档（11/12/13/14/16/20/28），圆角只取 4/6/8/999px，
+        间距只取 4/8/12/16/20/24；
+     3) 不写过渡/动画（本页不需要，也不进动效台账）。
+   ========================================================================== */
+
+#tocConstraintsPage {
+  min-height: 100%;
+  padding: 24px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.55;
+  font-family: inherit;
+  -webkit-font-smoothing: antialiased;
+}
+#tocConstraintsPage * { box-sizing: border-box; }
+
+/* 好多块用 hidden 属性切换：必须真的隐藏（.banner/.filter-bar/.modal 等会覆盖默认） */
+#tocConstraintsPage [hidden] { display: none !important; }
+
+#tocConstraintsPage .tcc-wrap {
+  max-width: 1440px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* ---------- 页头 ---------- */
+#tocConstraintsPage .page-hd { margin-bottom: 0; }
+#tocConstraintsPage .page-hd h1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#tocConstraintsPage .tcc-hd-main { min-width: 0; }
+#tocConstraintsPage .tcc-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 8px;
+  width: fit-content;
+  font-size: 12px;
+  line-height: 1.2;
+  color: var(--text-3);
+  text-decoration: none;
+}
+#tocConstraintsPage .tcc-back .material-symbols-outlined { font-size: 16px; }
+#tocConstraintsPage .tcc-back:hover { color: var(--accent); }
+#tocConstraintsPage .tcc-back:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* ---------- 横幅 / 筛选栏 ---------- */
+#tocConstraintsPage .tcc-pending { align-items: flex-start; }
+#tocConstraintsPage .tcc-pending .material-symbols-outlined { margin-top: 2px; }
+#tocConstraintsPage .filter-bar { margin: 0; }
+
+/* ---------- 面板内边距 / 标题栏右侧说明 ---------- */
+#tocConstraintsPage .tcc-pad { padding: 16px; }
+#tocConstraintsPage .tcc-hd-note {
+  margin-left: auto;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-3);
+  text-align: right;
+}
+
+/* ---------- 汇总：统计卡 + 当前主约束行 ---------- */
+#tocConstraintsPage .tcc-stats .stat-s { line-height: 1.5; }
+#tocConstraintsPage .tcc-primary-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+#tocConstraintsPage .tcc-primary-line .material-symbols-outlined {
+  font-size: 18px;
+  color: var(--text-3);
+  flex: 0 0 auto;
+}
+#tocConstraintsPage .tcc-primary-line.is-on {
+  color: var(--text);
+  font-weight: 600;
+}
+#tocConstraintsPage .tcc-primary-line.is-on .material-symbols-outlined {
+  color: var(--accent);
+}
+
+/* ---------- 空态 ---------- */
+#tocConstraintsPage .empty { padding: 48px 20px; }
+#tocConstraintsPage .empty p {
+  max-width: 560px;
+  margin: 4px auto 12px;
+  color: var(--text-2);
+  line-height: 1.6;
+}
+
+/* ---------- 约束档案列表 ---------- */
+#tocConstraintsPage .tbl td { vertical-align: top; }
+#tocConstraintsPage .tcc-obj {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+#tocConstraintsPage .tcc-obj-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#tocConstraintsPage .tcc-obj-ref {
+  font-weight: 600;
+  color: var(--text);
+  word-break: break-all;
+}
+#tocConstraintsPage .tcc-sub {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-3);
+}
+#tocConstraintsPage .tcc-date {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#tocConstraintsPage .tcc-buffer { font-variant-numeric: tabular-nums; }
+#tocConstraintsPage .tcc-muted {
+  color: var(--text-3);
+  font-size: 12px;
+}
+#tocConstraintsPage .tcc-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* ---------- 弹窗：确认文案 / 目标摘要 / 表单 ---------- */
+#tocConstraintsPage .tcc-confirm-text {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-2);
+}
+#tocConstraintsPage .tcc-confirm-target {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+#tocConstraintsPage .tcc-confirm-ref {
+  font-weight: 600;
+  color: var(--text);
+  word-break: break-all;
+}
+#tocConstraintsPage .tcc-confirm-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-3);
+}
+#tocConstraintsPage textarea.inp {
+  height: auto;
+  min-height: 80px;
+  padding: 8px 12px;
+  line-height: 1.55;
+  resize: vertical;
+}
+#tocConstraintsPage .tcc-field-hint {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-3);
+}
+
+/* ---------- 新建弹窗（9 字段 > 8 → .is-sheet 居中宽浮层） ----------
+   浮层固定宽度在 sheet 档位内取 920px（页面作用域内，不改全局 is-sheet 默认值），
+   表单用 3 列（auto-fit minmax(240px,1fr)）：888px 内容宽刚好 3 列，
+   窄屏自动回落 2 列 / 1 列，不写死断点。
+   为什么不像普通弹窗那样封顶 600px：9 字段按两列要占 6 行，1366×768 上会超出
+   bd 的 64vh（491px）而必须滚动；3 列后 5 行约 476px，一屏看全且底部按钮固定。 */
+#tocConstraintsPage .modal-box.is-sheet {
+  width: min(920px, 94vw);
+  max-width: min(1100px, 94vw);
+}
+#tocConstraintsPage .modal-box.is-sheet .modal-bd > .form-grid {
+  max-width: none;
+  margin-left: 0;
+  margin-right: 0;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+}
+#tocConstraintsPage .modal-box.is-sheet .modal-bd > .banner {
+  max-width: none;
+}
+
+@media (max-width: 900px) {
+  #tocConstraintsPage { padding: 16px; }
+}

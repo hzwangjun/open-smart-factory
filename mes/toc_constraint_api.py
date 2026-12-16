@@ -38,7 +38,7 @@
    建档时仍拒绝直接传 `is_primary=true`（只能走 `/primary/`）。
    **关闭主约束后不自动提拔新主**（避免任何自动生效）；「有生效却无主」的中间态
    在列表顶层 `summary.pending_primary` 可见（`active_count` / `primary_present` /
-   `pending_primary` / `note`），不必读单条才发现。
+   `primary` / `pending_primary` / `note`），不必读单条才发现。
 3. **关闭必须写原因**：`close_reason` 必填；DB 约束 `closed_requires_reason` 兜底。
    关闭时 `is_primary` 一并清 False（关闭后不能再占主约束）；关闭后可另建新档
    （M6 约束转移雏形：关旧档 → 开新档 → 人工确认 → 设新主）。已关闭档案不可重开。
@@ -321,7 +321,19 @@ class TocConstraintViewSet(viewsets.ReadOnlyModelViewSet):
             qs = qs.filter(workshop=shop)
         active_count = qs.filter(status=_ACTIVE).count()
         # 主约束只能是 active（DB 约束 primary_only_active），存在即生效主约束。
-        primary_present = qs.filter(is_primary=True).exists()
+        primary_obj = qs.filter(is_primary=True).order_by("pk").first()
+        primary_present = primary_obj is not None
+        # 主约束对象随 summary 下发：列表筛选/翻页后主档案不在当前页时，
+        # 前端仍能显示「当前主约束：xxx」，不必退回「已指定（不在本页）」。
+        primary = None
+        if primary_obj is not None:
+            primary = {
+                "id": primary_obj.id,
+                "object_type": primary_obj.object_type,
+                "object_ref": primary_obj.object_ref,
+                "constraint_type": primary_obj.constraint_type,
+                "is_primary": True,
+            }
         pending_primary = active_count > 0 and not primary_present
         note = None
         if pending_primary:
@@ -330,6 +342,7 @@ class TocConstraintViewSet(viewsets.ReadOnlyModelViewSet):
         return {
             "active_count": active_count,
             "primary_present": primary_present,
+            "primary": primary,
             "pending_primary": pending_primary,
             "note": note,
         }

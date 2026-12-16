@@ -45,6 +45,10 @@ urlpatterns = [
     # TOC M2a 按单缓冲 PB：独立只读页，消费 /api/v1/dashboard/toc-buffer
     # （挂进 SPA 菜单另做；先保证地址可直接打开）
     path("app/toc-buffer/", dash.toc_buffer_page, name="toc-buffer-page"),
+    # TOC M1 约束档案：独立页，消费 /api/v1/mes/toc-constraints/
+    # （挂进 SPA 菜单另做；先保证地址可直接打开）
+    path("app/toc-constraints/", dash.toc_constraints_page,
+         name="toc-constraints-page"),
     # 运营分析（2026-11-17）：数据概览下第 7 页。href 型独立页（与 twin 同一取舍）
     # —— 三档混排、要能整屏投给厂长看，塞 SPA 要处理侧栏/主题三套生命周期。
     # 组件库（2026-11-20）：开发与设计参考页，不是业务功能。

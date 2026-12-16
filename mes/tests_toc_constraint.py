@@ -577,7 +577,8 @@ class PrimaryStatusSummaryTests(TocConstraintBase):
         summary, body = self._summary()
         self.assertEqual(body["count"], 0)
         self.assertEqual(summary, {"active_count": 0, "primary_present": False,
-                                   "pending_primary": False, "note": None})
+                                   "primary": None, "pending_primary": False,
+                                   "note": None})
 
         a = self._make_active(object_ref="QA-M-F1")
         b = self._make_active(object_ref="QA-M-F2")
@@ -594,6 +595,9 @@ class PrimaryStatusSummaryTests(TocConstraintBase):
         self.assertTrue(summary["primary_present"])
         self.assertFalse(summary["pending_primary"])
         self.assertIsNone(summary["note"])
+        self.assertEqual(summary["primary"], {
+            "id": a["id"], "object_type": "machine", "object_ref": "QA-M-F1",
+            "constraint_type": "capacity", "is_primary": True})
 
         # 关闭主约束 → 不自动提拔；剩余 active 无主 → pending_primary=true
         r = self._post(f"{URL}{a['id']}/close/", {"close_reason": "约束转移"})
@@ -601,6 +605,7 @@ class PrimaryStatusSummaryTests(TocConstraintBase):
         summary, _ = self._summary()
         self.assertEqual(summary["active_count"], 1)
         self.assertFalse(summary["primary_present"])
+        self.assertIsNone(summary["primary"])
         self.assertTrue(summary["pending_primary"])
         self.assertIn("1 条生效约束", summary["note"])
         self.assertFalse(TocConstraint.objects.get(pk=b["id"]).is_primary,
@@ -613,6 +618,37 @@ class PrimaryStatusSummaryTests(TocConstraintBase):
         self.assertTrue(summary["primary_present"])
         self.assertFalse(summary["pending_primary"])
         self.assertIsNone(summary["note"])
+        self.assertEqual(summary["primary"]["id"], b["id"])
+
+    def test_summary_primary_object_present_and_null(self):
+        """summary.primary：有主时给出主档案摘要（筛选/翻页后仍可显示名称），无主=null。"""
+        row = self._make_active(object_type="workstation", object_ref="质检包装台",
+                                constraint_type="feeding")
+        summary, _ = self._summary()
+        self.assertIsNone(summary["primary"])
+        self.assertFalse(summary["primary_present"])
+        self.assertTrue(summary["pending_primary"])
+
+        r = self._post(f"{URL}{row['id']}/primary/", {})
+        self.assertEqual(r.status_code, 200, r.content[:300])
+        summary, _ = self._summary()
+        self.assertEqual(summary["primary"], {
+            "id": row["id"],
+            "object_type": "workstation",
+            "object_ref": "质检包装台",
+            "constraint_type": "feeding",
+            "is_primary": True,
+        })
+        # 带上不相关筛选（列表 results 为空）时，summary.primary 仍是全范围的主档案
+        summary, body = self._summary({"status": "draft"})
+        self.assertEqual(body["count"], 0)
+        self.assertEqual(summary["primary"]["object_ref"], "质检包装台")
+
+        r = self._post(f"{URL}{row['id']}/close/", {"close_reason": "被打破"})
+        self.assertEqual(r.status_code, 200, r.content[:300])
+        summary, _ = self._summary()
+        self.assertIsNone(summary["primary"])
+        self.assertFalse(summary["primary_present"])
 
     def test_summary_respects_workshop_scope_and_filter(self):
         flexo = self._make_active(workshop=FLEXO, object_ref="QA-M-F1")
@@ -624,11 +660,14 @@ class PrimaryStatusSummaryTests(TocConstraintBase):
         self.assertEqual(summary["active_count"], 2)
         self.assertTrue(summary["primary_present"])
         self.assertFalse(summary["pending_primary"])
+        self.assertEqual(summary["primary"]["id"], bag["id"])
+        self.assertEqual(summary["primary"]["object_ref"], "QA-M-B1")
 
-        # 管理层按车间筛选：柔印范围内无主 → pending_primary
+        # 管理层按车间筛选：柔印范围内无主 → pending_primary，primary=null
         summary, _ = self._summary({"workshop": FLEXO})
         self.assertEqual(summary["active_count"], 1)
         self.assertFalse(summary["primary_present"])
+        self.assertIsNone(summary["primary"])
         self.assertTrue(summary["pending_primary"])
         self.assertIn("当前范围内", summary["note"])
 
@@ -639,6 +678,7 @@ class PrimaryStatusSummaryTests(TocConstraintBase):
         self.assertEqual(body["results"][0]["id"], flexo["id"])
         self.assertEqual(summary["active_count"], 1)
         self.assertFalse(summary["primary_present"])
+        self.assertIsNone(summary["primary"])
         self.assertTrue(summary["pending_primary"])
 
 

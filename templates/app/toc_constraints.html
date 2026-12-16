@@ -1,0 +1,178 @@
+{% load static %}
+{% comment %}
+  约束档案（TOC M1）—— 独立页（/app/toc-constraints/）
+  ==========================================================================
+  数据来源：/api/v1/mes/toc-constraints/（列表 / 建档 / 确认 / 设主 / 关闭）
+    · GET  /                     列表（scoped；status / constraint_type /
+                                 object_type / workshop / page）
+    · POST /                     建档（必填 workshop, object_type, object_ref,
+                                 constraint_type, rationale, review_on）
+    · POST /{id}/confirm/        草稿 -> 生效（人工确认）
+    · POST /{id}/primary/        设为主约束（全厂唯一，仅管理层）
+    · POST /{id}/close/          关闭（必填 close_reason，清主标记）
+
+  展示纪律（与按单缓冲页同一套）：
+    · 空态是常态（真实库 count=0）：显示「还没有约束档案」+ 可点的「新建约束档案」，
+      不编默认约束；
+    · 一切权限/校验以接口为准：列表/建档/确认/设主/关闭失败时把后端 message
+      原样显示在 .banner.err（不清屏、不静默）；
+    · 是否显示「设为主约束」与写按钮由 view 下发的 toc_boot 决定展示，
+      真正的拦截仍在服务端（非管理层 / 只读角色 403 有可读中文 message）；
+    · 状态色一律走 .badge 变体（draft=warn 草稿 / active=ok 生效 / closed=mute 已关闭）；后台
+      review_overdue=true 时如实标注「已过期」。
+
+  复用 app.css 共用组件：page-hd / panel / panel-hd / stat-grid / stat /
+  filter-bar / tbl / badge / empty / banner / pager / modal / field /
+  form-grid / inp / btn / lnk / note。页面私有类 tcc-* 只定义在
+  static/css/toc_constraints.css（作用域 #tocConstraintsPage），不进 app.css。
+
+  所有内容由 static/js/toc_constraints.js 用 createElement / textContent 渲染，
+  不拼 innerHTML；动态输入控件统一显式声明 autocomplete="off"。
+{% endcomment %}
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+{% include "app/_theme_boot.html" with key="mesMode" %}
+<meta name="csrf-token" content="{{ csrf_token }}">
+<title>约束档案 · TOC</title>
+<link rel="icon" href="{% static 'img/icon-mes.svg' %}?v={{ STATIC_VERSION }}">
+<link rel="stylesheet" href="{% static 'vendor/material-symbols/styles.css' %}?v={{ STATIC_VERSION }}">
+<link rel="stylesheet" href="{% static 'mes_theme.css' %}?v={{ STATIC_VERSION }}">
+<link rel="stylesheet" href="{% static 'css/fonts.css' %}?v={{ STATIC_VERSION }}-noto1">
+{% comment %} 顺序不能改：open_shared.css 提供 --ui-* token 的权威定义，app.css 依赖它。 {% endcomment %}
+<link rel="stylesheet" href="{% static 'css/open_shared.css' %}?v={{ STATIC_VERSION }}">
+<link rel="stylesheet" href="{% static 'css/app.css' %}?v={{ STATIC_VERSION }}">
+<link rel="stylesheet" href="{% static 'css/toc_constraints.css' %}?v={{ STATIC_VERSION }}">
+<style>
+  /* 独立页外壳专用：撑满视口。配色与字号仍来自 mes_theme.css / app.css。 */
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--text); }
+</style>
+</head>
+<body>
+<div id="tocConstraintsPage" data-testid="toc-constraints-page">
+  <div class="tcc-wrap">
+
+    <!-- ================= 页头：标题 / 范围 / 新建 / 刷新 ================= -->
+    <div class="page-hd">
+      <div class="tcc-hd-main">
+        <a class="tcc-back" href="/app/">
+          <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>作业台
+        </a>
+        <h1>约束档案 <span class="badge mute" id="tccScopeBadge">范围 —</span></h1>
+        <p class="page-hd-sub">TOC 约束理论 · M1 约束档案 · 默认草稿，人工确认生效；全厂同一时点只一条主约束</p>
+      </div>
+      <div class="page-hd-act">
+        <button type="button" class="btn primary" id="tccNew">
+          <span class="material-symbols-outlined" aria-hidden="true">add</span>新建约束档案
+        </button>
+        <button type="button" class="btn" id="tccRefresh">
+          <span class="material-symbols-outlined" aria-hidden="true">refresh</span>刷新
+        </button>
+      </div>
+    </div>
+
+    <!-- ================= 只读角色说明 / 生效却无主警示 ================= -->
+    <div class="banner mute" id="tccReadonlyBanner" hidden>
+      <span class="material-symbols-outlined" aria-hidden="true">lock</span>
+      <span>当前账号为只读角色：只能查看约束档案，建档 / 确认 / 设主 / 关闭由服务端拒绝。</span>
+    </div>
+    <div class="banner warn tcc-pending" id="tccPendingBanner" role="status" hidden>
+      <span class="material-symbols-outlined" aria-hidden="true">warning</span>
+      <span id="tccPendingText"></span>
+    </div>
+
+    <!-- ================= 常驻错误条（接口失败不清屏） ================= -->
+    <div class="banner err" id="tccError" role="alert" hidden>
+      <span class="material-symbols-outlined" aria-hidden="true">error</span>
+      <span id="tccErrorText"></span>
+    </div>
+
+    <!-- ================= 筛选栏（选项与控件由 JS 生成，复用 .filter-bar / .field） ================= -->
+    <div class="filter-bar" id="tccFilterBar" hidden></div>
+
+    <div class="empty sm" id="tccLoading"><p>正在加载约束档案…</p></div>
+
+    <!-- ================= 汇总 ================= -->
+    <section class="panel" id="tccSummaryPanel" hidden>
+      <div class="panel-hd">
+        <h3>汇总</h3>
+        <span class="tcc-hd-note" id="tccSummaryNote"></span>
+      </div>
+      <div class="tcc-pad">
+        <div class="stat-grid tcc-stats" id="tccStats"></div>
+        <div class="tcc-primary-line" id="tccPrimaryLine">
+          <span class="material-symbols-outlined" aria-hidden="true">push_pin</span>
+          <span id="tccPrimaryText">当前主约束：—</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 空态：还没有约束档案（当前真实库的常态） ================= -->
+    <section class="panel" id="tccEmptyPanel" hidden>
+      <div class="empty">
+        <span class="material-symbols-outlined" aria-hidden="true">inbox</span>
+        <h3>还没有约束档案</h3>
+        <p>约束档案要有人判定并登记（写明判定依据与复核日），再经人工确认才生效；系统不会自动生成默认约束。</p>
+        <button type="button" class="btn primary" id="tccEmptyNew">
+          <span class="material-symbols-outlined" aria-hidden="true">add</span>新建约束档案
+        </button>
+      </div>
+    </section>
+
+    <!-- ================= 约束档案列表 ================= -->
+    <section class="panel" id="tccListPanel" hidden>
+      <div class="panel-hd">
+        <h3>约束档案列表</h3>
+        <span class="tcc-hd-note" id="tccListNote"></span>
+      </div>
+      <div class="tbl-wrap">
+        <table class="tbl" aria-label="约束档案列表">
+          <thead>
+            <tr>
+              <th class="tw-240">对象（类型 · 名称）</th>
+              <th class="tw-110">约束类型</th>
+              <th class="tw-90">状态</th>
+              <th class="tw-90">主约束</th>
+              <th class="tw-150">复核日</th>
+              <th class="r tw-110">缓冲（小时）</th>
+              <th class="acts-th tw-180">操作</th>
+            </tr>
+          </thead>
+          <tbody id="tccRows"></tbody>
+        </table>
+      </div>
+      <div class="pager" id="tccPager" hidden>
+        <span id="tccPageInfo"></span>
+        <div class="pager-b">
+          <button type="button" class="btn" id="tccPrev">上一页</button>
+          <span class="pager-cur" id="tccPageCur">第 1 页</span>
+          <button type="button" class="btn" id="tccNext">下一页</button>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- ================= 弹窗：确认（.is-confirm）/ 表单（.is-sheet / .is-form）共用外壳 ================= -->
+  <div class="modal" id="tccModal" hidden>
+    <div class="modal-mask" id="tccModalMask"></div>
+    <div class="modal-box is-sheet" id="tccModalBox" role="dialog" aria-modal="true" aria-labelledby="tccModalTitle">
+      <div class="modal-hd">
+        <h3 id="tccModalTitle">约束档案</h3>
+        <button type="button" class="iconbtn" id="tccModalX" aria-label="关闭弹窗">
+          <span class="material-symbols-outlined" aria-hidden="true">close</span>
+        </button>
+      </div>
+      <div class="modal-bd" id="tccModalBd"></div>
+      <div class="modal-ft" id="tccModalFt"></div>
+    </div>
+  </div>
+</div>
+{{ toc_boot|json_script:"tocBoot" }}
+<script defer src="{% static 'js/toc_constraints.js' %}?v={{ STATIC_VERSION }}"></script>
+<script src="{% static 'js/fonts_ready.js' %}?v={{ STATIC_VERSION }}"></script>
+</body>
+</html>

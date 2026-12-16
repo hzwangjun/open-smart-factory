@@ -528,6 +528,39 @@ def toc_buffer_page(request):
     return render(request, "app/toc_buffer.html")
 
 
+def toc_constraints_page(request):
+    """TOC M1 约束档案 —— 独立页（/app/toc-constraints/）。
+
+    与 toc_buffer_page 同一套：不 extends base.html，未登录 302 带 next。
+    页面消费 /api/v1/mes/toc-constraints/（列表/建档/确认/设主/关闭）；
+    路由下方「可选车间」与「能否设主」两个展示前提由服务端下发，
+    真正的权限与校验仍在接口里（前端隐藏按钮不算权限，403 仍会显示后端 message）。
+    """
+    if not request.user.is_authenticated:
+        return redirect(f"/login/?next={request.path}")
+    from common.enums import Workshop as WorkshopEnum
+    from common.workshop_scope import resolve_user_workshops
+    workshops = visible_workshop_choices(WorkshopEnum)
+    # 只读角色（与 roles.user_profile 的 readonly 同源）只展示不提供写按钮；
+    # 服务端仍由 DenyReadonlyRoleWrites 兜底，前端隐藏不算权限。
+    is_readonly = False
+    if not request.user.is_superuser:
+        for name in request.user.groups.values_list("name", flat=True):
+            cfg = roles.role_config(name)
+            if cfg and cfg.get("readonly"):
+                is_readonly = True
+                break
+    return render(request, "app/toc_constraints.html", {
+        "toc_boot": {
+            "workshops": [{"code": c, "label": l} for c, l in workshops],
+            "scopeFull": len(workshops) == len(WorkshopEnum.choices),
+            "canWrite": not is_readonly,
+            "canManagePrimary": (not is_readonly) and
+                                (resolve_user_workshops(request.user) is None),
+        },
+    })
+
+
 def components_demo_page(request):
     """组件库（独立页，开发与设计参考用，不是业务页面）。
 
