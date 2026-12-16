@@ -38,6 +38,7 @@ from wms.serializers import StockMovementSerializer
 from mes.serializers import (DispatchClaimIn, DispatchCreatedSerializer,
                              DispatchIn, DispatchListSerializer,
                              QualityRecordSerializer, ReportIn,
+                             TocRopeWarningSerializer,
                              ReportRecordSerializer, WoActionIn,
                              WorkOrderSerializer, receipt_qty_subquery, receipt_movements_subquery,
                              receipt_scope_complete_expression, pending_receipts)
@@ -696,6 +697,38 @@ class DispatchListViewSet(viewsets.ModelViewSet):
                         raise IllegalTransition("工单已完工，不能继续执行该操作。")
                 fn(obj, **kwargs)
                 obj.save()
+                # TOC 绳 A1 提前放行留痕（规划 §3 M3）：只在 assign() 产生
+                # rope_a1 结果、状态为 early_release 且 warning 非空
+                # （提前量严格 > PB 的 20%）时记一条。放在这里 = 与状态流转
+                # 同一事务、同一保存之后：同一次 assign 至多一条；重复 assign
+                # 在 fn() 就被 IllegalTransition 拒绝（400），不会走到这里；
+                # 保存失败回滚时记录也一起回滚。只记录、不拦派工。
+                rope = getattr(obj, "_rope_a1_result", None)
+                if (rope is not None
+                        and rope.get("status") == "early_release"
+                        and rope.get("warning")):
+                    from django.utils.dateparse import parse_datetime
+
+                    from mes.models import TocRopeWarning, TocRopeWarningEvent
+
+                    actor = (request.user
+                             if getattr(request.user, "is_authenticated", False)
+                             else None)
+                    TocRopeWarning.objects.create(
+                        dispatch=obj,
+                        event_type=TocRopeWarningEvent.ASSIGN,
+                        # 存库里那一列的原值（带微秒），不用 ISO 字符串
+                        # （_iso 截到秒会丢微秒，和 DispatchList.released_at 对不上）。
+                        released_at=obj.released_at,
+                        earliest_release_at=parse_datetime(
+                            rope["earliest_release_at"]),
+                        pb_hours=Decimal(str(rope["pb_hours"])),
+                        early_hours=Decimal(str(rope["early_hours"])),
+                        early_ratio_of_pb=Decimal(
+                            str(rope["early_ratio_of_pb"])),
+                        warning_text=rope["warning"],
+                        created_by=actor,
+                    )
         except IllegalTransition as e:
             # 状态流转非法是**业务错误**（用户点的按钮在当前状态下不合法），
             # 返回 400 + 中文原因，而不是 500：500 会让前端弹"系统错误"，
@@ -930,6 +963,43 @@ class DispatchListViewSet(viewsets.ModelViewSet):
             "work_order_plan": str(Decimal(wo.plan_qty).quantize(q)),
             "dispatched_total": str(Decimal(total).quantize(q)),
         })
+
+
+class TocRopeWarningViewSet(viewsets.ReadOnlyModelViewSet):
+    """TOC 绳 A1 提前放行记录（只读列表）—— 给主管/看板看「谁何时提前放过」。
+
+    路径：GET /api/v1/mes/toc-rope-warnings/（可按 ?workshop=<车间码> 过滤）
+    权限：沿用现有读权限（登录且非只读角色限制只拦写 —— 本 ViewSet 只读）。
+    范围：沿 `dispatch__workshop` 走 `common.scope.scoped(shared=False)`，
+        与 toc-constraints 同一口径；`?workshop=` 传不可见车间 → 403
+        `workshop_not_visible`（不返回空集：空集和「真没记录」长得一样）。
+    写法：数据只由确认派工（assign）流程写；本端点不提供任何写方法。
+    """
+
+    serializer_class = TocRopeWarningSerializer
+    permission_classes = [IsAuthenticated, DenyReadonlyRoleWrites]
+
+    def get_queryset(self):
+        from mes.models import TocRopeWarning
+
+        qs = scoped(TocRopeWarning, "dispatch__workshop", shared=False)
+        shop = self.request.query_params.get("workshop") or None
+        if shop:
+            qs = qs.filter(dispatch__workshop=shop)
+        return (qs.select_related("dispatch", "created_by")
+                  .order_by("-id"))
+
+    def list(self, request, *args, **kwargs):
+        shop = request.query_params.get("workshop") or None
+        shops = visible_workshops()
+        if shop and shops is not None and shop not in set(shops):
+            return Response(
+                {"code": "workshop_not_visible",
+                 "message": f"你看不到车间 {shop} 的数据",
+                 "detail": f"你看不到车间 {shop} 的数据",
+                 "data": None},
+                status=403)
+        return super().list(request, *args, **kwargs)
 
 
 class QualityRecordViewSet(viewsets.ModelViewSet):

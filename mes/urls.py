@@ -14,6 +14,9 @@ router.register(r"quality-records", views.QualityRecordViewSet,
 # TOC M1 约束档案（/api/v1/mes/toc-constraints/）：列表/建档 + confirm/primary/close
 router.register(r"toc-constraints", TocConstraintViewSet,
                 basename="toc-constraint")
+# TOC M3 绳 A1 提前放行记录（/api/v1/mes/toc-rope-warnings/）：只读列表
+router.register(r"toc-rope-warnings", views.TocRopeWarningViewSet,
+                basename="toc-rope-warning")
 
 urlpatterns = [
     path("work-orders/<int:work_order_id>/turnover-labels/", receipt_views.create_label),

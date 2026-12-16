@@ -94,8 +94,19 @@
   3. ``no_release`` ：尚未确认放行（`released_at IS NULL`）。老数据不回填代理值
      （§9.7「静默失真」口径），不回填、不参与计算。
 
-红单原因码：当前没有原因码字段 → 只报占比，不报原因
-（``summary.red_reason_available = False``）；等业务确认枚举后再补。
+红单原因码（TOC M2a 红单归因，2026-12-16 补齐）
+==========================================
+`DispatchList` 现有 `red_reason`（六选一：缺料 / 故障 / 换型 / 待料 / 无单 /
+计划停机，枚举 `mes.models.DispatchRedReason`）+ `red_reason_note`（可选说明）+
+`red_reason_by/red_reason_at`（谁填何时，由 PATCH 派工单时服务端自动写）。
+- 任何派工单都可以填（填了但当前不红也不拦），但**红单原因分布 / 填写率
+  只统计红单（is_red：红 + 黑）**，非红单的原因不混入红单归因；
+- 每行带 `red_reason`（码或 None）+ `red_reason_display`（中文或 None）+
+  `red_reason_note` / `red_reason_by_name` / `red_reason_at`；
+- `summary.red_reason_available = True`；`summary.red_reason_counts` 按六类
+  原因计数（无红单时六个键全为 0，**不编原因**）；
+  `summary.red_reason_filled` / `red_reason_fill_rate`（红单填写率，无红单时
+  None）+ `red_reason_note` 说明填写率与目标（规划 §9.4：≥ 90%）。
 """
 
 from datetime import datetime, time, timedelta
@@ -109,7 +120,7 @@ from rest_framework.response import Response
 from common.api import DenyReadonlyRoleWrites
 from common.enums import Workshop, workshop_label
 from common.scope import scoped, visible_workshops
-from mes.models import DispatchList, DispatchStatus
+from mes.models import DispatchList, DispatchRedReason, DispatchStatus
 
 # ---- 三色边界：1/3 等分（规划 §9.2 / §9.3）----
 GREEN_BELOW = 1.0 / 3.0        # < 1/3 绿
@@ -132,6 +143,9 @@ EXCLUDED_REASONS = {
 EXCLUDED_ORDER = ("completed", "no_due_date", "no_release")
 
 _STATUS_LABELS = dict(DispatchStatus.choices)
+# 红单原因码中文标签（六类顺序取枚举声明顺序；summary.red_reason_counts 全键 0 起步）
+_RED_REASON_LABELS = dict(DispatchRedReason.choices)
+_RED_REASON_CODES = [code for code, _ in DispatchRedReason.choices]
 
 
 def _iso(dt):
@@ -209,6 +223,14 @@ def evaluate(records, now):
             # 纯计算测试的 record 没有这两个键 → 默认 None，不影响口径。
             "toc_priority": rec.get("toc_priority"),
             "toc_priority_applied_at": _iso(rec.get("toc_priority_applied_at")),
+            # 红单原因（读回）：码 / 中文标签 / 说明 / 填写人 / 填写时间。
+            # 纯计算测试的 record 没带这几个键 → 默认 None / 空串，口径不变。
+            "red_reason": rec.get("red_reason") or None,
+            "red_reason_display": (_RED_REASON_LABELS.get(rec.get("red_reason"))
+                                   if rec.get("red_reason") else None),
+            "red_reason_note": rec.get("red_reason_note") or "",
+            "red_reason_by_name": rec.get("red_reason_by_name"),
+            "red_reason_at": _iso(rec.get("red_reason_at")),
         }
         ref = {
             "dispatch_no": rec.get("dispatch_no"),
@@ -286,6 +308,37 @@ def evaluate(records, now):
     excluded_total = sum(g["count"] for g in groups)
     red_ratio, red_status, red_note = _red_ratio_state(red_count, counted)
 
+    # ---- 红单原因分布 / 填写率（只统计红单 is_red：红 + 黑）----
+    # 空态（红单 0 张）时六个原因键全为 0、填写率 None，不编原因也不显示 0%。
+    red_reason_counts = {code: 0 for code in _RED_REASON_CODES}
+    red_reason_filled = 0
+    for row in rows:
+        if not row["is_red"]:
+            continue
+        code = row.get("red_reason")
+        if code:
+            red_reason_filled += 1
+            if code in red_reason_counts:
+                red_reason_counts[code] += 1
+    red_reason_fill_rate = (
+        round(red_reason_filled / red_count, 4) if red_count else None)
+    if red_count == 0:
+        red_reason_summary = (
+            "当前范围内没有红单（含黑单），红单原因暂无填写数据；"
+            "原因码字段已就绪，红单出现后可由派工单填写。")
+    elif red_reason_filled == 0:
+        red_reason_summary = (
+            f"红单（含黑单）{red_count} 张，尚未填写原因"
+            f"（0 / {red_count}，填写率 0.0%）；目标填写率 ≥ 90%。")
+    else:
+        pct = red_reason_fill_rate * 100
+        missing = red_count - red_reason_filled
+        red_reason_summary = (
+            f"红单（含黑单）{red_count} 张，已填原因 {red_reason_filled} 张"
+            f"（{red_reason_filled} / {red_count}，填写率 {pct:.1f}%）；"
+            f"目标填写率 ≥ 90%"
+            + (f"；还有 {missing} 张未填。" if missing else "。"))
+
     gaps = []
     if total == 0:
         gaps.append("尚无派工单数据")
@@ -309,8 +362,11 @@ def evaluate(records, now):
             "red_ratio": red_ratio,
             "red_ratio_status": red_status,
             "red_ratio_note": red_note,
-            "red_reason_available": False,
-            "red_reason_note": "红单原因码尚未建模，当前只报占比、不报原因",
+            "red_reason_available": True,
+            "red_reason_note": red_reason_summary,
+            "red_reason_counts": red_reason_counts,
+            "red_reason_filled": red_reason_filled,
+            "red_reason_fill_rate": red_reason_fill_rate,
             "excluded_groups": groups,
             "data_gaps": gaps,
         },
@@ -322,23 +378,36 @@ def _load_dispatches(workshop_filter=None):
     qs = scoped(DispatchList, "workshop").values(
         "dispatch_no", "status", "released_at", "workshop",
         "toc_priority", "toc_priority_applied_at",
+        "red_reason", "red_reason_note", "red_reason_at",
+        "red_reason_by__first_name", "red_reason_by__last_name",
+        "red_reason_by__username",
         "work_order__wo_no",
         "work_order__sales_order__order_no",
         "work_order__sales_order__delivery_date",
     )
     if workshop_filter:
         qs = qs.filter(workshop=workshop_filter)
-    return [{
-        "dispatch_no": r["dispatch_no"],
-        "status": r["status"],
-        "released_at": r["released_at"],
-        "workshop": r["workshop"],
-        "toc_priority": r["toc_priority"],
-        "toc_priority_applied_at": r["toc_priority_applied_at"],
-        "work_order_no": r["work_order__wo_no"],
-        "sales_order_no": r["work_order__sales_order__order_no"],
-        "due_date": r["work_order__sales_order__delivery_date"],
-    } for r in qs.order_by("dispatch_no")]
+    rows = []
+    for r in qs.order_by("dispatch_no"):
+        first = r["red_reason_by__first_name"] or ""
+        last = r["red_reason_by__last_name"] or ""
+        by_name = (first + last).strip() or r["red_reason_by__username"]
+        rows.append({
+            "dispatch_no": r["dispatch_no"],
+            "status": r["status"],
+            "released_at": r["released_at"],
+            "workshop": r["workshop"],
+            "toc_priority": r["toc_priority"],
+            "toc_priority_applied_at": r["toc_priority_applied_at"],
+            "red_reason": r["red_reason"],
+            "red_reason_note": r["red_reason_note"],
+            "red_reason_by_name": by_name,
+            "red_reason_at": r["red_reason_at"],
+            "work_order_no": r["work_order__wo_no"],
+            "sales_order_no": r["work_order__sales_order__order_no"],
+            "due_date": r["work_order__sales_order__delivery_date"],
+        })
+    return rows
 
 
 def build_payload(workshop_filter=None, now=None):

@@ -111,6 +111,26 @@ class DispatchStatus(models.TextChoices):
     DONE = "done", "已完工"
 
 
+class DispatchRedReason(models.TextChoices):
+    """红单/黑单原因码（TOC M2a 红单归因，六选一）。
+
+    枚举口径对齐规划 §1.3 / §3 与 `toc_metrics_framework.md` §5.3.4 的
+    「停机原因码」六类：缺料 / 故障 / 换型 / 待料 / 无单 / 计划停机。
+    为什么挂在派工单而不是停机事件表：M2a 的「单」粒度就是派工单
+    （`dashboard/toc_buffer.py` 一行一张派工单），红单归因要能直接按行填；
+    停机事件模型是后续 P1 数据前提，届时可复用同一套枚举码。
+    码值用英文（稳定、可入库/可统计），中文标签随 `TextChoices` 下发，
+    前端不维护第二份映射。
+    """
+
+    MATERIAL_SHORTAGE = "material_shortage", "缺料"
+    EQUIPMENT_FAILURE = "equipment_failure", "故障"
+    CHANGEOVER = "changeover", "换型"
+    WAITING_MATERIAL = "waiting_material", "待料"
+    NO_ORDER = "no_order", "无单"
+    PLANNED_DOWNTIME = "planned_downtime", "计划停机"
+
+
 # 派工单合法流转表。
 # 与工单 _TRANSITIONS 的差别有两处，都是业务真实存在的差异：
 #   1. 多一个 PENDING → ASSIGNED：派工单刚建出来时还没到机台（待派工），
@@ -799,6 +819,34 @@ class DispatchList(TimestampMixin, OperatorMixin):
         help_text="最近一次由 /api/v1/dashboard/toc-buffer/apply/ 写入的时刻；"
                   "人工手调/清空时清零")
 
+    # TOC M2a 红单原因码（2026-12-16）：红单/黑单为什么红 —— 六选一 + 备注。
+    #
+    # 为什么允许「任何单都能填」而不是只允许红单填：
+    #   · 「红/黑」是随时间变化的派生状态（穿透比随当前时刻推进），今天不红的
+    #     单明天可能变红，也可能提前发现风险先记原因；
+    #   · 填了但当前不红**不拦、不报错**（记录的是实际，不是拿字段做门禁）；
+    #     统计口径只把红单（含黑单）纳入「红单原因分布 / 填写率」，
+    #     避免非红单的原因把红单归因冲淡；
+    #   · UI 引导只在红单上提示填写，不靠后端硬拦。
+    # 写入来路：PATCH /api/v1/mes/dispatches/{id}/（沿用派工单编辑口），
+    # `red_reason_by` / `red_reason_at` 由序列化器按当前登录人与时刻自动写，
+    # 不接受客户端直接伪造；清空原因时两者一并清零。
+    red_reason = models.CharField(
+        "红单原因", max_length=32, choices=DispatchRedReason.choices,
+        null=True, blank=True,
+        help_text="红单/黑单原因码（六选一：缺料/故障/换型/待料/无单/计划停机）；"
+                  "任何派工单都可填写，未红时填写不拦截")
+    red_reason_note = models.CharField(
+        "红单原因说明", max_length=256, blank=True,
+        help_text="可选补充说明（具体缺什么料、等哪台设备等）")
+    red_reason_by = models.ForeignKey(
+        "auth.User", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="+", verbose_name="红单原因填写人",
+        help_text="最近一次填写/修改原因码或说明的人")
+    red_reason_at = models.DateTimeField(
+        "红单原因填写时间", null=True, blank=True,
+        help_text="最近一次填写/修改原因码或说明的时刻")
+
     # 排产来源：非空 = 这张派工单的机台与计划时间**来自那次自动排产**。
     #
     # 为什么需要这个字段（用户原话："自动排产的工单、派工单都加一个标签能识别"）
@@ -867,6 +915,17 @@ class DispatchList(TimestampMixin, OperatorMixin):
                 name="dispatch_toc_priority_null_or_positive",
                 violation_error_message=(
                     "TOC 派工优先序必须是 ≥1 的整数（1 = 最先做）或留空"),
+            ),
+            # 红单原因只能是六类枚举之一或留空（NULL）。
+            # 空串不是合法原因 —— 清空必须显式写 NULL，别让 "" 混进统计。
+            # 放 DB 层是因为 .update() / 批量写会绕过序列化器校验。
+            models.CheckConstraint(
+                condition=(models.Q(red_reason__isnull=True)
+                           | models.Q(red_reason__in=[
+                               c.value for c in DispatchRedReason])),
+                name="dispatch_red_reason_valid",
+                violation_error_message=(
+                    "红单原因只能是：缺料 / 故障 / 换型 / 待料 / 无单 / 计划停机"),
             ),
         ]
 
@@ -2132,3 +2191,84 @@ class TocConstraint(models.Model):
         mark = "·主" if self.is_primary else ""
         return (f"{self.workshop} {self.object_type}:{self.object_ref}"
                 f"（{self.constraint_type}，{self.status}{mark}）")
+
+
+# ============================================================
+# TOC M3 · 绳 A1 提前放行记录（放行提示留痕）
+# ============================================================
+# 规划：docs/toc_product_roadmap.md §3 M3「绳 A1 · 交期锚」/ §9.5 / §9.6。
+# 首版只提示不硬拦：`DispatchList.assign()` 照常放行，早于「承诺交期 − PB」
+# 且提前量 > PB 的 20% 时，响应 `rope_a1.warning` 带提示文案。
+# 但响应只存在于那一次 HTTP 请求里 —— 主管看不到「谁在什么时候提前放行过」。
+# 本表把那次提示落成可查的审计记录（只记 warning 非空的情况；≤20% 不记）。
+
+
+class TocRopeWarningEvent(models.TextChoices):
+    """绳 A1 提前放行记录的触发事件类型（当前只有「确认派工」）。"""
+
+    ASSIGN = "assign", "确认派工"
+
+
+class TocRopeWarning(models.Model):
+    """绳 A1 提前放行记录：一次「提前量 > PB 的 20%」的确认派工留痕。
+
+    为什么是独立小表而不是 `DispatchList` 上几个字段：
+      · 同一张派工单可以「撤回 → 重新确认派工」多次，每一次都是一次独立的
+        放行决定（`released_at` 会被刷新）—— 字段只能留最后一次，历史会被覆盖；
+      · 本表按事件一行，才能回答「谁在什么时候提前放行过、当时提前了多少」。
+    为什么 `dispatch` 用 **PROTECT** 而不是 SET_NULL：
+      · 这是「谁提前放行过」的审计凭证，与 `DispatchList.work_order` /
+        `ProductionReceiptClaim.dispatch` 的 PROTECT 同口径；
+      · SET_NULL 会让记录失去归属单号（车间范围也无从沿 dispatch 过滤），
+        等于删一张派工单就把提前放行痕迹静默抹掉 —— 正是 §9.7 要防的静默失真。
+    写入口只有一处：`mes/views.py::DispatchListViewSet._transition` 的 assign
+    成功保存后，且仅当 `rope_a1.status == "early_release"` 且 `warning` 非空。
+    不拦派工、不重算：`warning_text` / 数值都存「当时的原文与当时的值」。
+    """
+
+    dispatch = models.ForeignKey(
+        DispatchList, on_delete=models.PROTECT,
+        related_name="rope_warnings", verbose_name="派工单")
+    event_type = models.CharField(
+        "事件类型", max_length=16, choices=TocRopeWarningEvent.choices,
+        default=TocRopeWarningEvent.ASSIGN)
+    released_at = models.DateTimeField(
+        "放行时刻", help_text="该次确认派工写入的 released_at")
+    earliest_release_at = models.DateTimeField(
+        "最早可放行时刻", help_text="承诺交期 − PB（当时的阈值）")
+    pb_hours = models.DecimalField(
+        "PB（小时）", max_digits=10, decimal_places=2,
+        help_text="当时生效的 PB 参数（路线优先 → 全局默认）")
+    early_hours = models.DecimalField(
+        "提前量（小时）", max_digits=10, decimal_places=2,
+        help_text="放行时刻比最早可放行时刻早了多少小时")
+    early_ratio_of_pb = models.DecimalField(
+        "提前量占 PB 比例", max_digits=8, decimal_places=4,
+        help_text="early_hours ÷ pb_hours；记录时严格大于 0.2")
+    warning_text = models.TextField(
+        "当时提示文案", help_text="assign 响应 rope_a1.warning 当时的原文（给人看的话）")
+    created_by = models.ForeignKey(
+        "auth.User", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="+", verbose_name="操作人",
+        help_text="执行该次确认派工（触发提前放行）的登录用户")
+    created_at = models.DateTimeField(
+        "记录时间", auto_now_add=True, db_index=True)
+
+    class Meta:
+        verbose_name = "TOC 绳 A1 提前放行记录"
+        verbose_name_plural = verbose_name
+        ordering = ["-id"]
+        indexes = [
+            models.Index(fields=["dispatch", "-created_at"],
+                         name="mes_tocropewarn_dispatch_idx"),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(event_type__in=[
+                    c.value for c in TocRopeWarningEvent]),
+                name="mes_tocropewarning_event_type_valid"),
+        ]
+
+    def __str__(self):
+        return (f"{self.dispatch.dispatch_no} "
+                f"提前 {self.early_hours}h（PB {self.pb_hours}h）")

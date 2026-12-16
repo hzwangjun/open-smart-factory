@@ -24,7 +24,7 @@ from django.utils import timezone
 from common.tests import FLEXO, WorldMixin, make_user, make_work_order
 from mes import toc_rope
 from mes.models import (DispatchList, DispatchStatus, TocPbParameter,
-                        TocPbSource)
+                        TocPbSource, TocRopeWarning)
 from mdm.models import ProcessRoute
 
 
@@ -321,3 +321,190 @@ class RopeA1AssignApiTests(RopeA1TestBase):
                              {"operator_name": "QA 操作工"})
         self.assertEqual(r.status_code, 200, r.content[:400])
         self.assertNotIn("rope_a1", r.json())
+
+
+# ==================== 绳 A1 提前放行记录落库（TocRopeWarning） ====================
+class RopeWarningPersistenceTests(RopeA1TestBase):
+    """锁规划 §3 M3「提前量 > PB 的 20% 时提示」的留痕口径：
+
+    1. 确认派工（assign）超过 20% 且 warning 非空 → 落一条 TocRopeWarning，
+       字段与当次响应 rope_a1 对齐，created_by = 操作人；
+    2. ≤ 20%、未提前、pb_missing 都不落库（不提示就不记，不编数据）；
+    3. 不拦派工：有 warning 也照常 200 + 状态 assigned + released_at 非空；
+    4. 同一次 assign 只记一条；重复 assign（已派工 → 400）不记；
+       非 assign 动作（claim）不记；
+    5. 只读列表 GET /api/v1/mes/toc-rope-warnings/：按车间范围过滤，
+       ?workshop= 不可见 → 403 workshop_not_visible；空态 0 条。
+    """
+
+    URL = "/api/v1/mes/toc-rope-warnings/"
+
+    def _assign_via_api(self, d, user=None):
+        if user is not None:
+            self.client.force_login(user)
+        return self.client.post(f"/api/v1/mes/dispatches/{d.pk}/assign/")
+
+    def test_over_20pct_assign_persists_one_warning_matching_response(self):
+        from django.utils.dateparse import parse_datetime
+
+        self._route_param("24")
+        d = self._dispatch("QA-RW-OVER20")
+        user = self._login("qa_rw_over20")
+        r = self._assign_via_api(d)
+        self.assertEqual(r.status_code, 200, r.content[:400])
+        rope = r.json()["rope_a1"]
+        self.assertEqual(rope["status"], "early_release")
+        self.assertTrue(rope["warning"])
+
+        self.assertEqual(TocRopeWarning.objects.count(), 1, "同一次 assign 只记一条")
+        w = TocRopeWarning.objects.get()
+        d.refresh_from_db()
+        self.assertEqual(w.dispatch_id, d.pk)
+        self.assertEqual(w.event_type, "assign")
+        self.assertEqual(w.released_at, d.released_at)
+        self.assertEqual(w.earliest_release_at,
+                         parse_datetime(rope["earliest_release_at"]))
+        self.assertEqual(float(w.pb_hours), rope["pb_hours"])
+        self.assertEqual(float(w.early_hours), rope["early_hours"])
+        self.assertEqual(float(w.early_ratio_of_pb), rope["early_ratio_of_pb"])
+        self.assertGreater(float(w.early_ratio_of_pb), 0.2)
+        self.assertEqual(w.warning_text, rope["warning"])
+        self.assertIn("提前放行会把缓冲变成在制", w.warning_text)
+        self.assertEqual(w.created_by_id, user.pk)
+        self.assertIsNotNone(w.created_at)
+        # 只记录，不拦派工
+        self.assertEqual(d.status, DispatchStatus.ASSIGNED)
+        self.assertIsNotNone(d.released_at)
+
+    def test_within_20pct_early_is_not_persisted(self):
+        """早于放行日但提前量 ≤ PB 的 20%：状态仍 early_release，但不记。"""
+        due_at = toc_rope.due_at_for(self.order_flexo.delivery_date)
+        now = timezone.now()
+        # ratio = (due_at - now)/PB - 1 = 0.10 → PB = (due_at - now) / 1.10
+        pb = (due_at - now).total_seconds() / 3600.0 / 1.10
+        self._route_param(f"{pb:.2f}")
+        d = self._dispatch("QA-RW-WITHIN20")
+        self._login("qa_rw_within20")
+        preview = toc_rope.evaluate_dispatch(d, release_at=timezone.now())
+        self.assertEqual(preview["status"], "early_release")
+        self.assertIsNone(preview["warning"], "10% 提前量不应触发提示")
+
+        r = self._assign_via_api(d)
+        self.assertEqual(r.status_code, 200, r.content[:400])
+        rope = r.json()["rope_a1"]
+        self.assertEqual(rope["status"], "early_release")
+        self.assertIsNone(rope["warning"])
+        self.assertEqual(TocRopeWarning.objects.count(), 0)
+
+    def test_not_early_and_pb_missing_are_not_persisted(self):
+        # 未提前：PB 大到放行日早于当前时刻
+        due_at = toc_rope.due_at_for(self.order_flexo.delivery_date)
+        pb = (due_at - timezone.now()).total_seconds() / 3600.0 + 100
+        self._route_param(f"{pb:.2f}")
+        d = self._dispatch("QA-RW-NOTEARY")
+        self._login("qa_rw_noteary")
+        r = self._assign_via_api(d)
+        self.assertEqual(r.status_code, 200, r.content[:400])
+        self.assertEqual(r.json()["rope_a1"]["status"], "not_early")
+        self.assertIsNone(r.json()["rope_a1"]["warning"])
+        self.assertEqual(TocRopeWarning.objects.count(), 0)
+
+        # pb_missing：另一张新派工单（无 PB 参数 —— 删掉上一条参数模拟未配置）
+        TocPbParameter.objects.all().delete()
+        d2 = self._dispatch("QA-RW-NOPB")
+        r2 = self._assign_via_api(d2)
+        self.assertEqual(r2.status_code, 200, r2.content[:400])
+        self.assertEqual(r2.json()["rope_a1"]["status"], "pb_missing")
+        self.assertEqual(TocRopeWarning.objects.count(), 0)
+
+    def test_repeat_assign_failure_and_other_transition_record_nothing_extra(self):
+        self._route_param("24")
+        user = self._login("qa_rw_repeat")
+        d = self._dispatch("QA-RW-REPEAT")
+        first = self._assign_via_api(d)
+        self.assertEqual(first.status_code, 200, first.content[:400])
+        self.assertEqual(TocRopeWarning.objects.count(), 1)
+
+        # 重复 assign（已派工 → 400）：失败分支不记第二条
+        second = self._assign_via_api(d)
+        self.assertEqual(second.status_code, 400, second.content[:300])
+        self.assertEqual(TocRopeWarning.objects.count(), 1)
+
+        # 非 assign 动作（claim）不产生记录（直接模型 assign 的另一张单）
+        d2 = self._dispatch("QA-RW-CLAIM")
+        d2.assign()
+        d2.save()
+        self.client.force_login(user)
+        r = self.client.post(f"/api/v1/mes/dispatches/{d2.pk}/claim/",
+                             {"operator_name": "QA 操作工"})
+        self.assertEqual(r.status_code, 200, r.content[:400])
+        self.assertEqual(TocRopeWarning.objects.count(), 1,
+                         "claim 不是放行事件，不新增提前放行记录")
+
+    def test_list_endpoint_scoped_by_workshop_and_empty_state(self):
+        from common.tests import make_user, make_work_order
+        from dashboard.roles import sync_roles
+
+        sync_roles()
+        self._route_param("24")
+        # 空态：还没人提前放行 → 0 条，不是编造
+        flexo_user = make_user("qa_rw_flexo_view", role="车间主任",
+                               workshops=(FLEXO,))
+        self.client.force_login(flexo_user)
+        empty = self.client.get(self.URL)
+        self.assertEqual(empty.status_code, 200, empty.content[:300])
+        self.assertEqual(empty.json()["count"], 0)
+        self.assertEqual(empty.json()["results"], [])
+
+        # 造两条提前放行记录：FLEXO 一条 + BAG 一条
+        d_flexo = self._dispatch("QA-RW-LIST-FLEXO")
+        self.assertEqual(self._assign_via_api(d_flexo).status_code, 200)
+        bag_wo = make_work_order(
+            self.order_bag, "bag", plan_qty="100", with_dispatch=False,
+            wo_no="QA-WO-ROPE-RW-BAG2", route=self.route)
+        d_bag = DispatchList.objects.create(
+            dispatch_no="QA-RW-LIST-BAG", work_order=bag_wo, workshop="bag",
+            machine=self.m_bag, plan_qty=Decimal("10"),
+            status=DispatchStatus.PENDING)
+        admin = make_user("qa_rw_admin_op", superuser=True)
+        self.assertEqual(self._assign_via_api(d_bag, admin).status_code, 200)
+        self.assertEqual(TocRopeWarning.objects.count(), 2)
+
+        # 车间主任只看到本车间（FLEXO），看不到 BAG
+        self.client.force_login(flexo_user)
+        r = self.client.get(self.URL)
+        self.assertEqual(r.status_code, 200, r.content[:300])
+        body = r.json()
+        self.assertEqual(body["count"], 1)
+        row = body["results"][0]
+        self.assertEqual(row["dispatch_no"], "QA-RW-LIST-FLEXO")
+        self.assertEqual(row["workshop"], FLEXO)
+        self.assertEqual(row["event_type"], "assign")
+        self.assertEqual(row["event_type_display"], "确认派工")
+        self.assertIn("提前放行", row["warning_text"])
+        self.assertEqual(row["created_by_name"], flexo_user.username)
+        self.assertIsNotNone(row["earliest_release_at"])
+        # 显式过滤自己车间 → 200 同一结果
+        r_own = self.client.get(self.URL, {"workshop": FLEXO})
+        self.assertEqual(r_own.status_code, 200)
+        self.assertEqual(r_own.json()["count"], 1)
+        # 过滤不可见车间 → 403（不是空集）
+        forbidden = self.client.get(self.URL, {"workshop": "bag"})
+        self.assertEqual(forbidden.status_code, 403, forbidden.content[:300])
+        self.assertEqual(forbidden.json()["code"], "workshop_not_visible")
+
+        # 管理层（超管）看到全量；可按车间过滤
+        self.client.force_login(admin)
+        all_rows = self.client.get(self.URL).json()
+        self.assertEqual(all_rows["count"], 2)
+        self.assertEqual({x["workshop"] for x in all_rows["results"]},
+                         {FLEXO, "bag"})
+        only_bag = self.client.get(self.URL, {"workshop": "bag"}).json()
+        self.assertEqual(only_bag["count"], 1)
+        self.assertEqual(only_bag["results"][0]["dispatch_no"],
+                         "QA-RW-LIST-BAG")
+
+        # 只读角色可读（沿用现有读权限；DenyReadonlyRoleWrites 只拦写）
+        guest = make_user("qa_rw_guest", role="只读访客")
+        self.client.force_login(guest)
+        self.assertEqual(self.client.get(self.URL).status_code, 200)

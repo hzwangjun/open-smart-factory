@@ -2,13 +2,15 @@ from decimal import Decimal
 
 from django.db.models import DecimalField, F, OuterRef, Q, Subquery, Sum, Value
 from django.db.models.functions import Coalesce
+from django.utils import timezone
 from rest_framework import serializers
 
 from common.serializers import WhitelistModelSerializer
 from wms.models import MovementType, StockMovement
 
-from .models import (DispatchList, InspectionMode, QualityRecord, ReportRecord,
-                    ScheduleMode, WorkOrder)
+from .models import (DispatchList, DispatchRedReason, InspectionMode,
+                    QualityRecord, ReportRecord, ScheduleMode, TocRopeWarning,
+                    WorkOrder)
 
 
 class ReportRecordSerializer(serializers.ModelSerializer):
@@ -749,6 +751,19 @@ class DispatchListSerializer(WhitelistModelSerializer):
                                          allow_null=True)
     machine_name = serializers.CharField(source="machine.name", read_only=True,
                                          allow_null=True)
+    # 红单/黑单原因码（TOC M2a）：可写字段只有 red_reason / red_reason_note；
+    # 显示标签与填写人/填写时间只读，由后端按当前登录人自动记。
+    red_reason = serializers.ChoiceField(
+        choices=DispatchRedReason.choices, allow_null=True, required=False,
+        error_messages={
+            "invalid_choice": (
+                "红单原因只能是：缺料 / 故障 / 换型 / 待料 / 无单 / 计划停机"),
+            "blank": (
+                "红单原因不能为空串；清空原因请传 null，填写须选六类之一"),
+            "null": "红单原因可留空（传 null 清空原因）；填写时须选六类之一",
+        })
+    red_reason_display = serializers.SerializerMethodField()
+    red_reason_by_name = serializers.SerializerMethodField()
     progress_pct = serializers.FloatField(read_only=True)
     good_rate = serializers.FloatField(read_only=True)
     remaining_qty = serializers.FloatField(read_only=True)
@@ -794,6 +809,15 @@ class DispatchListSerializer(WhitelistModelSerializer):
         # 工序产出统一通过周转标签申请；旧补做接口已停用。
         return False
 
+    def get_red_reason_display(self, obj):
+        return obj.get_red_reason_display() if obj.red_reason else None
+
+    def get_red_reason_by_name(self, obj):
+        user = obj.red_reason_by if obj.red_reason_by_id else None
+        if user is None:
+            return None
+        return user.get_full_name() or user.username
+
     def get_step_name(self, obj):
         if not obj.step_id:
             return None
@@ -822,6 +846,8 @@ class DispatchListSerializer(WhitelistModelSerializer):
                   "plan_start", "plan_end", "actual_start", "actual_end",
                   "released_at",
                   "toc_priority", "toc_priority_applied_at",
+                  "red_reason", "red_reason_display", "red_reason_note",
+                  "red_reason_by", "red_reason_by_name", "red_reason_at",
                   "status", "status_display", "is_auto_scheduled", "remark",
                   "report_count", "can_retry_output", "can_retry_backflush", "can_generate_issue", "report_block_reason", "created_at"]
         # status 同上：PATCH 能改状态就等于绕过状态机。
@@ -838,8 +864,12 @@ class DispatchListSerializer(WhitelistModelSerializer):
     # 而"手调/清空"的唯一入口就是这条既有派工单编辑口（不另造第二个改序位的按钮）。
     # 写回值（1 = 最先做）仍由 POST /api/v1/dashboard/toc-buffer/apply/ 批量写；
     # 这里手工写/清空时由 update() 把 toc_priority_applied_at 清零，表示不再是写回值。
+    # red_reason / red_reason_note（TOC M2a 红单原因）同样故意开写：任何派工单
+    # 都能通过既有派工编辑口填写/修改原因（填了但当前不红也不拦、不报错），
+    # 谁填何时由 update() 按当前登录账号/时刻自动写入 red_reason_by/at。
     WRITABLE_FIELDS = {"team", "machine", "operator_name",
-                       "plan_start", "plan_end", "remark", "toc_priority"}
+                       "plan_start", "plan_end", "remark", "toc_priority",
+                       "red_reason", "red_reason_note"}
 
     def validate_toc_priority(self, value):
         """TOC 优先序只收 ≥1 的整数或 null（null = 清空）。
@@ -856,6 +886,21 @@ class DispatchListSerializer(WhitelistModelSerializer):
         if "toc_priority" in validated_data:
             # 人工手调/清空：这个值不再来自 TOC 写回，写回时刻清零。
             instance.toc_priority_applied_at = None
+        if "red_reason" in validated_data or "red_reason_note" in validated_data:
+            # 谁填何时由服务端补，不接受客户端伪造；
+            # 「清空原因/说明」（两者都空）时把 attribution 一并清零，
+            # 避免留下「原因已清空但还写着上次填写人」的假痕迹。
+            reason = validated_data.get("red_reason", instance.red_reason)
+            note = validated_data.get(
+                "red_reason_note", instance.red_reason_note)
+            has_content = bool(reason) or bool((note or "").strip())
+            request = self.context.get("request")
+            user = getattr(request, "user", None) if request is not None else None
+            if not (user and getattr(user, "is_authenticated", False)):
+                user = None
+            validated_data["red_reason_by"] = user if has_content else None
+            validated_data["red_reason_at"] = (
+                timezone.now() if has_content else None)
         return super().update(instance, validated_data)
 
     def validate_team(self, value):
@@ -996,3 +1041,40 @@ class DispatchClaimIn(serializers.Serializer):
 
     operator_name = serializers.CharField(max_length=64, allow_blank=True,
                                           default="")
+
+
+class TocRopeWarningSerializer(serializers.ModelSerializer):
+    """绳 A1 提前放行记录（只读列表）。
+
+    输出里带上派工单号 / 车间 / 操作人姓名与中文事件名，看板/主管列表
+    不必再逐行回查派工单或用户表（避免 N+1）。
+    """
+
+    dispatch_no = serializers.CharField(source="dispatch.dispatch_no",
+                                        read_only=True)
+    workshop = serializers.CharField(source="dispatch.workshop", read_only=True)
+    workshop_display = serializers.SerializerMethodField()
+    event_type_display = serializers.CharField(source="get_event_type_display",
+                                              read_only=True)
+    created_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = TocRopeWarning
+        fields = [
+            "id", "dispatch", "dispatch_no", "workshop", "workshop_display",
+            "event_type", "event_type_display",
+            "released_at", "earliest_release_at",
+            "pb_hours", "early_hours", "early_ratio_of_pb",
+            "warning_text",
+            "created_by", "created_by_name", "created_at",
+        ]
+        read_only_fields = fields
+
+    def get_workshop_display(self, obj):
+        return obj.dispatch.get_workshop_display()
+
+    def get_created_by_name(self, obj):
+        user = obj.created_by if obj.created_by_id else None
+        if user is None:
+            return None
+        return user.get_full_name() or user.username

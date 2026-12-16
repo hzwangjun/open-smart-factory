@@ -257,13 +257,79 @@ class PbMathTests(SimpleTestCase):
         self.assertEqual(out["summary"]["red_ratio"], 0.5)
         self.assertEqual(out["summary"]["red_ratio_status"], "above_target")
 
-    def test_red_reason_not_fabricated(self):
-        """当前没有红单原因码字段 → 只报占比，不输出伪造原因。"""
+    def test_red_reason_available_empty_state_is_honest(self):
+        """原因码已建模（available=True）；无红单时六类计数全 0、填写率 None。"""
         now = _aware(2026, 12, 16, 12)
         out = tb.evaluate([_record("D1", now - timedelta(hours=2),
                                    date(2026, 12, 20))], now)
-        self.assertIs(out["summary"]["red_reason_available"], False)
-        self.assertNotIn("red_reason_counts", out["summary"])
+        s = out["summary"]
+        self.assertIs(s["red_reason_available"], True)
+        self.assertEqual(s["red_count"], 0)
+        self.assertEqual(s["red_reason_filled"], 0)
+        self.assertIsNone(s["red_reason_fill_rate"],
+                          "无红单时填写率是未知，不是 0%")
+        self.assertEqual(
+            s["red_reason_counts"],
+            {"material_shortage": 0, "equipment_failure": 0, "changeover": 0,
+             "waiting_material": 0, "no_order": 0, "planned_downtime": 0},
+            "无红单时按原因计数全 0，不编原因")
+        self.assertIn("没有红单", s["red_reason_note"])
+        self.assertNotIn("red_reason", s["red_reason_note"])
+
+    def test_red_reason_distribution_counts_red_and_black_only(self):
+        """红单原因分布/填写率只统计红单（含黑单），非红单填的原因不入分布。"""
+        due = date(2026, 12, 31)
+        due_at = tb.due_at_for(due)
+        now = due_at - timedelta(hours=12)          # 距交期剩余 12h
+        # 穿透比 = 1 − 剩余/PB；PB=60 → 0.8 红；PB=120 → 0.9 红；PB=48 → 0.75 红
+        red1 = _record("R1", due_at - timedelta(hours=60), due,
+                       red_reason="material_shortage",
+                       red_reason_note="等 BOPP 膜")
+        red2 = _record("R2", due_at - timedelta(hours=120), due,
+                       red_reason="equipment_failure")
+        red3 = _record("R3", due_at - timedelta(hours=48), due)
+        # 黑单（已到期）也计入红单占比 —— 其原因同样进分布
+        black = _record("B1", due_at + timedelta(hours=2), due,
+                        red_reason="planned_downtime")
+        # 绿单：即使填了原因，也不进「红单原因分布」
+        green = _record("G1", now - timedelta(hours=1), due,
+                        red_reason="no_order")
+        out = tb.evaluate([red1, red2, red3, black, green], now)
+        s = out["summary"]
+        self.assertEqual(s["color_counts"]["red"], 3)
+        self.assertEqual(s["color_counts"]["black"], 1)
+        self.assertEqual(s["red_count"], 4)
+        self.assertEqual(s["red_reason_filled"], 3)
+        self.assertEqual(s["red_reason_fill_rate"], 0.75)
+        self.assertEqual(s["red_reason_counts"], {
+            "material_shortage": 1, "equipment_failure": 1, "changeover": 0,
+            "waiting_material": 0, "no_order": 0, "planned_downtime": 1,
+        })
+        self.assertIn("3 / 4", s["red_reason_note"])
+        self.assertIn("75.0%", s["red_reason_note"])
+        self.assertIn("还有 1 张未填", s["red_reason_note"])
+
+        rows = {r["dispatch_no"]: r for r in out["rows"]}
+        self.assertEqual(rows["R1"]["red_reason"], "material_shortage")
+        self.assertEqual(rows["R1"]["red_reason_display"], "缺料")
+        self.assertEqual(rows["R1"]["red_reason_note"], "等 BOPP 膜")
+        self.assertEqual(rows["B1"]["red_reason_display"], "计划停机")
+        self.assertEqual(rows["G1"]["red_reason_display"], "无单", "非红单也读回原因")
+        self.assertIsNone(rows["R3"]["red_reason"])
+        self.assertIsNone(rows["R3"]["red_reason_display"])
+
+    def test_red_reason_none_filled_reports_zero_rate_not_unknown(self):
+        """有红单但一张都没填：填写率是 0.0%（不是 None），提示目标。"""
+        due = date(2026, 12, 31)
+        due_at = tb.due_at_for(due)
+        now = due_at - timedelta(hours=12)
+        out = tb.evaluate([_record("R1", due_at - timedelta(hours=60), due)], now)
+        s = out["summary"]
+        self.assertEqual(s["red_count"], 1)
+        self.assertEqual(s["red_reason_filled"], 0)
+        self.assertEqual(s["red_reason_fill_rate"], 0.0)
+        self.assertIn("0 / 1", s["red_reason_note"])
+        self.assertIn("0.0%", s["red_reason_note"])
 
     def test_source_never_reads_proxy_timestamps(self):
         """§9.7 静态守卫：实现源码不得读取任何代理放行时间字段。
@@ -394,6 +460,55 @@ class TocBufferApiTests(TestCase):
         self.assertEqual(summary["color_counts"]["green"], 1)
         self.assertEqual(summary["red_ratio"], 0.0)
         self.assertEqual(summary["red_ratio_status"], "below_target")
+
+    def test_red_reason_readback_on_rows_and_summary(self):
+        """DB 端到端：toc-buffer 行带出原因码与中文标签，summary 给分布/填写率。"""
+        # 空库时也如实：原因码已建模、无红单 → 六类计数全 0
+        empty = self._get()
+        self.assertIs(empty["summary"]["red_reason_available"], True)
+        self.assertEqual(set(empty["summary"]["red_reason_counts"]), {
+            "material_shortage", "equipment_failure", "changeover",
+            "waiting_material", "no_order", "planned_downtime"})
+        self.assertTrue(all(v == 0
+                            for v in empty["summary"]["red_reason_counts"].values()))
+        self.assertIsNone(empty["summary"]["red_reason_fill_rate"])
+        self.assertIn("没有红单", empty["summary"]["red_reason_note"])
+
+        # 红单：交期 3 天后，10 天前放行 → PB≈13.5 天、剩余≈3.5 天、穿透比≈0.74 红
+        order = self._order("QA-PB-SO-RED", due_days=3)
+        wo = self._wo(order, "QA-PB-WO-RED")
+        now = timezone.now()
+        self._dispatch(wo, "QA-PB-DP-RED1", released_at=now - timedelta(days=10),
+                       red_reason="material_shortage",
+                       red_reason_note="等膜",
+                       red_reason_by=self.user,
+                       red_reason_at=now)
+        # 绿单（刚放行，填了原因也不进红单分布）
+        self._dispatch(wo, "QA-PB-DP-GREEN1", released_at=now - timedelta(hours=1),
+                       red_reason="no_order")
+        body = self._get()
+        rows = {r["dispatch_no"]: r for r in body["rows"]}
+        red_row = rows["QA-PB-DP-RED1"]
+        self.assertEqual(red_row["color"], "red")
+        self.assertEqual(red_row["red_reason"], "material_shortage")
+        self.assertEqual(red_row["red_reason_display"], "缺料")
+        self.assertEqual(red_row["red_reason_note"], "等膜")
+        self.assertEqual(red_row["red_reason_by_name"], self.user.username)
+        self.assertIsNotNone(red_row["red_reason_at"])
+        green_row = rows["QA-PB-DP-GREEN1"]
+        self.assertEqual(green_row["color"], "green")
+        self.assertEqual(green_row["red_reason"], "no_order")
+        self.assertEqual(green_row["red_reason_display"], "无单")
+
+        s = body["summary"]
+        self.assertIs(s["red_reason_available"], True)
+        self.assertEqual(s["red_count"], 1)
+        self.assertEqual(s["red_reason_filled"], 1)
+        self.assertEqual(s["red_reason_fill_rate"], 1.0)
+        self.assertEqual(s["red_reason_counts"]["material_shortage"], 1)
+        self.assertEqual(s["red_reason_counts"]["no_order"], 0,
+                         "非红单填的原因不进红单原因分布")
+        self.assertIn("1 / 1", s["red_reason_note"])
 
     def test_no_release_is_excluded_even_with_proxy_timestamps(self):
         """不得用代理字段：created_at / actual_start 有值也不算，必须进 no_release。"""
