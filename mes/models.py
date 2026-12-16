@@ -2272,3 +2272,114 @@ class TocRopeWarning(models.Model):
     def __str__(self):
         return (f"{self.dispatch.dispatch_no} "
                 f"提前 {self.early_hours}h（PB {self.pb_hours}h）")
+
+
+# ============================================================
+# TOC M5 · 改善闭环（POOGI / 约束改善单）
+# ============================================================
+# 规划：docs/toc_product_roadmap.md §3 M5「改善闭环（POOGI / 约束改善单）」。
+# 轻记录：问题（哪条约束 + 什么现象）→ 假设（根因）→ 两难（冲突）→ 动作 →
+# 验收指标 → 复查日 → 结论。**必须挂到某条约束档案上**（FK constraint 必填、
+# PROTECT），挂不上的改善不属于 TOC 改善（规划 §3 M5 硬口径）。
+# Thinking Processes（CRT/EC/FRT/PRT）不建独立工作台，压缩成两个字段：
+#   hypothesis（根因/假设） + dilemma（两难，选填）。
+# **验收口径（首期规则 44）**：验收看「约束是否变化」（约束负荷率、约束前在制、
+# 约束等待中位数、超期占比四项中 ≥3 项改善），**不看效率提升 X%**。
+# 因此本表不设「效率提升百分比」字段，acceptance_metric 是文本、必须写可验证的
+# 约束变化读数（例如「约束工序排队天数下降」）；API 层拒绝「效率提升 X%」写法。
+# 本表同样没有种子数据：空库 = 还没有人立过改善单（如实空态）。
+
+
+class TocImprovementStatus(models.TextChoices):
+    """改善单生命周期：进行中（open）→ 待复查（done）→ 已关闭（closed，结论必填）。"""
+
+    OPEN = "open", "进行中"
+    DONE = "done", "待复查"
+    CLOSED = "closed", "已关闭"
+
+
+class TocImprovement(models.Model):
+    """TOC 改善单：一条挂在约束档案上的「问题 → 假设 → 动作 → 验收 → 复查」。
+
+    M6 约束转移时，旧档下仍未关闭（status=open）的改善单随新档重挂
+    （`constraint` FK 是可变的外键；关闭的改善单留在旧档做历史）。
+    `constraint` 用 PROTECT：改善单是约束的改进历史，不能因删档被静默抹掉。
+    """
+
+    constraint = models.ForeignKey(
+        TocConstraint, on_delete=models.PROTECT, related_name="improvements",
+        verbose_name="约束档案",
+        help_text="必填：改善单必须挂到某条约束档案上（M6 转移时 open 单随新档重挂）")
+    title = models.CharField(
+        "问题（标题）", max_length=128,
+        help_text="一句话说清问题/改善题目（挂在哪条约束上由 constraint 表达）")
+    problem = models.TextField(
+        "问题现象", blank=True,
+        help_text="可选：现场看到的现象/数据（哪条工序、什么读数）")
+    hypothesis = models.TextField(
+        "根因 / 假设", help_text="Thinking Processes 压缩字段之一：为什么（根因/假设）")
+    dilemma = models.TextField(
+        "两难（冲突）", blank=True,
+        help_text="Thinking Processes 压缩字段之二（可选）：这个动作会撞上哪条冲突/政策")
+    action = models.TextField("动作", help_text="谁在什么时候做什么（可验证的动作）")
+    acceptance_metric = models.TextField(
+        "验收指标",
+        help_text="必须写「约束是否变化」的可验证读数（规则 44）：如「约束工序排队天数下降」"
+                  "「约束负荷率从 104% 降到 90% 以下」；不得写成「效率提升 X%」")
+    owner = models.CharField("责任人", max_length=64)
+    review_on = models.DateField(
+        "复查日", help_text="到期未复查（未关闭且过复查日）自动标「逾期未验收」")
+    status = models.CharField(
+        "状态", max_length=16, choices=TocImprovementStatus.choices,
+        default=TocImprovementStatus.OPEN, db_index=True)
+    conclusion = models.TextField(
+        "结论", blank=True,
+        help_text="关闭时必填：有效 / 无效 / 约束已转移等（须回到「约束是否变化」）")
+    closed_at = models.DateTimeField("关闭时间", null=True, blank=True)
+    closed_by = models.ForeignKey(
+        "auth.User", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="+", verbose_name="关闭人")
+    created_by = models.ForeignKey(
+        "auth.User", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="+", verbose_name="创建人")
+    created_at = models.DateTimeField("创建时间", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "TOC 改善单"
+        verbose_name_plural = verbose_name
+        ordering = ["-id"]
+        indexes = [
+            models.Index(fields=["constraint", "status"],
+                         name="mes_tocimprov_constraint_idx"),
+            models.Index(fields=["status", "review_on"],
+                         name="mes_tocimprov_review_idx"),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(status__in=[c.value for c in TocImprovementStatus]),
+                name="mes_tocimprovement_status_valid"),
+            models.CheckConstraint(
+                condition=~models.Q(title=""),
+                name="mes_tocimprovement_title_required"),
+            models.CheckConstraint(
+                condition=~models.Q(hypothesis=""),
+                name="mes_tocimprovement_hypothesis_required"),
+            models.CheckConstraint(
+                condition=~models.Q(action=""),
+                name="mes_tocimprovement_action_required"),
+            models.CheckConstraint(
+                condition=~models.Q(acceptance_metric=""),
+                name="mes_tocimprovement_metric_required"),
+            models.CheckConstraint(
+                condition=~models.Q(owner=""),
+                name="mes_tocimprovement_owner_required"),
+            # 关闭必须有结论 + 关闭时刻（规则 44：结论要回答约束是否变化）
+            models.CheckConstraint(
+                condition=(~models.Q(status=TocImprovementStatus.CLOSED)
+                           | (~models.Q(conclusion="")
+                              & models.Q(closed_at__isnull=False))),
+                name="mes_tocimprovement_closed_requires_conclusion"),
+        ]
+
+    def __str__(self):
+        return f"改善单 #{self.pk}（{self.constraint_id}）{self.title}"

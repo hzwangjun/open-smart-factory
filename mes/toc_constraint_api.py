@@ -17,6 +17,10 @@
     POST /api/v1/mes/toc-constraints/{id}/confirm/   草稿 → 生效（人工确认）
     POST /api/v1/mes/toc-constraints/{id}/primary/   设为主约束（事务内先降旧主再升新主）
     POST /api/v1/mes/toc-constraints/{id}/close/     关闭（必填 close_reason）
+    POST /api/v1/mes/toc-constraints/{id}/transfer/  M6 约束转移（管理层；事务内关旧档、
+                                                     开新档、设新主、重挂 open 改善单）
+    GET  /api/v1/mes/toc-constraints/transfer-hint/  M6 转移候选提示（只读；无按天快照
+                                                     → 如实空态，不编候选，列 P2）
     GET  /api/v1/mes/toc-constraints/{id}/           单条
 
 四条不会退让的口径
@@ -74,7 +78,8 @@ from common.scope import assert_in_scope, scoped, visible_workshops
 from common.workshop_scope import resolve_user_workshops
 from mes.models import (TOC_BUFFER_DEFAULT_HOURS, TOC_BUFFER_MIN_HOURS,
                         TOC_SHIFT_HOURS, TocConstraint, TocConstraintStatus,
-                        TocConstraintType, TocObjectType)
+                        TocConstraintType, TocImprovement, TocImprovementStatus,
+                        TocObjectType)
 
 logger = logging.getLogger(__name__)
 
@@ -276,6 +281,76 @@ class TocConstraintCloseIn(serializers.Serializer):
         })
 
 
+class TocConstraintTransferIn(serializers.Serializer):
+    """M6 约束转移入参：旧档必填关闭原因；新档字段齐全（不生成默认/假数据）。"""
+
+    new_object_type = serializers.ChoiceField(
+        choices=TocObjectType.choices,
+        error_messages={
+            "required": "必须选择新约束对象类型（机台 / 工位 / 班组 / 规则）",
+            "invalid_choice": "新约束对象类型只能是 machine / workstation / team / policy 之一",
+            "null": "必须选择新约束对象类型（机台 / 工位 / 班组 / 规则）",
+        })
+    new_object_ref = serializers.CharField(
+        max_length=128, allow_blank=False, trim_whitespace=True,
+        error_messages={
+            "required": "必须填写新约束对象（机台编号 / 工位名 / 班组名 / 规则名）",
+            "blank": "新约束对象不能为空",
+            "max_length": "新约束对象最长 128 个字符",
+        })
+    new_constraint_type = serializers.ChoiceField(
+        choices=TocConstraintType.choices,
+        error_messages={
+            "required": "必须判定新约束类型（产能 / 投料 / 政策 / 市场）；未判类型不得开新档",
+            "invalid_choice": "新约束类型只能是 capacity / feeding / policy / market 之一",
+            "null": "必须判定新约束类型（产能 / 投料 / 政策 / 市场）",
+        })
+    rationale = serializers.CharField(
+        allow_blank=False, trim_whitespace=True,
+        error_messages={
+            "required": "必须填写新约束的判定依据（负荷读数或队列读数，写明来源）",
+            "blank": "新约束判定依据不能为空（必须写明读数来源）",
+        })
+    review_on = serializers.DateField(
+        error_messages={
+            "required": "必须填写新约束的复核日（review_on，YYYY-MM-DD）",
+            "invalid": "复核日格式应为 YYYY-MM-DD",
+            "null": "必须填写新约束的复核日（YYYY-MM-DD）",
+        })
+    # 缓冲重设：不传时按初值 1.5 个班次（12h）给新档（新约束从头校准，不继承旧档）
+    buffer_hours = serializers.DecimalField(
+        max_digits=8, decimal_places=2, required=False,
+        min_value=TOC_BUFFER_MIN_HOURS,
+        error_messages={
+            "invalid": "缓冲标准工时必须是数字（单位：小时）",
+            "min_value": (
+                f"缓冲不得小于 1 个班次（{_shift_text(TOC_BUFFER_MIN_HOURS)} 小时）"),
+            "max_digits": "缓冲标准工时数字过长",
+            "max_decimal_places": "缓冲标准工时最多两位小数",
+        })
+    # 新档状态：默认 active（转移本身就是「人确认」：记确认人/时间并设为主）；
+    # 传 draft 则新档只是草稿（不设主，需另走 /confirm/ + /primary/）。
+    status = serializers.ChoiceField(
+        choices=[_DRAFT, _ACTIVE], required=False, default=_ACTIVE,
+        error_messages={
+            "invalid_choice": (
+                "新档案状态只能是 active（默认：人工确认生效并设为主）"
+                "或 draft（草稿，暂不设主）"),
+            "null": "新档案状态只能是 active 或 draft",
+        })
+    remark = serializers.CharField(
+        required=False, allow_blank=True, default="", trim_whitespace=True)
+    close_reason = serializers.CharField(
+        allow_blank=False, trim_whitespace=True,
+        error_messages={
+            "required": ("约束转移必须填写关闭旧档的原因（close_reason）："
+                         "旧约束为什么不再是约束（被打破 / 转移 / 重判 / 数据修正）"),
+            "blank": ("约束转移必须填写关闭旧档的原因（close_reason）："
+                      "旧约束为什么不再是约束（被打破 / 转移 / 重判 / 数据修正）"),
+            "null": "约束转移必须填写关闭旧档的原因（close_reason）",
+        })
+
+
 class TocConstraintViewSet(viewsets.ReadOnlyModelViewSet):
     """约束档案的读 + 四个受控写动作（建档 / 确认 / 设主 / 关闭）。
 
@@ -456,3 +531,151 @@ class TocConstraintViewSet(viewsets.ReadOnlyModelViewSet):
         data = self.get_serializer(obj).data
         data["was_primary"] = was_primary
         return Response(data)
+
+    @action(detail=True, methods=["post"])
+    def transfer(self, request, pk=None):
+        """M6 约束转移（管理层）：事务内关旧档 → 开新档 → 设新主 → 重挂 open 改善单。
+
+        依据规划 §3 M6「约束转移」：
+          · 「由人确认后关旧档、开新档。关闭必填原因」—— 本动作是人工触发，
+            **不做自动检测、不自动生效**；
+          · 「转移后必须联动：缓冲大小按新约束重设、绳上限重算、改善单重新挂靠」
+            —— 缓冲：新档 `buffer_hours` 显式重设（缺省按初值 1.5 班次=12h，
+            不继承旧档）；改善单：旧档下 status=open 的单子改挂新档（`moved_improvements`）；
+            绳上限/绳 A1 不用落库（`toc_rope.py` 按工单路线的 PB 计算，读取的是
+            新档的 `buffer_hours`，所以「重设缓冲」即已联动）。
+        事务与权限：
+          · 仅管理层（同 `/primary/` 的 `_can_manage_primary`）可调用；
+            非管理层 → 403 `transfer_forbidden`，不产生任何变更；
+          · 旧档必须可见（跨车间 → 404）；已关闭 → 400 `constraint_closed`；
+          · 新档 `status` 默认 active（本次请求即人工确认：confirmed_by/at、
+            activated_on 记人，并设为主）；传 `status=draft` 则只开草稿、不设主
+            （旧主已随旧档关闭清掉，summary.pending_primary 可见，不自动提拔）；
+          · 若当前另有主约束（旧档不是主时可能出现），事务内先降其为非主再升新主，
+            返回 `demoted_primary_ids`；撞唯一索引 → 409 `primary_conflict` 并整体回滚；
+          · 失败/异常整个事务回滚（旧档仍生效、改善单仍挂旧档）。
+        """
+        if not _can_manage_primary(request.user):
+            return _fail(
+                "约束转移会关闭旧档案并新建约束档案（改全厂主约束），"
+                "只有管理层（不限车间的角色）可以操作",
+                code="transfer_forbidden",
+                status_code=status.HTTP_403_FORBIDDEN)
+        payload = TocConstraintTransferIn(data=request.data)
+        payload.is_valid(raise_exception=True)
+        values = payload.validated_data
+        close_reason = values["close_reason"]
+        new_status = values.get("status", _ACTIVE)
+        buffer_hours = values.get("buffer_hours") or TOC_BUFFER_DEFAULT_HOURS
+        remark = values.get("remark", "")
+        demoted_primary_ids = []
+        try:
+            with transaction.atomic():
+                old = get_object_or_404(self._visible_qs(lock=True), pk=pk)
+                if old.status == _CLOSED:
+                    return _fail(
+                        "旧约束档案已关闭，不能重复转移；请直接新建约束档案并设主",
+                        code="constraint_closed")
+                if (old.object_type == values["new_object_type"]
+                        and old.object_ref == values["new_object_ref"]
+                        and old.constraint_type == values["new_constraint_type"]):
+                    return _fail("新旧约束的对象与类型完全相同，无需转移",
+                                 code="same_constraint")
+                now = timezone.now()
+                today = timezone.localdate(now)
+                user = request.user
+                old_was_primary = old.is_primary
+                # 主约束全表唯一：先锁并降级其它主（旧主随下面关旧档清掉）
+                others = (TocConstraint.objects.select_for_update()
+                          .filter(is_primary=True).exclude(pk=old.pk)
+                          .order_by("pk"))
+                demoted_primary_ids = list(others.values_list("pk", flat=True))
+                if demoted_primary_ids:
+                    TocConstraint.objects.filter(
+                        pk__in=demoted_primary_ids).update(is_primary=False)
+                # 1) 关旧档（必填 close_reason；清主标记），旧档保留可查
+                old.is_primary = False
+                old.status = _CLOSED
+                old.close_reason = close_reason
+                old.closed_at = now
+                old.closed_by = user
+                old.save(update_fields=[
+                    "is_primary", "status", "close_reason",
+                    "closed_at", "closed_by"])
+                # 2) 开新档（同一车间；active = 本次人工确认生效并设为主）
+                new_kwargs = dict(
+                    workshop=old.workshop,
+                    object_type=values["new_object_type"],
+                    object_ref=values["new_object_ref"],
+                    constraint_type=values["new_constraint_type"],
+                    rationale=values["rationale"],
+                    review_on=values["review_on"],
+                    buffer_hours=buffer_hours,
+                    remark=remark,
+                    created_by=user,
+                )
+                if new_status == _ACTIVE:
+                    new = TocConstraint.objects.create(
+                        status=_ACTIVE, is_primary=True,
+                        confirmed_by=user, confirmed_at=now,
+                        activated_on=today, **new_kwargs)
+                else:
+                    new = TocConstraint.objects.create(
+                        status=_DRAFT, is_primary=False,
+                        confirmed_by=None, confirmed_at=None,
+                        activated_on=None, **new_kwargs)
+                # 3) 改善单重新挂靠：旧档下未完成（open）的改善单改挂新档
+                moved = (TocImprovement.objects
+                         .filter(constraint=old,
+                                 status=TocImprovementStatus.OPEN)
+                         .update(constraint=new))
+        except IntegrityError:
+            logger.warning("TOC 约束转移撞唯一索引 old_pk=%s", pk)
+            return _fail("主约束已被其他操作占用，请刷新后重试",
+                         code="primary_conflict",
+                         status_code=status.HTTP_409_CONFLICT)
+        old_data = self.get_serializer(old).data
+        new_data = self.get_serializer(new).data
+        if new_status == _DRAFT:
+            warning = ("新档案为草稿、尚未生效，未自动设为主约束；"
+                       "请人工确认生效后再设主（系统不会自动提拔主约束）")
+        else:
+            warning = None
+        return Response({
+            "old": old_data,
+            "new": new_data,
+            "moved_improvements": moved,
+            "old_was_primary": old_was_primary,
+            "new_is_primary": new.is_primary,
+            "demoted_primary_ids": demoted_primary_ids,
+            "warning": warning,
+        })
+
+    @action(detail=False, methods=["get"], url_path="transfer-hint")
+    def transfer_hint(self, request):
+        """M6 候选转移提示（只读）。
+
+        规划 §3 M6：候选约束**连续 3 日为最高** → 提示「约束可能已转移」，
+        由人确认后关旧档、开新档。
+        ⚠ 当前**不实现候选判定**：它依赖按天负荷率历史快照，而系统目前没有
+        按天快照（负荷率口径也未成立）→ 如实返回 `available=false`、空候选，
+        **不编造候选数据**；列 P2（等按天快照落地后再填 candidates）。
+        不自动生效：本接口只读；即使将来有候选，也只是提示，转移必须人工调用
+        `POST /api/v1/mes/toc-constraints/{id}/transfer/`。
+        """
+        return Response({
+            "available": False,
+            "rule": (
+                "候选约束连续 3 日为最高（负荷率第 1）→ 提示「约束可能已转移」；"
+                "由人确认后调用 POST /api/v1/mes/toc-constraints/{id}/transfer/ "
+                "关旧档开新档"),
+            "required_days": 3,
+            "candidates": [],
+            "reason": (
+                "候选判定依赖按天负荷率快照（连续 3 日最高）；当前系统无按天历史"
+                "快照，不计算候选、不编造数据（列 P2）"),
+            "note": (
+                "不自动生效：本接口只读；即使将来有候选，也只是提示，"
+                "关旧档/开新档必须人工调用 transfer。"),
+            "source": "none",
+        })

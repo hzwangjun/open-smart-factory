@@ -4,6 +4,7 @@ from rest_framework.routers import DefaultRouter
 from . import views, receipt_views
 from .quality_batch_api import QualityBatchViewSet
 from .toc_constraint_api import TocConstraintViewSet
+from .toc_improvement_api import TocImprovementViewSet
 
 router = DefaultRouter()
 router.register(r"work-orders", views.WorkOrderViewSet, basename="work-order")
@@ -11,9 +12,12 @@ router.register(r"dispatches", views.DispatchListViewSet, basename="dispatch-lis
 router.register(r"quality-batches", QualityBatchViewSet, basename="quality-batch")
 router.register(r"quality-records", views.QualityRecordViewSet,
                 basename="quality-record")
-# TOC M1 约束档案（/api/v1/mes/toc-constraints/）：列表/建档 + confirm/primary/close
+# TOC M1 约束档案（/api/v1/mes/toc-constraints/）：列表/建档 + confirm/primary/close/transfer/transfer-hint
 router.register(r"toc-constraints", TocConstraintViewSet,
                 basename="toc-constraint")
+# TOC M5 改善闭环（/api/v1/mes/toc-improvements/）：列表/建档/更新/关闭
+router.register(r"toc-improvements", TocImprovementViewSet,
+                basename="toc-improvement")
 # TOC M3 绳 A1 提前放行记录（/api/v1/mes/toc-rope-warnings/）：只读列表
 router.register(r"toc-rope-warnings", views.TocRopeWarningViewSet,
                 basename="toc-rope-warning")
