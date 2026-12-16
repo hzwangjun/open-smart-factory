@@ -6,6 +6,7 @@
 
 from decimal import Decimal, ROUND_CEILING
 
+from django.conf import settings
 from django.db import models
 from django.db.models import F, Sum
 from django.utils import timezone
@@ -1926,3 +1927,169 @@ class TocPbParameter(models.Model):
         scope = "全局" if self.is_global else (
             self.route.code if self.route_id else "?")
         return f"{scope} PB={self.pb_hours}h"
+
+
+# ============================================================
+# TOC M1 · 约束档案（Constraint Registry）
+# ============================================================
+# 规划：docs/toc_product_roadmap.md §3 M1 / §2.1 / §2.3 / §6。
+# 「约束」必须是一条**有起止、有依据、有参数**的记录：
+#   · 对象四类：机台 / 工位（人工） / 班组 / 规则（政策）—— 允许人工工位是硬要求；
+#   · 类型必填四选一：产能 / 投料 / 政策 / 市场 —— 未判类型不得立项、不得安排加班；
+#   · **禁止自动生效**：默认 draft；生效必须由人确认（confirmed_by/confirmed_at），
+#     且有判定依据（rationale）与复核日（review_on）；
+#     **禁止把大屏「排队最长」自动写成约束**（上一轮已裁定队列不是负荷率）；
+#   · 允许并行多条生效，但**有且只有一条主约束**（DB 部分唯一索引保证「至多一条」，
+#     切换走 `POST .../{id}/primary/` 的事务：先降旧主、再升新主）；
+#   · 缓冲初值 1.5 个班次、下限 1 个班次（1 班次 = WORK_CALENDAR.hours_per_shift，
+#     当前 8h）；4 周后按实测校准；
+#   · 有起止：status ∈ draft / active / closed；**关闭必须写原因**（M6 转移时关旧档开新档）。
+
+#: 1 个班次的有效工时（与 dashboard 大屏/日历同一口径：settings.WORK_CALENDAR）
+TOC_SHIFT_HOURS = Decimal(str(settings.WORK_CALENDAR.get("hours_per_shift", 8.0)))
+#: 缓冲下限 = 1 个班次
+TOC_BUFFER_MIN_HOURS = TOC_SHIFT_HOURS
+#: 缓冲初值 = 1.5 个班次（规划 §3 M1）
+TOC_BUFFER_DEFAULT_HOURS = TOC_SHIFT_HOURS * Decimal("1.5")
+
+
+class TocObjectType(models.TextChoices):
+    """约束对象四类（规划 §3 M1：允许人工工位是硬要求，不能只认机台）。"""
+
+    MACHINE = "machine", "机台"
+    WORKSTATION = "workstation", "工位（人工）"
+    TEAM = "team", "班组"
+    POLICY = "policy", "规则（政策）"
+
+
+class TocConstraintType(models.TextChoices):
+    """约束类型四选一（规划 §3 M1；未判类型不得触发改善立项/加班）。"""
+
+    CAPACITY = "capacity", "产能约束"
+    FEEDING = "feeding", "投料约束"
+    POLICY = "policy", "政策约束"
+    MARKET = "market", "市场约束"
+
+
+class TocConstraintStatus(models.TextChoices):
+    """档案生命周期：草稿（未确认） → 生效 → 已关闭（必须写明关闭原因）。"""
+
+    DRAFT = "draft", "草稿"
+    ACTIVE = "active", "生效"
+    CLOSED = "closed", "已关闭"
+
+
+class TocConstraint(models.Model):
+    """TOC 约束档案：一条有起止、有依据、有参数的「约束」记录。
+
+    为什么挂在 `mes` 而不是新建 app（先摸过现有边界）：
+      · 同批 TOC 参数 `TocPbParameter`、放行时刻 `DispatchList.released_at`、
+        绳 A1 计算 `mes/toc_rope.py` 都在 `mes`；
+      · 约束对象（机台/工位/班组/规则）是执行层概念，改善单（M5）与约束转移（M6）
+        后面也挂 `mes`，放一起不新增跨 app 依赖。
+    表里**没有种子数据**：空库 = 还没人确认过约束（如实空态，不编一条默认约束）。
+    """
+
+    workshop = models.CharField(
+        "车间", max_length=32, choices=Workshop.choices, db_index=True,
+        help_text="约束所属车间；必填（车间隔离与 toc-buffer 同一套可见性）")
+    object_type = models.CharField(
+        "约束对象类型", max_length=16, choices=TocObjectType.choices)
+    object_ref = models.CharField(
+        "约束对象", max_length=128,
+        help_text="机台编号 / 工位名 / 班组名 / 规则名（与现场口径一致的原文）")
+    constraint_type = models.CharField(
+        "约束类型", max_length=16, choices=TocConstraintType.choices,
+        db_index=True,
+        help_text="必填四选一：产能 / 投料 / 政策 / 市场")
+    status = models.CharField(
+        "状态", max_length=16, choices=TocConstraintStatus.choices,
+        default=TocConstraintStatus.DRAFT, db_index=True,
+        help_text="默认草稿；生效需人工确认；关闭必须写关闭原因")
+    is_primary = models.BooleanField(
+        "主约束", default=False,
+        help_text="同一时点全厂只允许一条生效的主约束（DB 唯一索引保证）")
+    rationale = models.TextField(
+        "判定依据",
+        help_text="负荷读数或队列读数（写明来源与数值）；不得把大屏「排队最长」自动当约束")
+    review_on = models.DateField(
+        "复核日", help_text="到期未复核应显示「约束档案已过期」")
+    buffer_hours = models.DecimalField(
+        "缓冲标准工时（小时）", max_digits=8, decimal_places=2,
+        default=TOC_BUFFER_DEFAULT_HOURS,
+        help_text="初值 1.5 个班次（12h），下限 1 个班次（8h）；运行 4 周后按实测校准")
+    remark = models.TextField("备注", blank=True)
+    created_by = models.ForeignKey(
+        "auth.User", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="+", verbose_name="创建人")
+    created_at = models.DateTimeField("创建时间", auto_now_add=True)
+    confirmed_by = models.ForeignKey(
+        "auth.User", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="+", verbose_name="确认人",
+        help_text="人工确认其生效的人（禁止自动生效）")
+    confirmed_at = models.DateTimeField(
+        "确认时间", null=True, blank=True)
+    activated_on = models.DateField(
+        "生效日", null=True, blank=True,
+        help_text="确认生效当日（起）；关闭后保留")
+    closed_at = models.DateTimeField("关闭时间", null=True, blank=True)
+    closed_by = models.ForeignKey(
+        "auth.User", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="+", verbose_name="关闭人")
+    close_reason = models.TextField(
+        "关闭原因", blank=True,
+        help_text="status=closed 时必填：被打破 / 转移 / 重判 / 数据修正等")
+
+    class Meta:
+        verbose_name = "TOC 约束档案"
+        verbose_name_plural = verbose_name
+        ordering = ["-id"]
+        constraints = [
+            # ---- 必填枚举 / 非空（DB 层，不只靠表单）----
+            models.CheckConstraint(
+                condition=models.Q(object_type__in=[c.value for c in TocObjectType]),
+                name="mes_tocconstraint_object_type_valid"),
+            models.CheckConstraint(
+                condition=models.Q(constraint_type__in=[c.value for c in TocConstraintType]),
+                name="mes_tocconstraint_type_valid"),
+            models.CheckConstraint(
+                condition=models.Q(status__in=[c.value for c in TocConstraintStatus]),
+                name="mes_tocconstraint_status_valid"),
+            models.CheckConstraint(
+                condition=~models.Q(workshop=""),
+                name="mes_tocconstraint_workshop_required"),
+            models.CheckConstraint(
+                condition=~models.Q(object_ref=""),
+                name="mes_tocconstraint_object_ref_required"),
+            models.CheckConstraint(
+                condition=~models.Q(rationale=""),
+                name="mes_tocconstraint_rationale_required"),
+            # ---- 缓冲下限：1 个班次 ----
+            models.CheckConstraint(
+                condition=models.Q(buffer_hours__gte=TOC_BUFFER_MIN_HOURS),
+                name="mes_tocconstraint_buffer_min_one_shift"),
+            # ---- 禁止自动生效：active 必须有人确认过 ----
+            models.CheckConstraint(
+                condition=(~models.Q(status=TocConstraintStatus.ACTIVE)
+                           | models.Q(confirmed_at__isnull=False)),
+                name="mes_tocconstraint_active_requires_confirmation"),
+            # ---- 主约束只能是生效档案（草稿/关闭不得挂主）----
+            models.CheckConstraint(
+                condition=(~models.Q(is_primary=True)
+                           | models.Q(status=TocConstraintStatus.ACTIVE)),
+                name="mes_tocconstraint_primary_only_active"),
+            # ---- 至多一条主约束（DB 部分唯一索引；切换见 primary 事务）----
+            models.UniqueConstraint(
+                fields=["is_primary"], condition=models.Q(is_primary=True),
+                name="mes_tocconstraint_one_primary"),
+            # ---- 关闭必须写原因（M6：没有原因的关闭不允许）----
+            models.CheckConstraint(
+                condition=(~models.Q(status=TocConstraintStatus.CLOSED)
+                           | ~models.Q(close_reason="")),
+                name="mes_tocconstraint_closed_requires_reason"),
+        ]
+
+    def __str__(self):
+        mark = "·主" if self.is_primary else ""
+        return (f"{self.workshop} {self.object_type}:{self.object_ref}"
+                f"（{self.constraint_type}，{self.status}{mark}）")
