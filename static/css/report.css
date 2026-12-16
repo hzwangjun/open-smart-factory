@@ -511,13 +511,18 @@
 #reportPage .rpt-kpi[data-status="empty"] { border-style: dashed; }
 #reportPage .rpt-kpi-hd {
   display: flex;
-  align-items: baseline;
+  align-items: center; /* 右上角有 16px 的 ! 角标，基线对齐会让它掉到 label 下方 */
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
+  /* 口径浮层的定位上下文：浮层挂在这行下面、左右贴齐卡片内容宽（不锚在角标上，
+     否则 170px 窄卡里浮层会被视口左边裁掉）。 */
+  position: relative;
 }
 #reportPage .rpt-kpi-label {
   margin: 0;
+  /* 撑满剩余宽：chip 与 ! 角标都被推到右侧并排，label 再长也只在自己这块里换行 */
+  flex: 1 1 auto;
   font-size: 13px;
   font-weight: 600;
   color: var(--text-2);
@@ -563,13 +568,57 @@
   color: var(--warn);
   overflow-wrap: anywhere;
 }
-#reportPage .rpt-kpi-def { margin-top: auto; font-size: 11px; color: var(--text-3); }
+/* KPI 卡口径：右上角 "!" 角标（<details>）+ 点开的浮层文本（2026-12 用户要求）。
+   原来它是卡片底部一行灰色「口径」<details>，展开会把卡片撑高、把下一行顶下去。
+   现在：角标 16px 见方 / 4px 圆角 / 12px 字号；文本绝对定位在标题行下方，
+   盖在卡片自身内容上、向下溢出并 z-index 高于相邻卡片 —— 展开不改变布局高度。 */
+#reportPage .rpt-kpi-def { flex: 0 0 auto; font-size: 12px; color: var(--text-3); }
 #reportPage .rpt-kpi-def > summary {
-  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
   color: var(--text-3);
-  width: fit-content;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
 }
-#reportPage .rpt-kpi-def > p { margin: 4px 0 0; overflow-wrap: anywhere; }
+#reportPage .rpt-kpi-def > summary::-webkit-details-marker { display: none; }
+#reportPage .rpt-kpi-def > summary:hover,
+#reportPage .rpt-kpi-def[open] > summary {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--panel-2);
+}
+#reportPage .rpt-kpi-def > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+#reportPage .rpt-kpi-def > p {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 20; /* 高于相邻卡片（.rpt-kpi 未设 z-index，浮层直接进根层叠上下文） */
+  margin: 4px 0 0;
+  padding: 8px 12px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-2);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 8px 20px -4px color-mix(in srgb, var(--color-base-950) 24%, transparent);
+  overflow-wrap: anywhere;
+  cursor: default;
+}
 
 /* =====================================================================
    5. 区块（trend / bars / table）
@@ -819,4 +868,24 @@
   #reportPage details > summary { cursor: auto; list-style: none; }
   #reportPage details > summary::-webkit-details-marker { display: none; }
   #reportPage details:not([open]) > *:not(summary) { display: block !important; }
+
+  /* KPI 卡口径角标在纸上没有"点开"这回事（2026-12 改成角标后补）：
+     角标不印；口径文本退出绝对定位，回到文档流换行排在标题行下面
+     （不是浮在数字上，也不会被下一张卡盖住）。打印时 <details> 一律被
+     setDetailsExpanded 展开，故这里不依赖 open 状态。 */
+  #reportPage .rpt-kpi-hd { flex-wrap: wrap; }
+  #reportPage .rpt-kpi-def { flex: 1 0 100%; order: 9; }
+  #reportPage .rpt-kpi-def > summary { display: none; }
+  #reportPage .rpt-kpi-def > p {
+    position: static;
+    margin: 4px 0 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    font-size: 11px;
+    color: var(--text-2);
+  }
+  #reportPage .rpt-kpi-def > p::before { content: "口径："; font-weight: 600; }
 }

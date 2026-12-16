@@ -988,6 +988,20 @@
       var head = node("div", "rpt-kpi-hd");
       head.appendChild(text("h3", "rpt-kpi-label", label));
       if (status !== "ok") head.appendChild(statusChip(status, hint));
+
+      /* 每张卡都要有口径入口（契约 §5）：definition 来自响应，前端不自己写。
+         入口是卡片右上角的 "!" 角标（2026-12 用户要求：原来是卡片底部一行"口径"灰字，
+         改成右上角角标，口径文本点开是浮层）。继续用 <details>/<summary>：
+         不写 JS 也能点开、键盘可达，展开的文本由 CSS 绝对定位成浮层，
+         不撑高卡片、不顶动下一行。角标放在 hd 里、紧跟 status chip（有的话）。 */
+      var details = node("details", "rpt-kpi-def");
+      var defBtn = text("summary", "", "!");
+      defBtn.setAttribute("aria-label", "查看口径说明");
+      defBtn.setAttribute("title", "查看口径说明");
+      details.appendChild(defBtn);
+      details.appendChild(text("p", "rpt-kpi-def-text",
+        definition || "接口未下发该指标口径（按契约应由后端随响应下发）。"));
+      head.appendChild(details);
       card.appendChild(head);
 
       var valRow = node("div", "rpt-kpi-val");
@@ -1005,16 +1019,10 @@
         card.appendChild(text("p", "rpt-kpi-hint", hint));
       }
 
-      /* 每张卡都要有口径入口（契约 §5）：definition 来自响应，前端不自己写 */
-      var details = node("details", "rpt-kpi-def");
-      details.appendChild(text("summary", "", "口径"));
-      details.appendChild(text("p", "rpt-kpi-def-text",
-        definition || "接口未下发该指标口径（按契约应由后端随响应下发）。"));
-      card.appendChild(details);
-
+      /* 口径不再塞进 title：它已经有专属入口（右上角 ! 角标），
+         留在 title 里会让鼠标停在角标上时再弹一层原生 tooltip，和浮层打架。 */
       var titleParts = [label];
       if (unit) titleParts.push("单位：" + unit);
-      if (definition) titleParts.push("口径：" + definition);
       if (hint) titleParts.push("说明：" + hint);
       card.setAttribute("title", titleParts.join("；"));
       box.appendChild(card);
