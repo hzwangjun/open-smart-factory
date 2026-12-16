@@ -602,6 +602,17 @@ class DispatchListViewSet(viewsets.ModelViewSet):
         # 没有确定排序时数据库不保证两页之间不重复、不遗漏 ——
         # 现场表现就是"同一条派工单在第 1 页和第 2 页都出现"或"某条永远刷不出来"。
         # 派工单是流水号递增的，按 -id 排既稳定又符合"最新在最前"的直觉。
+        #
+        # TOC M2a 写回后的排序（2026-12-16）：`?ordering=toc_priority` 按
+        # DispatchList.toc_priority 升序（1 = 最先做，即 /api/v1/dashboard/toc-buffer/apply/
+        # 写回的 priority_rank），未写回 / 已清空（NULL）的单排最后、不混进前段建议；
+        # 同序位按 -id 稳定。默认仍按 -id（不改既有列表顺序，前端要按 TOC 排时显式传参）。
+        # `-toc_priority` 反向（人工手调后想先看排在后面的单）；其它值忽略回落 -id。
+        ordering = self.request.query_params.get("ordering", "")
+        if ordering == "toc_priority":
+            return qs.order_by(F("toc_priority").asc(nulls_last=True), "-id")
+        if ordering == "-toc_priority":
+            return qs.order_by(F("toc_priority").desc(nulls_last=True), "-id")
         return qs.order_by("-id")
 
     # ---------- 机台动作 ----------

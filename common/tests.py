@@ -1056,8 +1056,12 @@ class SerializerWhitelistTests(TestCase):
                                 # 写它没有任何业务含义 —— 想改成人工排产，
                                 # 去做手工派工，而不是改一个下拉框。
                                 # 这条断言因此是"移除"而不是"放宽"：
+        # 2026-12-16 TOC M2a：开放 toc_priority 人工手调/清空（null）—— 写回值
+        # 由 POST /api/v1/dashboard/toc-buffer/apply/ 批量写入，手调只改这一列
+        # （序列化器同时清零 toc_priority_applied_at）。登记表同步，不是放宽断言。
         "DispatchListSerializer": {"team", "machine", "operator_name",
-                                   "plan_start", "plan_end", "remark"},
+                                   "plan_start", "plan_end", "remark",
+                                   "toc_priority"},
         # 调度单整表只读：写入只走 service（issue/submit/receipt 三个动作），
         # 开放 PATCH 就能把没执行的单标成完成而库存一分没动
         "MaterialDispatchSerializer": set(),

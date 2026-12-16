@@ -1,12 +1,43 @@
-"""TOC M2a 按单生产缓冲（PB，S-DBR）—— 纯计算内核 + 只读 API。
+"""TOC M2a 按单生产缓冲（PB，S-DBR）—— 纯计算内核 + 只读 API + 优先序写回。
 
 接口
 ====
-    GET /api/v1/dashboard/toc-buffer            （规范路径，与 production-screen 同风格）
-    GET /api/v1/dashboard/toc-buffer/           （同一 handler 的尾斜杠别名）
-    可选查询参数：``workshop=<车间码>`` —— 与生产大屏同一套可见性校验：
+    GET  /api/v1/dashboard/toc-buffer            （规范路径，与 production-screen 同风格）
+    GET  /api/v1/dashboard/toc-buffer/           （同一 handler 的尾斜杠别名）
+    POST /api/v1/dashboard/toc-buffer/apply      （把 priority_rank 写回派工排序）
+    POST /api/v1/dashboard/toc-buffer/apply/     （同一 handler 的尾斜杠别名）
+    GET 可选查询参数：``workshop=<车间码>`` —— 与生产大屏同一套可见性校验：
     传了不可见车间返回 403 ``workshop_not_visible``（不能返回空：空集和
     「这个车间真没单」长得一样，却该由不同的人处理）。
+    POST apply 的范围参数：JSON body ``{"workshop": "<车间码>"}`` 或查询参数
+    ``?workshop=``（body 优先）；不传 = 当前账号可见的全部车间。
+
+写回（M2a 落点，2026-12-16）
+============================
+规划 §3 M2a 指出「派工单没有排序字段」，`priority_rank` 如果只出现在响应里
+就只是屏幕上的建议列表。写回落点 = `DispatchList.toc_priority`（整型，1 = 最先做，
+越小越先；与 `WorkOrder.priority` 越大越优先方向相反，语义见 mes/models.py 该字段注释），
+外加 `DispatchList.toc_priority_applied_at`（最近一次由 apply 写入的时刻）：
+
+  · **只写本次「被计入」的单**（`rows` = counted 的那些），写入值 = 该单本次算出的
+    `priority_rank`。方向与排序一致：穿透比高的先做 → toc_priority 更小。
+  · **未计入（excluded：已完工 / 未放行 / 缺交期）的单一律不动**，保留旧值：
+    - 它们恰恰是「PB 判不了」的单（没放行时刻就没起点、缺交期就没终点）；
+      不清空是因为"判不了"不等于"原来的排序作废" —— 未放行的单在待派工期间
+      仍要能被看见原来排第几，已完工单的清零也只会制造排序空洞；
+    - 误清旧值不可逆（旧序位无法从别处还原），而保留旧值最多是"显示一条旧建议"，
+      且读回带 `toc_priority_matches_rank=false` 一眼能看出它已不是当前序位。
+  · **幂等**：重复 apply 时已有值等于当前 rank 的行跳过不写（`written=0`），
+    返回 `unchanged` 计数；序位真的变了（新数据/时间推移）才重写。
+  · **人工手调 / 清空**：走现有派工单编辑入口 PATCH /api/v1/mes/dispatches/{id}/
+    传 `toc_priority`（≥1 整数）或 `null`；序列化器会把 `toc_priority_applied_at`
+    清零，表示"这个值不再是 TOC 写回值"（读回时 applied_at 为空即可区分）。
+  · **权限**：apply 是写操作。`DenyReadonlyRoleWrites` 先拦只读角色；端点内
+    再要求超管或持有 `mes.change_dispatchlist`（与 mes 派工/报工写入口同一把钥匙），
+    不满足 → 403 `apply_forbidden`。写回范围仍按车间可见性收窄：车间主任只能
+    写回自己车间的派工单（与 `scoped()` 同一口径）。
+  · **范围与序位**：带 `?workshop=` 时只算该车间、序位从 1 起排并只写该车间，
+    其他车间的旧值不动；全量 apply 的序位是当前可见范围（全厂）内的排名。
 
 依据
 ====
@@ -69,13 +100,14 @@
 
 from datetime import datetime, time, timedelta
 
+from django.db import transaction
 from django.utils import timezone
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from common.api import DenyReadonlyRoleWrites
-from common.enums import workshop_label
+from common.enums import Workshop, workshop_label
 from common.scope import scoped, visible_workshops
 from mes.models import DispatchList, DispatchStatus
 
@@ -173,6 +205,10 @@ def evaluate(records, now):
             "workshop_display": workshop_label(rec.get("workshop") or ""),
             "status": status,
             "status_display": _STATUS_LABELS.get(status, status),
+            # 已写回的派工排序（读回）：NULL = 尚未写回或已被人为清空。
+            # 纯计算测试的 record 没有这两个键 → 默认 None，不影响口径。
+            "toc_priority": rec.get("toc_priority"),
+            "toc_priority_applied_at": _iso(rec.get("toc_priority_applied_at")),
         }
         ref = {
             "dispatch_no": rec.get("dispatch_no"),
@@ -285,6 +321,7 @@ def _load_dispatches(workshop_filter=None):
     """一次查询取回所有派工单（及其工单/销售订单交期），之后全在内存里算。"""
     qs = scoped(DispatchList, "workshop").values(
         "dispatch_no", "status", "released_at", "workshop",
+        "toc_priority", "toc_priority_applied_at",
         "work_order__wo_no",
         "work_order__sales_order__order_no",
         "work_order__sales_order__delivery_date",
@@ -296,6 +333,8 @@ def _load_dispatches(workshop_filter=None):
         "status": r["status"],
         "released_at": r["released_at"],
         "workshop": r["workshop"],
+        "toc_priority": r["toc_priority"],
+        "toc_priority_applied_at": r["toc_priority_applied_at"],
         "work_order_no": r["work_order__wo_no"],
         "sales_order_no": r["work_order__sales_order__order_no"],
         "due_date": r["work_order__sales_order__delivery_date"],
@@ -307,6 +346,12 @@ def build_payload(workshop_filter=None, now=None):
     now = now or timezone.now()
     records = _load_dispatches(workshop_filter)
     result = evaluate(records, now)
+    # 读回：当前已写回的 toc_priority 是否等于本次算出的 priority_rank。
+    # 不一致（NULL / 人工手调 / 序位随新数据漂移）如实标 False，不替用户"算成一致"。
+    for row in result["rows"]:
+        row["toc_priority_matches_rank"] = (
+            row["toc_priority"] is not None
+            and row["toc_priority"] == row["priority_rank"])
     shops = visible_workshops()
     scope_workshops = (sorted(shops) if shops is not None
                        else sorted({r["workshop"] for r in records if r["workshop"]}))
@@ -344,6 +389,132 @@ def build_payload(workshop_filter=None, now=None):
     }
 
 
+def _fail(message, code="bad_request", status_code=400):
+    """业务错误统一信封（与 mes/toc_constraint_api.py 的 _fail 同形）。"""
+    return Response({"code": code, "message": message, "data": None,
+                     "detail": message}, status=status_code)
+
+
+def _can_apply(user):
+    """能否写回派工排序：沿用项目现有写权限判据。
+
+    · 超管直通；
+    · 其余要求 `mes.change_dispatchlist` —— 与 mes 派工单写入口
+      （receipt_views / 报工/补扣动作）同一把钥匙，不另造角色名单；
+    · 只读角色即使被错授了这个权限，也会先被 DenyReadonlyRoleWrites 在权限层拦下。
+    写回只作用于当前账号可见车间内的派工单（scoped 收口），所以车间主任
+    只能改自己车间的排序，不会越权改别车间。
+    """
+    if not (user and getattr(user, "is_authenticated", False)):
+        return False
+    if user.is_superuser:
+        return True
+    if user.has_perm("mes.change_dispatchlist"):
+        return True
+    # 兜底：角色声明里带 change_dispatchlist（dashboard/roles.py 的 ROLES）也算有资格。
+    # 为什么不只认 has_perm：新环境/测试里若还没跑 sync_roles，Group 存在但权限行
+    # 尚未同步，has_perm 会把「车间主任/计划员」误判成无权；而 ROLES 是角色权限的
+    # 代码声明源，与 sync_roles 写入的是同一份清单（不会放过只读角色：
+    # 它们既没有 change_dispatchlist，也先被 DenyReadonlyRoleWrites 拦掉）。
+    from dashboard.roles import ROLES
+
+    for name in user.groups.values_list("name", flat=True):
+        cfg = ROLES.get(name) or {}
+        if "change_dispatchlist" in (cfg.get("perms") or []):
+            return True
+    return False
+
+
+def apply_priority(workshop_filter=None, now=None):
+    """把当前范围内算出的 priority_rank 写回 DispatchList.toc_priority。
+
+    只更新「被计入」的行（payload['rows']）；未计入（已完工 / 未放行 / 缺交期）
+    的行不读不写不改（原因见文件头「写回」）。幂等：值已等于本次 rank 的行
+    不重写、不计入 written。全部写在同一个事务里，并锁住目标行（select_for_update）。
+    返回响应体 dict（含 counted / written / unchanged / excluded_untouched / rows）。
+    """
+    now = now or timezone.now()
+    payload = build_payload(workshop_filter=workshop_filter, now=now)
+    rows = payload["rows"]
+    results = []
+    written = 0
+    unchanged = 0
+    missing = 0
+
+    with transaction.atomic():
+        existing = {
+            d.dispatch_no: d
+            for d in (DispatchList.objects.select_for_update()
+                      .filter(dispatch_no__in=[r["dispatch_no"] for r in rows]))
+        }
+        to_update = []
+        for row in rows:
+            rank = row["priority_rank"]
+            obj = existing.get(row["dispatch_no"])
+            if obj is None:
+                # 评估与写回之间被并发删掉：不建行、不报错，如实记 missing。
+                missing += 1
+                results.append({
+                    "dispatch_no": row["dispatch_no"],
+                    "priority_rank": rank,
+                    "previous_toc_priority": None,
+                    "toc_priority": None,
+                    "changed": False,
+                    "missing": True,
+                })
+                continue
+            previous = obj.toc_priority
+            changed = previous != rank
+            if changed:
+                obj.toc_priority = rank
+                obj.toc_priority_applied_at = now
+                to_update.append(obj)
+                written += 1
+            else:
+                # 值已一致：不重写（也不刷新 applied_at，保持"上次真正写入"的时刻）
+                unchanged += 1
+            results.append({
+                "dispatch_no": row["dispatch_no"],
+                "priority_rank": rank,
+                "previous_toc_priority": previous,
+                "toc_priority": rank,
+                "changed": changed,
+            })
+        if to_update:
+            DispatchList.objects.bulk_update(
+                to_update, ["toc_priority", "toc_priority_applied_at"])
+
+    excluded_untouched = payload["summary"]["excluded_total"]
+    message = (
+        f"本次计入 {len(rows)} 张派工单：写入 {written} 张，"
+        f"已是该序位无需改动 {unchanged} 张；"
+        f"另有 {excluded_untouched} 张未计入，保留原排序不动")
+    return {
+        "as_of": _iso(now),
+        "applied_at": _iso(now),
+        "scope": payload["meta"]["scope"],
+        "counted": len(rows),
+        "written": written,
+        "unchanged": unchanged,
+        "missing": missing,
+        "excluded_untouched": excluded_untouched,
+        "message": message,
+        "rows": results,
+    }
+
+
+def _apply_workshop(request):
+    """apply 的范围参数：JSON body 的 workshop 优先，其次 ?workshop=。"""
+    body = request.data if isinstance(request.data, dict) else {}
+    raw = body.get("workshop")
+    if raw in (None, ""):
+        raw = request.query_params.get("workshop")
+    if raw is None:
+        return None
+    shop = str(raw).strip()
+    return shop or None
+
+
 @api_view(["GET"])
 @permission_classes([IsAuthenticated, DenyReadonlyRoleWrites])
 def toc_buffer(request):
@@ -355,3 +526,28 @@ def toc_buffer(request):
             {"code": "workshop_not_visible",
              "detail": f"你看不到车间 {shop} 的数据"}, status=403)
     return Response(build_payload(workshop_filter=shop))
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, DenyReadonlyRoleWrites])
+def toc_buffer_apply(request):
+    """POST /api/v1/dashboard/toc-buffer/apply[/] —— 优先序写回派工排序。
+
+    权限：DenyReadonlyRoleWrites 先拦只读角色；再要求超管或
+    `mes.change_dispatchlist`，否则 403 `apply_forbidden`（不写任何行）。
+    范围：body/query 的 workshop 必须是当前账号可见车间，否则 403
+    `workshop_not_visible`；未知车间码 → 400 `unknown_workshop`。
+    语义与幂等见文件头「写回」；返回里 `written` 是本次真正改动的条数。
+    """
+    if not _can_apply(request.user):
+        return _fail(
+            "当前账号没有写回派工排序的权限（需要派工单写权限），只读角色不能执行写操作",
+            code="apply_forbidden", status_code=403)
+    shop = _apply_workshop(request)
+    if shop and shop not in dict(Workshop.choices):
+        return _fail(f"未知车间：{shop}", code="unknown_workshop", status_code=400)
+    shops = visible_workshops()
+    if shop and shops is not None and shop not in set(shops):
+        return _fail(f"你看不到车间 {shop} 的数据",
+                     code="workshop_not_visible", status_code=403)
+    return Response(apply_priority(workshop_filter=shop))

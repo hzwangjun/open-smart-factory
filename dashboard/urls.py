@@ -98,6 +98,12 @@ urlpatterns = [
          name="toc-buffer"),
     path("api/v1/dashboard/toc-buffer/", toc_buffer.toc_buffer,
          name="toc-buffer-slash"),
+    # TOC M2a 写回：把当前范围的 priority_rank 写进 DispatchList.toc_priority
+    # （POST；只写被计入的单，未计入的保留旧值）。同样接受两种写法。
+    path("api/v1/dashboard/toc-buffer/apply", toc_buffer.toc_buffer_apply,
+         name="toc-buffer-apply"),
+    path("api/v1/dashboard/toc-buffer/apply/", toc_buffer.toc_buffer_apply,
+         name="toc-buffer-apply-slash"),
     path("api/v1/dashboard/charts/production-trend",
          charts.production_trend, name="chart-production-trend"),
     path("api/v1/dashboard/charts/workshop-achievement",

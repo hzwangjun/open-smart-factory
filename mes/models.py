@@ -771,6 +771,34 @@ class DispatchList(TimestampMixin, OperatorMixin):
                               default=DispatchStatus.PENDING, db_index=True)
     remark = models.TextField("备注", blank=True)
 
+    # TOC M2a 写回落点：派工排序（优先序）。
+    #
+    # 语义（2026-12-16）：这是「按单缓冲 PB」算出的优先序**写回值**，不是
+    # `WorkOrder.priority` 那套「数值越大越优先」的人工优先级 —— 两者方向相反：
+    #   · `toc_priority` = 1 表示**最先做**（与 /api/v1/dashboard/toc-buffer 的
+    #     `priority_rank` 同值，越小越先）；NULL = 尚未被 TOC 写回或被人工清空；
+    #   · `WorkOrder.priority` 默认 5、`order_by("-priority")`（越大越优先），
+    #     而且它是工单级的计划优先级 —— 不能把派工序位混进去，会把方向搅反。
+    # 为什么落在派工单而不是工单：
+    #   ① 一张工单拆多张派工单（每道工序一张），PB 按派工单的放行时刻与完工
+    #      状态算，优先序必须落回同一个「单」才改得动现场顺序；
+    #   ② 规划 §3 M2a 原话：「派工单没有优先级/排序字段」—— 缺的就是这一列。
+    # 写入来路（只有两条，写进同一个字段）：
+    #   · POST /api/v1/dashboard/toc-buffer/apply/ —— 把本次「被计入」派工单的
+    #     `priority_rank` 写进 `toc_priority`，同时记 `toc_priority_applied_at`；
+    #     未计入（已完工/未放行/缺交期）的行**不动**（保留旧值，见 toc_buffer.py）；
+    #   · PATCH /api/v1/mes/dispatches/{id}/ 传 `toc_priority`（整数或 null）——
+    #     人工手调 / 清空；序列化器更新时把 `toc_priority_applied_at` 清零，
+    #     表示"这个值已不是 TOC 写回的结果"。
+    toc_priority = models.IntegerField(
+        "TOC 派工优先序", null=True, blank=True,
+        help_text="按单缓冲 PB 写回的优先序：1 = 最先做（越小越先）；"
+                  "NULL = 未写回/已清空（注意与工单 priority 越大越优先相反）")
+    toc_priority_applied_at = models.DateTimeField(
+        "TOC 优先序写回时刻", null=True, blank=True,
+        help_text="最近一次由 /api/v1/dashboard/toc-buffer/apply/ 写入的时刻；"
+                  "人工手调/清空时清零")
+
     # 排产来源：非空 = 这张派工单的机台与计划时间**来自那次自动排产**。
     #
     # 为什么需要这个字段（用户原话："自动排产的工单、派工单都加一个标签能识别"）
@@ -828,6 +856,17 @@ class DispatchList(TimestampMixin, OperatorMixin):
                 # 所以视图层/命令层仍要自己把错误翻译成中文（见 views 的 400 映射）。
                 violation_error_message=(
                     "已派工及之后的派工单必须指定机台：没有机台的单只能停在「待派工」"),
+            ),
+            # TOC 派工优先序只允许「正整数（1 = 最先）或 NULL」：
+            # 0/负数不是合法序位（写回从 1 起、人工手调也不该造出"第 0 名"）。
+            # 放 DB 层是因为 `.update()` / 批量写会绕过序列化器校验，
+            # 而排序字段脏一个 0 就会悄悄插到所有单前面。
+            models.CheckConstraint(
+                condition=(models.Q(toc_priority__isnull=True)
+                           | models.Q(toc_priority__gte=1)),
+                name="dispatch_toc_priority_null_or_positive",
+                violation_error_message=(
+                    "TOC 派工优先序必须是 ≥1 的整数（1 = 最先做）或留空"),
             ),
         ]
 

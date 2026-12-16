@@ -821,6 +821,7 @@ class DispatchListSerializer(WhitelistModelSerializer):
                   "progress_pct", "good_rate", "remaining_qty",
                   "plan_start", "plan_end", "actual_start", "actual_end",
                   "released_at",
+                  "toc_priority", "toc_priority_applied_at",
                   "status", "status_display", "is_auto_scheduled", "remark",
                   "report_count", "can_retry_output", "can_retry_backflush", "can_generate_issue", "report_block_reason", "created_at"]
         # status 同上：PATCH 能改状态就等于绕过状态机。
@@ -833,8 +834,29 @@ class DispatchListSerializer(WhitelistModelSerializer):
     #   dispatch_from_work_order 的防超派校验）。如果允许 PATCH plan_qty，
     #   就等于绕过防超派 —— 冗余列和 CAS 都挡不住这一条。
     # work_order 同样不在白名单：改挂工单会让两张工单的已派总量同时失真。
+    # toc_priority（TOC 派工优先序）故意开写：规划 M2a 要求写回后现场能按它做，
+    # 而"手调/清空"的唯一入口就是这条既有派工单编辑口（不另造第二个改序位的按钮）。
+    # 写回值（1 = 最先做）仍由 POST /api/v1/dashboard/toc-buffer/apply/ 批量写；
+    # 这里手工写/清空时由 update() 把 toc_priority_applied_at 清零，表示不再是写回值。
     WRITABLE_FIELDS = {"team", "machine", "operator_name",
-                       "plan_start", "plan_end", "remark"}
+                       "plan_start", "plan_end", "remark", "toc_priority"}
+
+    def validate_toc_priority(self, value):
+        """TOC 优先序只收 ≥1 的整数或 null（null = 清空）。
+
+        0/负数不是合法序位（写回从 1 起）；DRF IntegerField 已挡住非数字，
+        这里补方向/下界的人话提示，避免 0 被写进排序把单插到最前。
+        """
+        if value is not None and value < 1:
+            raise serializers.ValidationError(
+                "TOC 优先序须为 ≥1 的整数（1 = 最先做）；清空请传 null")
+        return value
+
+    def update(self, instance, validated_data):
+        if "toc_priority" in validated_data:
+            # 人工手调/清空：这个值不再来自 TOC 写回，写回时刻清零。
+            instance.toc_priority_applied_at = None
+        return super().update(instance, validated_data)
 
     def validate_team(self, value):
         if self.instance is not None and getattr(self.instance, "team", None) == value:

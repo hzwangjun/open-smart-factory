@@ -518,3 +518,444 @@ class TocBufferApiTests(TestCase):
                          ["D-FLEXO"])
         self.assertEqual(only_flexo["meta"]["scope"]["workshop"], Workshop.FLEXO)
         self.assertTrue(only_flexo["meta"]["scope"]["is_filtered"])
+
+
+# ==================== M2a 写回：优先序落点 DispatchList.toc_priority ====================
+class TocBufferWritebackTests(TestCase):
+    """写回守卫（规划 §3 M2a「把优先序写回派工排序」）：
+
+    1. POST /api/v1/dashboard/toc-buffer/apply/ 把本次计入单的 priority_rank
+       写进 DispatchList.toc_priority（1 = 最先做），并记 toc_priority_applied_at；
+    2. 幂等：重复 apply 不改值、不刷新写回时刻、written=0；
+    3. 未计入（已完工/未放行）单的旧值**不被清空/改动**；
+    4. 权限：只读角色 403；无派工写权限的登录账号 403 apply_forbidden；
+       车间范围外的 workshop → 403 workshop_not_visible；未知车间 400；
+    5. 空数据（counted=0）apply 不报错、写 0 条；
+    6. 读回：GET 行带 toc_priority / toc_priority_applied_at /
+       toc_priority_matches_rank（与当前 rank 不一致如实标 False）；
+    7. 手调/清空：PATCH /api/v1/mes/dispatches/{id}/ 传 toc_priority 或 null，
+       序列化器清零 applied_at；0/负数 400；派工列表序列化输出并支持
+       ?ordering=toc_priority（NULL 排最后）。
+    """
+
+    APPLY = "/api/v1/dashboard/toc-buffer/apply/"
+    LIST = "/api/v1/dashboard/toc-buffer"
+
+    @classmethod
+    def setUpTestData(cls):
+        from dashboard.roles import sync_roles
+
+        sync_roles()
+        cls.admin = User.objects.create_superuser("qa_tcw_su", password="x")
+        cls.planner = make_user("qa_tcw_plan", role="计划员")
+        cls.bag_director = make_user("qa_tcw_bag", role="车间主任",
+                                     workshops=(Workshop.BAG,))
+        cls.guest = make_user("qa_tcw_guest", role="只读访客")
+        cls.sales = make_user("qa_tcw_sales", role="销售员")
+        cls.product = Product.objects.create(
+            code="QA-TCW-P1", name="写回测试成品", category=ProductCategory.VEST,
+            product_type=ProductType.FINISHED, unit="个",
+            workshop=Workshop.BAG)
+        cls.customer = Customer.objects.create(code="QA-TCW-C1", name="写回客户")
+        cls.bag_machine = Machine.objects.create(
+            code="QA-TCW-MB", name="写回制袋机", workshop=Workshop.BAG)
+        cls.flexo_machine = Machine.objects.create(
+            code="QA-TCW-MF", name="写回柔印机", workshop=Workshop.FLEXO)
+
+    def setUp(self):
+        self.client.force_login(self.planner)
+
+    # ---- 夹具 ----
+    def _order(self, no, due_days=10):
+        return SalesOrder.objects.create(
+            order_no=no, customer=self.customer, product=self.product,
+            total_qty=Decimal("100"), unit="个",
+            delivery_date=timezone.localdate() + timedelta(days=due_days))
+
+    def _wo(self, order, no, status=WoStatus.RUNNING):
+        return WorkOrder.objects.create(
+            wo_no=no, sales_order=order, product=self.product,
+            plan_qty=Decimal("100"), status=status)
+
+    def _dispatch(self, wo, no, status=DispatchStatus.ASSIGNED,
+                  released_at="auto", machine="auto", workshop=Workshop.BAG,
+                  **extra):
+        if released_at == "auto":
+            released_at = timezone.now()
+        if machine == "auto":
+            machine = (self.flexo_machine if workshop == Workshop.FLEXO
+                       else self.bag_machine)
+        return DispatchList.objects.create(
+            dispatch_no=no, work_order=wo, workshop=workshop, machine=machine,
+            plan_qty=Decimal("100"), status=status,
+            released_at=released_at, **extra)
+
+    def _post_apply(self, payload=None, url=None, params=None):
+        target = url or self.APPLY
+        if params:
+            target = target + "?" + "&".join(f"{k}={v}" for k, v in params.items())
+        return self.client.post(target, payload or {},
+                                content_type="application/json")
+
+    def _get_list(self, url=None):
+        r = self.client.get(url or self.LIST)
+        self.assertEqual(r.status_code, 200, r.content[:400])
+        return r.json()
+
+    # ---- 1. 写回 + 读回 ----
+    def test_apply_writes_priority_rank_and_get_reads_back(self):
+        order = self._order("QA-TCW-SO-1")
+        wo = self._wo(order, "QA-TCW-WO-1")
+        now = timezone.now()
+        d_high = self._dispatch(wo, "QA-TCW-HIGH",
+                                released_at=now - timedelta(days=3))
+        d_low = self._dispatch(wo, "QA-TCW-LOW",
+                               released_at=now - timedelta(hours=1))
+
+        before = self._get_list()
+        self.assertEqual([r["dispatch_no"] for r in before["rows"]],
+                         ["QA-TCW-HIGH", "QA-TCW-LOW"])
+        for row in before["rows"]:
+            self.assertIsNone(row["toc_priority"], "写回前 toc_priority 应为空")
+            self.assertIsNone(row["toc_priority_applied_at"])
+            self.assertFalse(row["toc_priority_matches_rank"])
+
+        r = self._post_apply()
+        self.assertEqual(r.status_code, 200, r.content[:400])
+        body = r.json()
+        self.assertEqual(body["counted"], 2)
+        self.assertEqual(body["written"], 2)
+        self.assertEqual(body["unchanged"], 0)
+        self.assertEqual(body["excluded_untouched"], 0)
+        self.assertEqual(body["missing"], 0)
+        self.assertTrue(body["applied_at"])
+        self.assertEqual(
+            [(x["dispatch_no"], x["priority_rank"], x["previous_toc_priority"],
+              x["toc_priority"], x["changed"]) for x in body["rows"]],
+            [("QA-TCW-HIGH", 1, None, 1, True),
+             ("QA-TCW-LOW", 2, None, 2, True)])
+
+        d_high.refresh_from_db()
+        d_low.refresh_from_db()
+        self.assertEqual(d_high.toc_priority, 1)
+        self.assertEqual(d_low.toc_priority, 2)
+        self.assertIsNotNone(d_high.toc_priority_applied_at)
+        self.assertEqual(tb._iso(d_high.toc_priority_applied_at),
+                         body["applied_at"])
+        self.assertEqual(tb._iso(d_low.toc_priority_applied_at),
+                         body["applied_at"])
+
+        after = self._get_list()
+        rows = {r["dispatch_no"]: r for r in after["rows"]}
+        self.assertEqual(rows["QA-TCW-HIGH"]["toc_priority"], 1)
+        self.assertEqual(rows["QA-TCW-LOW"]["toc_priority"], 2)
+        self.assertTrue(rows["QA-TCW-HIGH"]["toc_priority_matches_rank"])
+        self.assertTrue(rows["QA-TCW-LOW"]["toc_priority_matches_rank"])
+        self.assertEqual(rows["QA-TCW-HIGH"]["toc_priority_applied_at"],
+                         body["applied_at"])
+        self.assertEqual(after["rows"][0]["priority_rank"], 1)
+
+    # ---- 2. 幂等 ----
+    def test_apply_is_idempotent_and_does_not_refresh_applied_at(self):
+        order = self._order("QA-TCW-SO-2")
+        wo = self._wo(order, "QA-TCW-WO-2")
+        now = timezone.now()
+        d1 = self._dispatch(wo, "QA-TCW-I1", released_at=now - timedelta(days=2))
+        d2 = self._dispatch(wo, "QA-TCW-I2", released_at=now - timedelta(hours=1))
+
+        first = self._post_apply()
+        self.assertEqual(first.status_code, 200, first.content[:400])
+        self.assertEqual(first.json()["written"], 2)
+        d1.refresh_from_db()
+        d2.refresh_from_db()
+        first_at = d1.toc_priority_applied_at
+        self.assertIsNotNone(first_at)
+
+        # 第二次走无尾斜杠别名，且不刷新写回时刻
+        second = self._post_apply(
+            url="/api/v1/dashboard/toc-buffer/apply")
+        self.assertEqual(second.status_code, 200, second.content[:400])
+        body = second.json()
+        self.assertEqual(body["counted"], 2)
+        self.assertEqual(body["written"], 0, "重复 apply 应写 0 条（幂等）")
+        self.assertEqual(body["unchanged"], 2)
+        self.assertEqual([x["changed"] for x in body["rows"]], [False, False])
+        self.assertEqual([x["previous_toc_priority"] for x in body["rows"]],
+                         [1, 2])
+
+        d1.refresh_from_db()
+        d2.refresh_from_db()
+        self.assertEqual((d1.toc_priority, d2.toc_priority), (1, 2))
+        self.assertEqual(d1.toc_priority_applied_at, first_at,
+                         "值一致时不得刷新 applied_at（否则幂等不成立）")
+
+    # ---- 3. 未计入的单不被改动 ----
+    def test_excluded_rows_keep_old_toc_priority_untouched(self):
+        order = self._order("QA-TCW-SO-3")
+        wo = self._wo(order, "QA-TCW-WO-3")
+        now = timezone.now()
+        old_at = now - timedelta(days=5)
+
+        ok = self._dispatch(wo, "QA-TCW-OK", released_at=now - timedelta(days=1))
+        done = self._dispatch(wo, "QA-TCW-DONE", status=DispatchStatus.DONE,
+                              released_at=now - timedelta(days=2))
+        norelease = self._dispatch(wo, "QA-TCW-NOREL", status=DispatchStatus.ASSIGNED,
+                                   released_at=None)
+        DispatchList.objects.filter(pk__in=[ok.pk, done.pk]).update(
+            toc_priority=7, toc_priority_applied_at=old_at)
+        DispatchList.objects.filter(pk=done.pk).update(toc_priority=5)
+        DispatchList.objects.filter(pk=norelease.pk).update(toc_priority=3)
+
+        r = self._post_apply()
+        self.assertEqual(r.status_code, 200, r.content[:400])
+        body = r.json()
+        self.assertEqual(body["counted"], 1)
+        self.assertEqual(body["written"], 1)
+        self.assertEqual(body["excluded_untouched"], 2)
+        self.assertEqual([x["dispatch_no"] for x in body["rows"]], ["QA-TCW-OK"])
+        self.assertEqual(body["rows"][0]["previous_toc_priority"], 7)
+
+        ok.refresh_from_db()
+        done.refresh_from_db()
+        norelease.refresh_from_db()
+        self.assertEqual(ok.toc_priority, 1, "计入单应被重写为当前 rank")
+        self.assertEqual(done.toc_priority, 5, "已完工单（未计入）旧值不得被清/改")
+        self.assertEqual(done.toc_priority_applied_at, old_at)
+        self.assertEqual(norelease.toc_priority, 3, "未放行单（未计入）旧值不得被清/改")
+        self.assertIsNone(norelease.toc_priority_applied_at)
+
+        rows = self._get_list()["rows"]
+        self.assertEqual([x["dispatch_no"] for x in rows], ["QA-TCW-OK"])
+        self.assertTrue(rows[0]["toc_priority_matches_rank"])
+
+    # ---- 4. 空数据 / counted=0 ----
+    def test_apply_with_no_counted_rows_writes_zero_without_error(self):
+        r = self._post_apply()
+        self.assertEqual(r.status_code, 200, r.content[:400])
+        body = r.json()
+        self.assertEqual(body["counted"], 0)
+        self.assertEqual(body["written"], 0)
+        self.assertEqual(body["unchanged"], 0)
+        self.assertEqual(body["missing"], 0)
+        self.assertEqual(body["rows"], [])
+        self.assertIn("未计入", body["message"])
+
+        # 不带 body / 不带 content-type 的裸 POST 也应正常返回（不 415/400）
+        bare = self.client.post(self.APPLY)
+        self.assertEqual(bare.status_code, 200, bare.content[:300])
+        self.assertEqual(bare.json()["written"], 0)
+
+        # 只有 excluded（未放行）时也不报错、不写、不清理它的旧值
+        order = self._order("QA-TCW-SO-4")
+        wo = self._wo(order, "QA-TCW-WO-4")
+        pending = self._dispatch(wo, "QA-TCW-PENDING",
+                                 status=DispatchStatus.PENDING, released_at=None)
+        DispatchList.objects.filter(pk=pending.pk).update(toc_priority=4)
+
+        r2 = self._post_apply()
+        self.assertEqual(r2.status_code, 200, r2.content[:400])
+        body2 = r2.json()
+        self.assertEqual(body2["counted"], 0)
+        self.assertEqual(body2["written"], 0)
+        self.assertEqual(body2["excluded_untouched"], 1)
+        pending.refresh_from_db()
+        self.assertEqual(pending.toc_priority, 4)
+
+    # ---- 5. 权限 ----
+    def test_apply_requires_dispatch_write_permission(self):
+        order = self._order("QA-TCW-SO-5")
+        wo = self._wo(order, "QA-TCW-WO-5")
+        d = self._dispatch(wo, "QA-TCW-PERM", released_at=timezone.now() - timedelta(days=1))
+
+        # 只读访客：DenyReadonlyRoleWrites 先拦（POST 403），GET 仍可读
+        self.client.force_login(self.guest)
+        self.assertEqual(self.client.get(self.LIST).status_code, 200)
+        r = self._post_apply()
+        self.assertEqual(r.status_code, 403, r.content[:300])
+        d.refresh_from_db()
+        self.assertIsNone(d.toc_priority, "只读角色的 apply 不得写入")
+
+        # 已登录但无派工写权限（销售员）：403 apply_forbidden
+        self.client.force_login(self.sales)
+        self.assertEqual(self.client.get(self.LIST).status_code, 200)
+        r = self._post_apply()
+        self.assertEqual(r.status_code, 403, r.content[:300])
+        body = r.json()
+        self.assertEqual(body["code"], "apply_forbidden")
+        self.assertIsNone(body["data"])
+        self.assertIn("权限", body["message"])
+        d.refresh_from_db()
+        self.assertIsNone(d.toc_priority, "无派工写权限的账号不得写入")
+
+        # 未登录：401/403，不写入
+        self.client.logout()
+        r = self._post_apply()
+        self.assertIn(r.status_code, (401, 403))
+        d.refresh_from_db()
+        self.assertIsNone(d.toc_priority)
+
+        # 有派工写权限的计划员：200 且写入
+        self.client.force_login(self.planner)
+        r = self._post_apply()
+        self.assertEqual(r.status_code, 200, r.content[:300])
+        self.assertEqual(r.json()["written"], 1)
+        d.refresh_from_db()
+        self.assertEqual(d.toc_priority, 1)
+
+    def test_apply_respects_workshop_visibility_and_unknown_workshop(self):
+        order = self._order("QA-TCW-SO-6")
+        wo = self._wo(order, "QA-TCW-WO-6")
+        now = timezone.now()
+        d_bag = self._dispatch(wo, "QA-TCW-BAG",
+                               released_at=now - timedelta(hours=2))
+        d_flexo = self._dispatch(wo, "QA-TCW-FLEXO", workshop=Workshop.FLEXO,
+                                 released_at=now - timedelta(hours=2))
+
+        # 制袋车间主任：写别车间 → 403 workshop_not_visible，且不写任何行
+        self.client.force_login(self.bag_director)
+        r = self._post_apply({"workshop": Workshop.FLEXO})
+        self.assertEqual(r.status_code, 403, r.content[:300])
+        self.assertEqual(r.json()["code"], "workshop_not_visible")
+        d_bag.refresh_from_db()
+        d_flexo.refresh_from_db()
+        self.assertIsNone(d_bag.toc_priority)
+        self.assertIsNone(d_flexo.toc_priority)
+
+        # 不传 workshop：只算/只写自己车间，别车间不动
+        r = self._post_apply()
+        self.assertEqual(r.status_code, 200, r.content[:300])
+        body = r.json()
+        self.assertEqual(body["counted"], 1)
+        self.assertEqual(body["written"], 1)
+        self.assertEqual(body["scope"]["workshops"], [Workshop.BAG])
+        self.assertEqual(body["rows"][0]["dispatch_no"], "QA-TCW-BAG")
+        d_bag.refresh_from_db()
+        d_flexo.refresh_from_db()
+        self.assertEqual(d_bag.toc_priority, 1)
+        self.assertIsNone(d_flexo.toc_priority)
+
+        # 管理层（计划员）带 ?workshop=flexo：只写 flexo、序位在 flexo 内从 1 起
+        self.client.force_login(self.planner)
+        r = self._post_apply(params={"workshop": Workshop.FLEXO})
+        self.assertEqual(r.status_code, 200, r.content[:300])
+        body = r.json()
+        self.assertEqual(body["counted"], 1)
+        self.assertEqual(body["written"], 1)
+        self.assertEqual(body["scope"]["workshop"], Workshop.FLEXO)
+        self.assertTrue(body["scope"]["is_filtered"])
+        self.assertEqual(body["rows"][0]["dispatch_no"], "QA-TCW-FLEXO")
+        self.assertEqual(body["rows"][0]["toc_priority"], 1)
+        d_bag.refresh_from_db()
+        d_flexo.refresh_from_db()
+        self.assertEqual(d_bag.toc_priority, 1, "带 workshop 过滤时不得改别车间")
+        self.assertEqual(d_flexo.toc_priority, 1)
+
+        # 未知车间码 → 400（不当作空范围静默成功）
+        r = self._post_apply({"workshop": "no_such_shop"})
+        self.assertEqual(r.status_code, 400, r.content[:300])
+        self.assertEqual(r.json()["code"], "unknown_workshop")
+
+        # 超管可按 body workshop 指定车间
+        self.client.force_login(self.admin)
+        r = self._post_apply({"workshop": Workshop.BAG})
+        self.assertEqual(r.status_code, 200, r.content[:300])
+        self.assertEqual(r.json()["counted"], 1)
+        self.assertEqual(r.json()["written"], 0)
+        self.assertEqual(r.json()["unchanged"], 1)
+
+    # ---- 6. 手调 / 清空 ----
+    def test_manual_patch_adjusts_or_clears_toc_priority(self):
+        order = self._order("QA-TCW-SO-7")
+        wo = self._wo(order, "QA-TCW-WO-7")
+        now = timezone.now()
+        d1 = self._dispatch(wo, "QA-TCW-M1", released_at=now - timedelta(days=3))
+        d2 = self._dispatch(wo, "QA-TCW-M2", released_at=now - timedelta(hours=1))
+        self.assertEqual(self._post_apply().status_code, 200)
+        d1.refresh_from_db()
+        self.assertEqual(d1.toc_priority, 1)
+        self.assertIsNotNone(d1.toc_priority_applied_at)
+
+        url = f"/api/v1/mes/dispatches/{d1.pk}/"
+        # 手调为更大的序位：applied_at 清零（不再是 TOC 写回值）
+        r = self.client.patch(url, {"toc_priority": 5}, content_type="application/json")
+        self.assertEqual(r.status_code, 200, r.content[:300])
+        data = r.json()
+        self.assertEqual(data["toc_priority"], 5)
+        self.assertIsNone(data["toc_priority_applied_at"])
+        d1.refresh_from_db()
+        self.assertEqual(d1.toc_priority, 5)
+        self.assertIsNone(d1.toc_priority_applied_at)
+
+        rows = {x["dispatch_no"]: x for x in self._get_list()["rows"]}
+        self.assertEqual(rows["QA-TCW-M1"]["toc_priority"], 5)
+        self.assertFalse(rows["QA-TCW-M1"]["toc_priority_matches_rank"])
+        self.assertTrue(rows["QA-TCW-M2"]["toc_priority_matches_rank"])
+
+        # 清空（null）
+        r = self.client.patch(url, {"toc_priority": None}, content_type="application/json")
+        self.assertEqual(r.status_code, 200, r.content[:300])
+        self.assertIsNone(r.json()["toc_priority"])
+        d1.refresh_from_db()
+        self.assertIsNone(d1.toc_priority)
+        rows = {x["dispatch_no"]: x for x in self._get_list()["rows"]}
+        self.assertIsNone(rows["QA-TCW-M1"]["toc_priority"])
+        self.assertFalse(rows["QA-TCW-M1"]["toc_priority_matches_rank"])
+
+        # 0 / 负数不是合法序位 → 400，不写库
+        for bad in (0, -2):
+            r = self.client.patch(url, {"toc_priority": bad},
+                                  content_type="application/json")
+            self.assertEqual(r.status_code, 400, f"{bad}: {r.content[:300]}")
+        d1.refresh_from_db()
+        self.assertIsNone(d1.toc_priority)
+
+        # 再 apply：人工清空/改过的单被写回为当前 rank，applied_at 恢复
+        self.assertEqual(self._post_apply().json()["written"], 1)
+        d1.refresh_from_db()
+        d2.refresh_from_db()
+        self.assertEqual(d1.toc_priority, 1)
+        self.assertIsNotNone(d1.toc_priority_applied_at)
+        self.assertEqual(d2.toc_priority, 2)
+
+        # 不带 toc_priority 的 PATCH 不动写回值与写回时刻
+        applied_at = d1.toc_priority_applied_at
+        r = self.client.patch(url, {"remark": "只改备注"},
+                              content_type="application/json")
+        self.assertEqual(r.status_code, 200, r.content[:300])
+        d1.refresh_from_db()
+        self.assertEqual(d1.toc_priority, 1)
+        self.assertEqual(d1.toc_priority_applied_at, applied_at)
+
+    # ---- 7. 派工列表：暴露字段 + 按 toc_priority 排序 ----
+    def test_dispatch_list_exposes_and_orders_by_toc_priority(self):
+        order = self._order("QA-TCW-SO-8")
+        wo = self._wo(order, "QA-TCW-WO-8")
+        now = timezone.now()
+        d_a = self._dispatch(wo, "QA-TCW-ORD-A", released_at=now - timedelta(hours=1))
+        d_b = self._dispatch(wo, "QA-TCW-ORD-B", released_at=now - timedelta(hours=1))
+        d_c = self._dispatch(wo, "QA-TCW-ORD-C", released_at=now - timedelta(hours=1))
+        DispatchList.objects.filter(pk=d_a.pk).update(toc_priority=3)
+        DispatchList.objects.filter(pk=d_b.pk).update(toc_priority=1)
+        DispatchList.objects.filter(pk=d_c.pk).update(toc_priority=None)
+
+        self.client.force_login(self.admin)
+        r = self.client.get("/api/v1/mes/dispatches/", {"ordering": "toc_priority"})
+        self.assertEqual(r.status_code, 200, r.content[:300])
+        rows = r.json()["results"]
+        self.assertEqual([x["dispatch_no"] for x in rows],
+                         ["QA-TCW-ORD-B", "QA-TCW-ORD-A", "QA-TCW-ORD-C"],
+                         "按 toc_priority 升序（1 最先），NULL 排最后")
+        for row in rows:
+            self.assertIn("toc_priority", row)
+            self.assertIn("toc_priority_applied_at", row)
+        self.assertEqual([x["toc_priority"] for x in rows], [1, 3, None])
+
+        # 反向
+        r = self.client.get("/api/v1/mes/dispatches/", {"ordering": "-toc_priority"})
+        self.assertEqual([x["dispatch_no"] for x in r.json()["results"]],
+                         ["QA-TCW-ORD-A", "QA-TCW-ORD-B", "QA-TCW-ORD-C"])
+
+        # 不传 ordering 仍按 -id（不改既有列表顺序）
+        r = self.client.get("/api/v1/mes/dispatches/")
+        self.assertEqual([x["dispatch_no"] for x in r.json()["results"]],
+                         ["QA-TCW-ORD-C", "QA-TCW-ORD-B", "QA-TCW-ORD-A"])
