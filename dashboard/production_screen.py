@@ -93,8 +93,9 @@ TOC_FEW_MIN = 5
 # 判据取主数据而不是工序名（本项目已明令禁止按名字判断）：
 #   · `ProcessStep.operation` 指向工序类型 `QC`（质检入库）；或
 #   · `ProcessStep.work_center` 指向包装台类工作中心（机台池里一台都没有）。
-# ⚠ `operation` 当前 0/31 全空，所以实际生效的是 work_center 这一条；
-#   补齐 operation 之后两条并集自动生效，不需要回来改代码。
+# ⚠ 2026-12-16 前 `operation` 0/31 全空，实际生效的是 work_center 这一条；
+#   `mdm/0053_nonwoven_demo_routes` 之后 32/32 都已挂上 operation（QC），
+#   两条并集自动生效 —— 保留 work_center 这条兼容未挂 operation 的路线/旧数据。
 TOC_MANUAL_OPERATION_CODES = ("QC",)
 TOC_MANUAL_WORK_CENTER_CODES = ("PACK", "WC-卷筒包装台")
 
@@ -969,8 +970,8 @@ def _toc(data, now, unit_labels, data_mode_ops):
     #   · 跨路线取该节点归一化位置的**平均**，升序；均值相同按 code 升序；
     #   · 从未在路线出现的节点（正常不会有：node 全来自 ProcessStep）
     #     兜底排最后（key=2.0）、按 code 升序。
-    # ⚠ 路线工序名/车间仍是塑料薄膜袋 demo 数据（吹膜/柔印/淋膜…），与无纺布袋
-    #   业务口径不符 —— 数据修正另案，这里只按 seq 排序，不改路线数据。
+    # （2026-12-16 `mdm/0053_nonwoven_demo_routes` 起 demo 路线已改为无纺布袋工艺并挂上
+    #   Operation；这里仍只按 seq 排序，不改路线数据。原注释的"塑料薄膜袋 demo"已过期。）
     route_order = {}
     for step in steps:          # steps 已按 (route_id, seq) 排好
         key, _label = _node_of(step)

@@ -95,3 +95,31 @@ class SeedDemoRunsTests(TestCase):
             if r.operator and not r.operator.startswith('演示员工')
         ]
         self.assertEqual(bad, [], '报工人未使用演示命名：\n' + '\n'.join(bad))
+
+    def test_demo_routes_are_nonwoven_and_bound_to_operation(self):
+        """7 条 demo 路线必须是无纺布袋工艺，且每道工序都挂上 Operation。
+
+        2026-12-16 用户拍板「方案 A 根治」：demo 路线原来是塑料薄膜袋
+        （吹膜/柔印/热切…），与 Operation 主数据（制布/分切/凹印/淋膜/制袋/
+        质检入库）对不上，31 道工序 operation 全空、toc.flow 只能按车间降级。
+        `seed_demo` 是这些路线的来源 —— 它退回去，全新库就还是塑料薄膜袋。
+        """
+        from mdm.models import Operation, ProcessRoute, ProcessStep
+
+        codes = ["PR-P-BQ-003", "PR-P-BX-002", "PR-P-DD-005", "PR-P-LJ-006",
+                 "PR-P-LT-001", "PR-P-RH-004", "PR-P-ZF-007"]
+        routes = ProcessRoute.objects.filter(code__in=codes)
+        self.assertEqual(routes.count(), 7)
+        steps = ProcessStep.objects.filter(route__in=routes)
+        self.assertEqual(steps.count(), 32)
+        self.assertFalse(steps.filter(operation=None).exists(),
+                         '有工序没挂 Operation：'
+                         + str(list(steps.filter(operation=None)
+                                    .values_list('route__code', 'seq', 'name'))))
+        legal = {'FABRIC', 'SPLIT', 'PRINT', 'COATING', 'BAG', 'QC'}
+        used = set(steps.values_list('operation__code', flat=True))
+        self.assertTrue(used <= legal, f'出现非法 Operation 码：{used - legal}')
+        allowed_names = set(Operation.objects.filter(code__in=legal)
+                            .values_list('name', flat=True))
+        bad_names = set(steps.values_list('name', flat=True)) - allowed_names
+        self.assertEqual(bad_names, set(), f'仍有旧 demo 工序名：{bad_names}')

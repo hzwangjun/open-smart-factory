@@ -18,7 +18,7 @@ from common.models import UserWorkshop
 from dashboard import roles
 from mes.models import (DispatchList, QualityRecord, ReportRecord, WorkOrder)
 from mes.services import WorkOrderService
-from mdm.models import (Bom, Machine, MachineStatus, ProcessRoute,
+from mdm.models import (Bom, Machine, MachineStatus, Operation, ProcessRoute,
                         ProcessStep, Product, WorkCenter, Workshop)
 from om.models import (Customer, OrderStatus, Priority, SalesOrder,
                        Supplier)
@@ -71,68 +71,81 @@ def workshop_scope_gaps(users=None):
 
 
 # ==================== 工艺路线定义 ====================
-# 为什么要按品类差异化
-# ----------------------
-# 改造前只给 products[:3] 建了 3 条路线，而且三条的工序**完全一样**
-# （印刷 → 复合 → 制袋 → 质检包装）。这在业务上根本不成立：
-#   · 保鲜袋是无纺布/PE 单层袋，根本不需要"复合"这道工序；
-#   · 吊带吨袋是吨袋编织袋，"吹膜"就不对（吨袋是圆织+涂层）；
-#   · 连卷保鲜袋出厂就是卷筒，根本不进制袋机。
-# 一份不真实的工艺路线会直接带偏"标准工时/节拍 → 标产 → 排产"整条链，
-# 所以每个品类必须有自己的工序链。
+# 2026-12-16 用户拍板「方案 A 根治」：7 条 demo 路线从塑料薄膜袋（吹膜/柔印/热切…）
+# 改成**无纺布袋真实工艺**，并与 `Operation` 主数据（制布/分切/凹印/淋膜/制袋/
+# 质检入库）挂钩 —— 与数据迁移 `mdm/0053_nonwoven_demo_routes.py` 同一份目标表。
+# 改之前两处必须一起改：只改迁移不改 seed，重跑 seed_demo 会把路线又写回塑料薄膜袋。
+#
+# 用户确认的无纺布袋工艺（不可改）：
+#   粒子料 → 制布 → 无纺布卷料
+#   制布半成品 → 分切 → 提手卷料（提手在制袋工序使用）
+#   外采膜 → 凹印 → 凹印半成品
+#   凹印膜 + 布卷料 → 淋膜 → 制袋 → 质检入库
 #
 # 每条工序：
-#   (工序名, 车间code, 工作中心, 标准工时h, 标准节拍件/h)
+#   (工序名, 车间code, 工作中心名, 标准工时h, 标准节拍件/h, Operation码, 备注)
 # 约定：
-#   · workshop 一律用 common.enums.Workshop 的真实 code；
-#   · std_rate 是"每小时的产出量"，越靠后的工序（制袋/包装）越快；
-#   · 最后一律是「质检包装」且只有它的 qc_required=True
-#     （检验是出厂前的最后一道关，前道工序在线抽检由 IPQC 记录，不挂在路线上）。
+#   · workshop 按**工序**定：制布/分切=fabric、凹印=print、淋膜=coating、
+#     制袋/质检入库=bag；
+#   · 只有最后一道「质检入库」的 qc_required=True；
+#   · 被合并进「制袋」的子工序（热切/冲孔/缝合/提手…）写进 remark，不单独建行；
+#     合并后的制袋工时/节拍置 0 并标「工时/节拍待标定」（不编数，等 calibrate 标定）；
+#   · 1:1 改名的工序（吹膜→制布 等）沿用旧标定值。
 ROUTE_SPECS = {
-    "P-LT-001": [           # 立体阀口袋：需要淋膜做阻隔 + 冲孔做排气
-        ("吹膜", "blown",     "吹膜机组",   2.0,  6000),
-        ("淋膜", "coating",   "淋膜机组",   1.5,  7000),
-        ("柔印", "flexo",     "柔印机组",   1.5,  8000),
-        ("热切制袋", "bag",   "热切机组",   2.0, 11000),
-        ("冲孔", "bag",       "冲孔机组",   0.8, 12000),
-        ("质检包装", "bag",   "包装台",     1.0, 10000),
+    "P-BQ-003": [           # 制布 → 分切(支线) → 凹印 → 制袋 → 质检入库
+        ("制布", "fabric", "吹膜机组", 2.0, 6500, "FABRIC", ""),
+        ("分切", "fabric", None, 0.0, 0, "SPLIT",
+         "制布半成品经分切得到提手卷料；提手在制袋工序使用；工时/节拍待标定"),
+        ("凹印", "print", None, 0.0, 0, "PRINT",
+         "外采膜（白膜/镀铝膜）凹印；工时/节拍待标定"),
+        ("制袋", "bag", "分切机组", 0.0, 0, "BAG",
+         "并入：分切制袋；工时/节拍待标定"),
+        ("质检入库", "bag", "包装台", 0.6, 15000, "QC", ""),
     ],
-    "P-BX-002": [           # 背心购物袋：最简单的一体袋，柔印 + 热切
-        ("吹膜", "blown",     "吹膜机组",   2.0,  6000),
-        ("柔印", "flexo",     "柔印机组",   1.5,  8000),
-        ("热切背心", "bag",   "热切机组",   1.8, 12000),
-        ("质检包装", "bag",   "包装台",     0.8, 15000),
+    "P-BX-002": [           # 制布 → 凹印 → 制袋 → 质检入库
+        ("制布", "fabric", "吹膜机组", 2.0, 6000, "FABRIC", ""),
+        ("凹印", "print", "柔印机组", 1.5, 8000, "PRINT", ""),
+        ("制袋", "bag", "热切机组", 0.0, 0, "BAG",
+         "并入：热切背心；工时/节拍待标定"),
+        ("质检入库", "bag", "包装台", 0.8, 15000, "QC", ""),
     ],
-    "P-BQ-003": [           # 保鲜袋：PE 单层，切断成袋即可，不需要复合
-        ("吹膜", "blown",     "吹膜机组",   2.0,  6500),
-        ("分切制袋", "bag",   "分切机组",   1.5, 14000),
-        ("质检包装", "bag",   "包装台",     0.6, 15000),
+    "P-DD-005": [           # 制布 → 凹印 → 淋膜 → 制袋 → 质检入库
+        ("制布", "fabric", "吹膜机组", 2.5, 5500, "FABRIC", ""),
+        ("凹印", "print", "印刷机组", 1.5, 7000, "PRINT", ""),
+        ("淋膜", "coating", "淋膜机组", 2.0, 6000, "COATING", ""),
+        ("制袋", "bag", "提手机", 0.0, 0, "BAG",
+         "并入：提手缝合（提手料见 BOM）；工时/节拍待标定"),
+        ("质检入库", "bag", "包装台", 1.2, 5000, "QC", ""),
     ],
-    "P-RH-004": [           # 复合手提袋：必须有复合（承重），再印刷 + 缝合
-        ("吹膜", "blown",     "吹膜机组",   2.0,  6000),
-        ("复合", "composite", "复合机组",   1.2,  6000),
-        ("印刷", "print",     "印刷机组",   1.5,  7500),
-        ("缝合制袋", "bag",   "缝合机组",   2.5,  9000),
-        ("质检包装", "bag",   "包装台",     1.0,  9500),
+    "P-LJ-006": [           # 制布 → 制袋 → 质检入库
+        ("制布", "fabric", "吹膜机组", 2.0, 6500, "FABRIC", ""),
+        ("制袋", "bag", "分切卷筒机", 0.0, 0, "BAG",
+         "并入：分切卷筒；工时/节拍待标定"),
+        ("质检入库", "bag", "卷筒包装台", 0.5, 15000, "QC", ""),
     ],
-    "P-DD-005": [           # 吊带吨袋：吨袋强度要求高，必须淋膜 + 提手缝合
-        ("吹膜", "blown",     "吹膜机组",   2.5,  5500),
-        ("淋膜", "coating",   "淋膜机组",   2.0,  6000),
-        ("印刷", "print",     "印刷机组",   1.5,  7000),
-        ("提手缝合", "bag",   "提手机",     3.0,  5000),
-        ("质检包装", "bag",   "包装台",     1.2,  5000),
+    "P-LT-001": [           # 制布 → 凹印 → 淋膜 → 制袋 → 质检入库
+        ("制布", "fabric", "吹膜机组", 2.0, 6000, "FABRIC", ""),
+        ("凹印", "print", "柔印机组", 1.5, 8000, "PRINT", ""),
+        ("淋膜", "coating", "淋膜机组", 1.5, 7000, "COATING", ""),
+        ("制袋", "bag", "热切机组", 0.0, 0, "BAG",
+         "并入：热切制袋、冲孔；工时/节拍待标定"),
+        ("质检入库", "bag", "包装台", 1.0, 10000, "QC", ""),
     ],
-    "P-LJ-006": [           # 连卷保鲜袋：只分切卷筒，不进制袋
-        ("吹膜", "blown",     "吹膜机组",   2.0,  6500),
-        ("分切卷筒", "bag",   "分切卷筒机", 1.2, 12000),
-        ("质检包装", "bag",   "卷筒包装台", 0.5, 15000),
+    "P-RH-004": [           # 制布 → 凹印 → 淋膜 → 制袋 → 质检入库
+        ("制布", "fabric", "吹膜机组", 2.0, 6000, "FABRIC", ""),
+        ("凹印", "print", "印刷机组", 1.5, 7500, "PRINT", ""),
+        ("淋膜", "coating", "复合机组", 1.2, 6000, "COATING", ""),
+        ("制袋", "bag", "缝合机组", 0.0, 0, "BAG",
+         "并入：缝合制袋；工时/节拍待标定"),
+        ("质检入库", "bag", "包装台", 1.0, 9500, "QC", ""),
     ],
-    "P-ZF-007": [           # 自封骨袋：先柔印（袋面图案）再淋膜（自封口）
-        ("吹膜", "blown",     "吹膜机组",   2.0,  6200),
-        ("柔印", "flexo",     "柔印机组",   1.5,  8000),
-        ("淋膜", "coating",   "淋膜机组",   1.3,  7000),
-        ("切袋封口", "bag",   "切袋机组",   2.0, 12000),
-        ("质检包装", "bag",   "包装台",     0.8, 15000),
+    "P-ZF-007": [           # 制布 → 凹印 → 淋膜 → 制袋 → 质检入库
+        ("制布", "fabric", "吹膜机组", 2.0, 6200, "FABRIC", ""),
+        ("凹印", "print", "柔印机组", 1.5, 8000, "PRINT", ""),
+        ("淋膜", "coating", "淋膜机组", 1.3, 7000, "COATING", ""),
+        ("制袋", "bag", "切袋机组", 0.0, 0, "BAG",
+         "并入：切袋封口；工时/节拍待标定"),
+        ("质检入库", "bag", "包装台", 0.8, 15000, "QC", ""),
     ],
 }
 
@@ -207,10 +220,9 @@ class Command(BaseCommand):
         """
         spec = ROUTE_SPECS.get(product.code)
         if not spec:
-            # 没有定义的品类：仍建一条只有质检包装的最小路线，
+            # 没有定义的品类：仍建一条只有质检入库的最小路线，
             # 保证"每个产品都有路线"这条业务底线不破。
-            spec = [("质检包装", product.workshop or "bag",
-                     "包装台", 0.8, 12000)]
+            spec = [("质检入库", "bag", "包装台", 0.8, 12000, "QC", "")]
 
         route, _ = ProcessRoute.objects.get_or_create(
             code=f"PR-{product.code}",
@@ -219,18 +231,27 @@ class Command(BaseCommand):
                       "remark": f"{product.name}的默认生产工艺路线"})
 
         last = len(spec)
-        for seq, (nm, w, wc, sh, rate) in enumerate(spec, start=1):
+        op_by_code = {o.code: o for o in Operation.objects.all()}
+        for seq, (nm, w, wc, sh, rate, op_code, rm) in enumerate(spec, start=1):
+            op = op_by_code.get(op_code)
+            if op is None:
+                raise CommandError(
+                    f"工序主数据缺少 {op_code}（{nm}）—— 先跑 migrate 建 Operation")
             # work_center 2026-11-20 起是 FK：按名字取/建主数据，不把字符串
             # 直接赋给 FK（那会写成非法 pk）。seed 里的机组名（热切/冲孔等）
             # 可能比迁移初值表多，get_or_create 自动补齐，幂等。
-            center, _ = WorkCenter.objects.get_or_create(
-                name=wc, defaults={"code": f"WC-{wc}"})
+            # 2026-12-16 起个别新工序（如 BQ-003 的凹印）不指定工作中心 → None。
+            center = None
+            if wc:
+                center, _ = WorkCenter.objects.get_or_create(
+                    name=wc, defaults={"code": f"WC-{wc}"})
             ProcessStep.objects.update_or_create(
                 route=route, seq=seq,
                 defaults={"name": nm, "workshop": w, "work_center": center,
                           "std_hours": sh, "std_rate": rate,
-                          # 只有最后一道「质检包装」需质检
-                          "qc_required": (seq == last and nm == "质检包装")})
+                          "operation": op, "remark": rm,
+                          # 只有最后一道「质检入库」需质检
+                          "qc_required": (seq == last and op_code == "QC")})
         # 删掉超出新工序数的旧行（路线缩短时的残留）
         route.steps.filter(seq__gt=last).delete()
         return route
