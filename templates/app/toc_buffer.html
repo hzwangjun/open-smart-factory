@@ -1,0 +1,167 @@
+{% load static %}
+{% comment %}
+  按单缓冲 PB（TOC M2a）—— 独立只读页（/app/toc-buffer/）
+  ==========================================================================
+  数据来源：GET /api/v1/dashboard/toc-buffer（可选 ?workshop=车间码）。
+  口径唯一来源是接口响应 meta：formula / time_basis_note / unit_note / basis；
+  页面不重写业务口径、不自己算方向或颜色，只按后端下发的
+  color / is_red / priority_rank / red_ratio_status 如实渲染。
+
+  展示纪律（与生产总览 / 报表同一套）：
+    · 空态是常态（当前库里 counted=0）：没有可计数单时显示
+      「当前没有可计数的单」+ 排除原因分组（可展开看派工单号），
+      不拿 0 冒充数据；
+    · penetration 为 null 显示「—」，绝不显示 0；
+    · red_ratio 为 null 显示「—」，按 red_ratio_status 四档标注；
+    · red_reason_available=false 时如实显示「红单原因码暂无」，不编原因。
+
+  复用 app.css 共用组件：page-hd / panel / panel-hd / desc-list / stat-grid /
+  stat / tbl / badge / empty / banner / seg / seg-btn；页面私有类 tcb-*
+  只定义在 static/css/toc_buffer.css（作用域 #tocBufferPage），不进 app.css。
+
+  本页没有可编辑控件（筛选是按钮组，不是 input/select），所以不涉及
+  保存信号；所有输出用 textContent，不拼 innerHTML。
+{% endcomment %}
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+{% include "app/_theme_boot.html" with key="mesMode" %}
+<meta name="csrf-token" content="{{ csrf_token }}">
+<title>按单缓冲 PB · TOC</title>
+<link rel="icon" href="{% static 'img/icon-mes.svg' %}?v={{ STATIC_VERSION }}">
+<link rel="stylesheet" href="{% static 'vendor/material-symbols/styles.css' %}?v={{ STATIC_VERSION }}">
+<link rel="stylesheet" href="{% static 'mes_theme.css' %}?v={{ STATIC_VERSION }}">
+<link rel="stylesheet" href="{% static 'css/fonts.css' %}?v={{ STATIC_VERSION }}-noto1">
+{% comment %} 顺序不能改：open_shared.css 提供 --ui-* token 的权威定义，app.css 依赖它。 {% endcomment %}
+<link rel="stylesheet" href="{% static 'css/open_shared.css' %}?v={{ STATIC_VERSION }}">
+<link rel="stylesheet" href="{% static 'css/app.css' %}?v={{ STATIC_VERSION }}">
+<link rel="stylesheet" href="{% static 'css/toc_buffer.css' %}?v={{ STATIC_VERSION }}">
+<style>
+  /* 独立页外壳专用：撑满视口。配色与字号仍来自 mes_theme.css / app.css。 */
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--text); }
+</style>
+</head>
+<body>
+<div id="tocBufferPage">
+  <div class="tcb-wrap">
+
+    <!-- ================= 页头：标题 / 范围徽标 / 数据时刻 / 刷新 ================= -->
+    <div class="page-hd">
+      <div class="tcb-hd-main">
+        <a class="tcb-back" href="/app/">
+          <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>作业台
+        </a>
+        <h1>按单缓冲 PB <span class="badge mute" id="tcbScopeBadge">范围 —</span></h1>
+        <p class="page-hd-sub">TOC 约束理论 · 按单生产缓冲（S-DBR）· 以派工单为「单」</p>
+      </div>
+      <div class="page-hd-act">
+        <span class="tcb-asof" id="tcbAsOf">数据时刻 —</span>
+        <button type="button" class="btn" id="tcbRefresh">
+          <span class="material-symbols-outlined" aria-hidden="true">refresh</span>刷新
+        </button>
+      </div>
+    </div>
+
+    <!-- ================= 车间筛选（选项由响应 meta.scope 下发） ================= -->
+    <div class="tcb-filter" id="tcbFilter" hidden>
+      <span class="tcb-filter-label">车间</span>
+      <div class="seg" id="tcbWorkshops" role="group" aria-label="按车间筛选"></div>
+    </div>
+
+    <!-- ================= 常驻错误条（接口失败不清屏） ================= -->
+    <div class="banner err" id="tcbError" role="alert" hidden>
+      <span class="material-symbols-outlined" aria-hidden="true">error</span>
+      <span id="tcbErrorText"></span>
+    </div>
+
+    <div class="empty sm" id="tcbLoading"><p>正在加载按单缓冲数据…</p></div>
+
+    <!-- ================= 口径与公式（逐字取响应 meta） ================= -->
+    <section class="panel" id="tcbMetaPanel" hidden>
+      <div class="panel-hd">
+        <h3>口径与公式</h3>
+        <span class="tcb-hd-note">口径由接口下发，本页不另写</span>
+      </div>
+      <div class="tcb-pad tcb-meta">
+        <dl class="desc-list" id="tcbMeta"></dl>
+      </div>
+    </section>
+
+    <!-- ================= 汇总：颜色计数 + 红单占比 + 阈值 ================= -->
+    <section class="panel" id="tcbSummaryPanel" hidden>
+      <div class="panel-hd">
+        <h3>汇总</h3>
+        <span class="tcb-hd-note" id="tcbThresholds"></span>
+      </div>
+      <div class="tcb-pad">
+        <div class="stat-grid tcb-stats" id="tcbStats"></div>
+      </div>
+    </section>
+
+    <!-- ================= 空态：没有可计数的单 ================= -->
+    <section class="panel" id="tcbEmptyPanel" hidden>
+      <div class="panel-hd">
+        <h3>空态 · 当前没有可计数的单</h3>
+      </div>
+      <div class="empty">
+        <span class="material-symbols-outlined" aria-hidden="true">inbox</span>
+        <h3>当前没有可计数的单</h3>
+        <p id="tcbEmptyNote"></p>
+        <ul class="tcb-gaps" id="tcbGaps"></ul>
+      </div>
+    </section>
+
+    <!-- ================= 排除原因分组：完成 / 缺交期 / 未放行 ================= -->
+    <section class="panel" id="tcbExcludedPanel" hidden>
+      <div class="panel-hd">
+        <h3>排除原因分组（未计入的派工单）</h3>
+        <span class="tcb-hd-note" id="tcbExcludedNote"></span>
+      </div>
+      <div class="tcb-pad">
+        <div class="tcb-ex" id="tcbExcluded"></div>
+      </div>
+    </section>
+
+    <!-- ================= 优先序列（有数据时） ================= -->
+    <section class="panel" id="tcbRowsPanel" hidden>
+      <div class="panel-hd">
+        <h3>优先序列</h3>
+        <span class="tcb-hd-note" id="tcbRowsNote"></span>
+      </div>
+      <div class="tbl-wrap">
+        <table class="tbl" aria-label="按单缓冲明细">
+          <thead>
+            <tr>
+              <th class="r tw-56">优先序</th>
+              <th class="tw-150">派工单号</th>
+              <th class="tw-150">工单</th>
+              <th class="tw-130">销售订单</th>
+              <th class="tw-110">车间</th>
+              <th class="tw-110">交期</th>
+              <th class="tw-150">放行时刻</th>
+              <th class="r tw-90">PB(h)</th>
+              <th class="r tw-90">剩余(h)</th>
+              <th class="tw-110">穿透</th>
+              <th class="tw-90">颜色</th>
+            </tr>
+          </thead>
+          <tbody id="tcbRows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ================= 末尾说明：红单原因码暂无（如实展示） ================= -->
+    <div class="banner mute tcb-reason" id="tcbReasonBanner" hidden>
+      <span class="material-symbols-outlined" aria-hidden="true">info</span>
+      <span id="tcbReasonText"></span>
+    </div>
+
+  </div>
+</div>
+<script defer src="{% static 'js/toc_buffer.js' %}?v={{ STATIC_VERSION }}"></script>
+<script src="{% static 'js/fonts_ready.js' %}?v={{ STATIC_VERSION }}"></script>
+</body>
+</html>

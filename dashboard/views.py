@@ -516,6 +516,18 @@ def production_screen_page(request):
     return render(request, "app/production_screen.html")
 
 
+def toc_buffer_page(request):
+    """按单缓冲 PB（TOC M2a）—— 独立只读页（/app/toc-buffer/）。
+
+    与 production_screen_page 同一套：不 extends base.html，未登录 302 带 next。
+    页面只消费 GET /api/v1/dashboard/toc-buffer：口径、阈值、颜色、优先序
+    全部由后端下发，前端不重算、不补口径。
+    """
+    if not request.user.is_authenticated:
+        return redirect(f"/login/?next={request.path}")
+    return render(request, "app/toc_buffer.html")
+
+
 def components_demo_page(request):
     """组件库（独立页，开发与设计参考用，不是业务页面）。
 

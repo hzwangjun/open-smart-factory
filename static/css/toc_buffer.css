@@ -1,0 +1,246 @@
+/* 按单缓冲 PB（TOC M2a）页面样式
+   ==========================================================================
+   作用域：#tocBufferPage（独立页 /app/toc-buffer/；私有类一律 tcb- 前缀）。
+   只写共用组件没有的东西，其余全部复用 app.css：
+     .page-hd / .panel / .panel-hd / .desc-list / .stat-grid / .stat /
+     .tbl / .badge / .empty / .banner / .seg / .seg-btn
+
+   三条硬约束（docs/ui_spec.md §2 / §4 / §5）：
+     1) 颜色只用 token（--ok / --warn / --danger / --text / --panel …），不写死 hex；
+     2) 字号只取 7 档（11/12/13/14/16/20/28），圆角只取 4/6/8/999px，
+        间距只取 4/8/12/16/20/24；
+     3) 不写过渡/动画（本页不需要，也不进动效台账）。
+   ========================================================================== */
+
+#tocBufferPage {
+  min-height: 100%;
+  padding: 24px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.55;
+  font-family: inherit;
+  -webkit-font-smoothing: antialiased;
+}
+#tocBufferPage * { box-sizing: border-box; }
+
+/* 好多块用 hidden 属性切换：必须真的隐藏（.banner/.tcb-filter 有 display:flex） */
+#tocBufferPage [hidden] { display: none !important; }
+
+#tocBufferPage .tcb-wrap {
+  max-width: 1440px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* ---------- 页头 ---------- */
+#tocBufferPage .page-hd { margin-bottom: 0; }
+#tocBufferPage .page-hd h1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#tocBufferPage .tcb-hd-main { min-width: 0; }
+#tocBufferPage .tcb-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 8px;
+  width: fit-content;
+  font-size: 12px;
+  line-height: 1.2;
+  color: var(--text-3);
+  text-decoration: none;
+}
+#tocBufferPage .tcb-back .material-symbols-outlined { font-size: 16px; }
+#tocBufferPage .tcb-back:hover { color: var(--accent); }
+#tocBufferPage .tcb-back:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+#tocBufferPage .tcb-asof {
+  font-size: 12px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ---------- 车间筛选（复用 .seg / .seg-btn，只排一行） ---------- */
+#tocBufferPage .tcb-filter {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+#tocBufferPage .tcb-filter-label {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+/* ---------- 面板内边距与小字 ---------- */
+#tocBufferPage .tcb-pad { padding: 16px; }
+#tocBufferPage .tcb-hd-note {
+  margin-left: auto;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-3);
+  text-align: right;
+}
+
+/* ---------- 口径列表：单列（长句公式不挤成多列） ---------- */
+#tocBufferPage .tcb-meta .desc-list {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+/* ---------- 汇总卡：badge 标签在 .stat-k 里对齐 ---------- */
+#tocBufferPage .tcb-stat-k {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-height: 24px;
+}
+#tocBufferPage .tcb-stats .stat-s { line-height: 1.5; }
+
+/* ---------- 空态：原因说明 + 缺口清单 ---------- */
+#tocBufferPage .empty p {
+  margin-top: 4px;
+  color: var(--text-2);
+  line-height: 1.6;
+}
+#tocBufferPage .tcb-gaps {
+  list-style: none;
+  margin: 12px auto 0;
+  padding: 0;
+  max-width: 760px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+#tocBufferPage .tcb-gaps li {
+  position: relative;
+  padding-left: 16px;
+}
+#tocBufferPage .tcb-gaps li::before {
+  content: "·";
+  position: absolute;
+  left: 4px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+
+/* ---------- 排除原因分组（details/summary，原生可展开） ---------- */
+#tocBufferPage .tcb-ex {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#tocBufferPage .tcb-ex-group {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  overflow: hidden;
+}
+#tocBufferPage .tcb-ex-sum {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  list-style: none;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--text);
+}
+#tocBufferPage .tcb-ex-sum::-webkit-details-marker { display: none; }
+#tocBufferPage .tcb-ex-sum:hover { background: var(--panel-hover); }
+#tocBufferPage .tcb-ex-sum:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+#tocBufferPage .tcb-ex-reason { font-weight: 600; }
+#tocBufferPage .tcb-ex-chev {
+  margin-left: auto;
+  font-size: 20px;
+  color: var(--text-3);
+  display: inline-flex;
+}
+#tocBufferPage .tcb-ex-group[open] .tcb-ex-chev { transform: rotate(180deg); }
+#tocBufferPage .tcb-ex-body {
+  padding: 8px 12px 12px;
+  border-top: 1px solid var(--line);
+  background: var(--panel-2);
+}
+#tocBufferPage .tcb-ex-items {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 4px 12px;
+}
+#tocBufferPage .tcb-ex-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+#tocBufferPage .tcb-ex-no {
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  word-break: break-all;
+}
+#tocBufferPage .tcb-ex-wo {
+  font-size: 12px;
+  color: var(--text-3);
+  word-break: break-all;
+}
+#tocBufferPage .tcb-ex-none {
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+/* ---------- 优先序列表格 ---------- */
+#tocBufferPage .tbl td { vertical-align: top; }
+#tocBufferPage .tcb-cell-note {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--text-2);
+  white-space: normal;
+}
+#tocBufferPage .tbl td.tcb-mono {
+  font-variant-numeric: tabular-nums;
+  word-break: break-all;
+}
+
+/* ---------- 颜色 = 黑：复用 .badge 形状，色值走 --text / --panel ---------- */
+#tocBufferPage .badge.tcb-black {
+  background: var(--text);
+  color: var(--panel);
+}
+
+/* ---------- 末尾说明条（红单原因码暂无） ---------- */
+#tocBufferPage .tcb-reason {
+  align-items: flex-start;
+  font-size: 13px;
+  line-height: 1.55;
+}
+#tocBufferPage .tcb-reason .material-symbols-outlined { margin-top: 2px; }
+
+@media (max-width: 900px) {
+  #tocBufferPage { padding: 16px; }
+}

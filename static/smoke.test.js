@@ -16315,8 +16315,10 @@ function routesApp() {
     const tplFiles = fs.readdirSync(tplDir).filter((f) => /\.html$/.test(f)).sort();
     /* 全量锚点：数字跟着实际模板数走。新增模板时这里必须同步 +
        否则“路径写错扫到 0 个”也会全过 —— 这行就是防那个的。 */
-    /* 36 → 34（2026-11-20 删掉 ops_analytics.html 与 _ops_analytics_body.html）。 */
-    ok(tplFiles.length === 34,
+    /* 36 → 34（2026-11-20 删掉 ops_analytics.html 与 _ops_analytics_body.html）。
+       34 → 35（2026-12-16 新增 toc_buffer.html：TOC M2a 按单缓冲独立页，
+       无可编辑控件，非可编辑页）。 */
+    ok(tplFiles.length === 35,
        "B1-0 扫到 templates/app/ 下 " + tplFiles.length + " 个模板（全量锚点）");
 
     /* 可编辑页 = 含输入控件或双向绑定；信号 = §3.6 三类载体（含 :222 的顶部 banner）。
