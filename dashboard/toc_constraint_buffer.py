@@ -17,6 +17,9 @@
 ============================================================
 - **只针对主约束**（`TocConstraint.is_primary=True`，DB 保证至多一条且只能是生效档案）。
   没有主约束 → `available=false` + reason，**不拿全厂在制、队列最长或任何代理顶替**。
+  **非产能约束**（`constraint_type != capacity`，即投料/政策/市场）→ 同样
+  `available=false` + reason（不适用），仍回 `constraint` 档案信息，但不给 rows/数字；
+  「在制工时 ÷ 缓冲工时」是产能口径，不套用也不留「算出来了但可能有偏差」的 caveat。
 - 主约束对象（`object_type` / `object_ref`）→ 找相关派工单：
     · machine：`object_ref == Machine.code`，再取该车间派给这台机台的派工单；
       `Machine.code` 找不到 → 对象未解析，计数一律 null（不是 0）。
@@ -373,21 +376,40 @@ def build_payload(workshop_filter=None, now=None):
             "rows": [],
         }
 
+    cinfo = constraint_snapshot(primary, now)
+    if primary.constraint_type != TocConstraintType.CAPACITY:
+        # 非产能约束（投料/政策/市场）：约束前缓冲的「在制标准工时 ÷ 缓冲标准工时」
+        # 是产能口径，套用属用错口径 → 直接不适用，不返回任何 rows / 计算数字，
+        # 也不留「算出来了但可能有偏差」的 caveat（那会被误读成已算）。
+        reason = (
+            f"约束类型为「{primary.get_constraint_type_display()}」"
+            f"（{primary.constraint_type}，非产能约束）；"
+            "约束前缓冲（在制标准工时 ÷ 缓冲标准工时）是产能口径，不适用，"
+            "不计算、不编数。")
+        summary = _summary_skeleton()
+        summary["data_gaps"] = [
+            reason,
+            "非产能约束不做约束前在制/缓冲消耗计算；如需负荷类口径请另按"
+            "投料/政策/市场约束的规划实现",
+        ]
+        return {
+            "as_of": _iso(now),
+            "available": False,
+            "reason": reason,
+            "constraint": cinfo,
+            "meta": meta,
+            "summary": summary,
+            "rows": [],
+        }
+
     buffer_hours = float(primary.buffer_hours)
     rows, resolved, mapping_text = _load_related(primary)
-    extra_gaps = []
-    if primary.constraint_type != TocConstraintType.CAPACITY:
-        extra_gaps.append(
-            f"主约束类型为「{primary.get_constraint_type_display()}」，不是产能约束；"
-            "M2b 约束前时间缓冲按产能约束口径定义，以下对象匹配结果仅如实列出、"
-            "口径是否适用待业务确认")
-    summary = evaluate_related(rows, resolved, buffer_hours, mapping_text,
-                               extra_gaps=extra_gaps)
+    summary = evaluate_related(rows, resolved, buffer_hours, mapping_text)
     return {
         "as_of": _iso(now),
         "available": True,
         "reason": None,
-        "constraint": constraint_snapshot(primary, now),
+        "constraint": cinfo,
         "meta": meta,
         "summary": summary,
         "rows": rows if resolved else [],

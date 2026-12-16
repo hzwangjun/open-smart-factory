@@ -347,13 +347,39 @@ class M2bResolutionTests(M2bBase):
         for row in body["rows"]:
             self.assertIsNone(row["wait_hours"])
 
-    def test_non_capacity_constraint_type_adds_caveat_gap(self):
-        self._primary(constraint_type=TocConstraintType.FEEDING)
-        self._dispatch("QA-M2B-F1", plan_qty="24", done_qty="0")
-        body = self._get()
-        self.assertIs(body["available"], True)
-        self.assertTrue(any("不是产能约束" in g
-                            for g in body["summary"]["data_gaps"]))
+    def test_non_capacity_constraint_types_are_not_applicable_no_numbers(self):
+        """feeding / policy / market：约束前缓冲是产能口径 → 直接不适用，无 rows/数字。"""
+        cases = (
+            (TocConstraintType.FEEDING, "投料"),
+            (TocConstraintType.POLICY, "政策"),
+            (TocConstraintType.MARKET, "市场"),
+        )
+        for i, (ctype, label) in enumerate(cases):
+            with self.subTest(constraint_type=ctype):
+                TocConstraint.objects.filter(is_primary=True).update(
+                    is_primary=False)
+                c = self._primary(constraint_type=ctype)
+                # 即使挂着真实待开工派工单，也绝不计算/返回数字
+                self._dispatch(f"QA-M2B-NC-{i}", plan_qty="24", done_qty="0")
+                body = self._get()
+                self.assertIs(body["available"], False)
+                self.assertIn("非产能约束", body["reason"])
+                self.assertIn("不适用", body["reason"])
+                self.assertIn(label, body["reason"])
+                # 仍回主约束档案信息（字段名 constraint，含 constraint_type）
+                self.assertIsNotNone(body["constraint"])
+                self.assertEqual(body["constraint"]["id"], c.id)
+                self.assertEqual(body["constraint"]["constraint_type"], ctype)
+                # 不回 rows / 任何计算数字
+                self.assertEqual(body["rows"], [])
+                s = body["summary"]
+                self.assertIs(s["has_data"], False)
+                for key in _NULL_COUNT_KEYS:
+                    self.assertIsNone(s.get(key),
+                                      f"非产能约束 {key} 必须是 null")
+                self.assertIsNone(s["buffer_hours"])
+                self.assertIsNone(s["computable_wip_hours"])
+                self.assertTrue(any("不适用" in g for g in s["data_gaps"]))
 
 
 class EvaluateRelatedBoundaryTests(SimpleTestCase):
