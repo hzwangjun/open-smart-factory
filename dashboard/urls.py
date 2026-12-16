@@ -16,6 +16,8 @@ from dashboard import views as dash
 from dashboard import charts as charts
 from dashboard import reports as reports
 from dashboard import toc_buffer
+from dashboard import toc_constraint_buffer
+from dashboard import toc_rope_a2
 
 
 def root_redirect(request):
@@ -104,6 +106,19 @@ urlpatterns = [
          name="toc-buffer-apply"),
     path("api/v1/dashboard/toc-buffer/apply/", toc_buffer.toc_buffer_apply,
          name="toc-buffer-apply-slash"),
+    # TOC M2b 约束前缓冲（经典 DBR，P1）：只读；空态如实 available=false。
+    # 规范路径无尾斜杠，同时接受尾斜杠（与 toc-buffer 同风格）。
+    path("api/v1/dashboard/toc-constraint-buffer",
+         toc_constraint_buffer.toc_constraint_buffer,
+         name="toc-constraint-buffer"),
+    path("api/v1/dashboard/toc-constraint-buffer/",
+         toc_constraint_buffer.toc_constraint_buffer,
+         name="toc-constraint-buffer-slash"),
+    # TOC 绳 A2 负荷锚（P2）：如实空态占位接口；当前恒 available=false，不给数字。
+    path("api/v1/dashboard/toc-rope-a2", toc_rope_a2.toc_rope_a2,
+         name="toc-rope-a2"),
+    path("api/v1/dashboard/toc-rope-a2/", toc_rope_a2.toc_rope_a2,
+         name="toc-rope-a2-slash"),
     path("api/v1/dashboard/charts/production-trend",
          charts.production_trend, name="chart-production-trend"),
     path("api/v1/dashboard/charts/workshop-achievement",
