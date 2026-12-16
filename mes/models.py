@@ -884,6 +884,12 @@ class DispatchList(TimestampMixin, OperatorMixin):
         # 从未派过工、或撤回后已重置 released_at 的单 —— 所以这里写 now
         # 就是"最近一次确认派工"的时刻，不是任何代理值。
         self.released_at = timezone.now()
+        # 绳 A1 交期锚（首版只提示不硬拦）：放行时刻写完后立刻检查是否早于
+        # 「承诺交期 − PB」。结果只挂在实例上供 HTTP 层放进响应（_rope_a1_result），
+        # 不改 assign() 的返回/异常语义 —— 报工自动补齐、批量派工忽略返回值，照常工作。
+        # 无 PB 参数时结果为 pb_missing，不提示也不拦（不编阈值）。
+        from mes.toc_rope import evaluate_dispatch
+        self._rope_a1_result = evaluate_dispatch(self, release_at=self.released_at)
 
     def claim(self, operator_name=""):
         """机台/班组认领（已派工 → 执行中），记实际开始时间。
@@ -1854,3 +1860,69 @@ class ProductionReceiptClaim(models.Model):
         verbose_name_plural = verbose_name
         indexes = [models.Index(fields=["work_order", "dispatch"], name="mes_receipt_claim_source_idx")]
         constraints = [models.CheckConstraint(condition=(models.Q(inbound_line__isnull=False, transfer_line__isnull=True) | models.Q(inbound_line__isnull=True, transfer_line__isnull=False)), name="mes_receipt_claim_one_line")]
+
+
+class TocPbSource(models.TextChoices):
+    """TOC 绳 A1 用 PB 参数的来源（规划 §3 M2a：初值取该路线实测周期中位数）。"""
+
+    ROUTE_MEDIAN_3M = "route_median_3m", "路线近 3 个月实测周期中位数"
+    GLOBAL_DEFAULT = "global_default", "全局默认（业务设定）"
+    MANUAL = "manual", "人工设定"
+
+
+class TocPbParameter(models.Model):
+    """TOC 绳 A1（交期锚）用的 PB 参数 —— 每条路线至多一条 + 至多一条全局默认。
+
+    为什么单独一张小表，而不是复用 `dashboard/toc_buffer.py` 的 PB：
+      · M2a 的 PB = 「承诺交期 − 放行时刻」，是**放行之后**才有的实际值；
+      · 绳 A1 要的是**放行之前**的阈值：放行日 = 承诺交期 − PB。
+        两者不是同一个量，拿事后值当事前阈值会永远算不出放行日。
+      所以 PB 阈值单独配置：优先该工单所属路线，无则回落全局默认。
+      规划要求按路线分层（初值 = 该路线近 3 个月实际「放行→完工」周期中位数），
+      当前库里没有 3 个月历史 —— **表里没数据 = 没配 PB**，绳 A1 未生效，
+      不提示也不拦，绝不编一个默认阈值（toc_metrics_framework §0）。
+    """
+
+    route = models.OneToOneField(
+        "mdm.ProcessRoute", null=True, blank=True,
+        on_delete=models.CASCADE, related_name="toc_pb_parameter",
+        verbose_name="工艺路线",
+        help_text="空 = 全局默认（有且仅有一条）")
+    is_global = models.BooleanField(
+        "全局默认", default=False,
+        help_text="True = 所有未单独配置路线的工单都回落到这一条")
+    pb_hours = models.DecimalField(
+        "PB（小时）", max_digits=8, decimal_places=2,
+        help_text="生产缓冲时长（自然小时，1 天 = 24 小时）")
+    source = models.CharField(
+        "来源", max_length=32, choices=TocPbSource.choices,
+        default=TocPbSource.MANUAL)
+    set_at = models.DateTimeField("设定时间", default=timezone.now)
+    remark = models.CharField("说明", max_length=256, blank=True)
+    created_by = models.ForeignKey(
+        "auth.User", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="+", verbose_name="设定人")
+
+    class Meta:
+        verbose_name = "TOC 生产缓冲（PB）参数"
+        verbose_name_plural = verbose_name
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(pb_hours__gt=0),
+                name="mes_tocpbparam_pb_hours_positive"),
+            # 路线参数挂路线；全局参数不挂路线。缺了这条会出现
+            # "is_global=True 却绑了某条路线"这种说不清归谁的行。
+            models.CheckConstraint(
+                condition=(models.Q(is_global=True, route__isnull=True)
+                           | models.Q(is_global=False, route__isnull=False)),
+                name="mes_tocpbparam_scope_matches_route"),
+            # 全局默认只能有一条：两条时"回落哪个"取决于查询顺序 = 静默随机。
+            models.UniqueConstraint(
+                fields=["is_global"], condition=models.Q(is_global=True),
+                name="mes_tocpbparam_one_global"),
+        ]
+
+    def __str__(self):
+        scope = "全局" if self.is_global else (
+            self.route.code if self.route_id else "?")
+        return f"{scope} PB={self.pb_hours}h"

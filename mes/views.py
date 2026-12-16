@@ -691,7 +691,30 @@ class DispatchListViewSet(viewsets.ModelViewSet):
             # 用户完全不知道自己该先做什么（比如先把暂停的派工单恢复）。
             return Response({"detail": str(e)}, status=400)
         obj.refresh_from_db()
-        return Response(self.get_serializer(obj).data)
+        data = self.get_serializer(obj).data
+        # 绳 A1（首版只提示不硬拦）：confirm 派工时 assign() 把检查结果挂在实例上，
+        # 这里原样带进响应；其它状态动作没有该属性，响应形状不变。
+        rope = getattr(obj, "_rope_a1_result", None)
+        if rope is not None:
+            data["rope_a1"] = rope
+        return Response(data)
+
+    @action(detail=True, methods=["get"], url_path="rope-a1")
+    def rope_a1(self, request, pk=None):
+        """绳 A1 预检（只读）：这张单现在放行会不会早于「承诺交期 − PB」。
+
+        已放行的单按实际放行时刻复核；未放行的单按当前时刻试算
+        （「如果现在就确认派工」），供前端在点确认派工前显示提示。
+        与 assign 响应共用同一份计算（`mes/toc_rope.py::evaluate_dispatch`），
+        前端不自己算；无 PB 参数时 status=pb_missing，不编阈值。
+        """
+        from mes.toc_rope import evaluate_dispatch
+
+        obj = self.get_object()
+        preview = obj.released_at is None
+        result = evaluate_dispatch(obj, release_at=obj.released_at or timezone.now())
+        result["evaluated_on"] = "current_time_preview" if preview else "released_at"
+        return Response(result)
 
     @action(detail=True, methods=["post"])
     def assign(self, request, pk=None):
