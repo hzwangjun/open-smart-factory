@@ -98,10 +98,11 @@ TOC_FEW_MIN = 5
 TOC_MANUAL_OPERATION_CODES = ("QC",)
 TOC_MANUAL_WORK_CENTER_CODES = ("PACK", "WC-卷筒包装台")
 
-# 规则 47：非独立产能单元不得单独排位（§9.1）。
-# 提手在制袋机上原位装配、不占独立产能，其队列是制袋队列的一部分，
-# 单独排位会**重复计数**。判据同样走 `operation`（当前全空 → 该组为 0）。
-TOC_NON_INDEPENDENT_OPERATION_CODES = ("HANDLE",)
+# 规则 47（非独立产能单元不得单独排位，§9.1）：原排除名单为「提手(HANDLE)」。
+# 2026-12-16 业务裁定：提手是制布产出的半成品经一道**独立的分切工序**得到的
+# 卷料，提手在制袋工序使用 —— 分切是独立产能单元，不属于「原位流转、不占
+# 独立产能」，故移除该排除名单与对应未纳入分组（原主数据见
+# `mdm/migrations/0052_operation_handle_to_split.py`）。
 
 # 状态机 → 前端标签（规则 51：标签随内容状态切换，不与版位绑定）
 TOC_STATE_LABELS = {
@@ -115,7 +116,6 @@ TOC_STATE_LABELS = {
 # `reason` 是给人看的文案（会上屏），`owner` 是行动对象 —— 这格的产出是行动不是观察。
 TOC_EXCLUDED_GROUPS = (
     ("no_real_route", "首期无真实路线数据", "工艺"),
-    ("non_independent", "非独立产能单元·队列属制袋队列·单独排位会重复计数", "工艺"),
     ("no_std_rate", "缺节拍", "工艺"),
     ("few_reports", "样本不足", "计划"),
     ("no_machine", "缺机台归属", "设备"),
@@ -889,9 +889,6 @@ def _toc(data, now, unit_labels, data_mode_ops):
         if step["route_id"] not in used_routes:
             excluded["no_real_route"].append({"code": code, "name": name})
             continue
-        if step["operation__code"] in TOC_NON_INDEPENDENT_OPERATION_CODES:
-            excluded["non_independent"].append({"code": code, "name": name})
-            continue
         if not _dec(step["std_rate"]):
             excluded["no_std_rate"].append({"code": code, "name": name})
             continue
@@ -955,14 +952,43 @@ def _toc(data, now, unit_labels, data_mode_ops):
     basis = ("operation"
              if steps and all(s["operation_id"] for s in steps)
              else "workshop")
+
+    def _node_of(step):
+        if basis == "operation":
+            return step["operation__code"] or "", step["operation__name"] or ""
+        key = step["workshop"] or ""
+        return key, dict(Workshop.choices).get(key, key)
+
+    # ---- 流程条顺序：按路线工序先后（B3），不是按排队天数降序 ----
+    # 为什么：flow 是「机台工序流程条」，读的是工艺先后；按排队天数降序排，
+    # 同一节点每天随数据换位置，流程条就不再是流程。
+    # 多路线聚合口径（同一节点出现在多条路线的不同 seq）：
+    #   · 每条路线内按 seq 取该节点的**首次出现**，去重得到路线工序序列；
+    #   · 节点在该路线的归一化位置 = 下标 / (序列长度 - 1)
+    #     （0 = 首道、1 = 末道；单节点路线记 0）；
+    #   · 跨路线取该节点归一化位置的**平均**，升序；均值相同按 code 升序；
+    #   · 从未在路线出现的节点（正常不会有：node 全来自 ProcessStep）
+    #     兜底排最后（key=2.0）、按 code 升序。
+    # ⚠ 路线工序名/车间仍是塑料薄膜袋 demo 数据（吹膜/柔印/淋膜…），与无纺布袋
+    #   业务口径不符 —— 数据修正另案，这里只按 seq 排序，不改路线数据。
+    route_order = {}
+    for step in steps:          # steps 已按 (route_id, seq) 排好
+        key, _label = _node_of(step)
+        seq_keys = route_order.setdefault(step["route_id"], [])
+        if key not in seq_keys:
+            seq_keys.append(key)
+
+    pos_sum, pos_cnt = {}, {}
+    for seq_keys in route_order.values():
+        denom = len(seq_keys) - 1
+        for idx, key in enumerate(seq_keys):
+            pos_sum[key] = pos_sum.get(key, 0.0) + (idx / denom if denom else 0.0)
+            pos_cnt[key] = pos_cnt.get(key, 0) + 1
+    flow_order = {k: (pos_sum[k] / pos_cnt[k], k) for k in pos_sum}
+
     node_acc = {}
     for step in steps:
-        if basis == "operation":
-            key = step["operation__code"] or ""
-            label = step["operation__name"] or ""
-        else:
-            key = step["workshop"] or ""
-            label = dict(Workshop.choices).get(key, key)
+        key, label = _node_of(step)
         node = node_acc.setdefault(key, {
             "code": key, "name": label, "queue_days": [],
             "wip": {}, "dispatch_count": 0, "is_manual": False,
@@ -984,6 +1010,7 @@ def _toc(data, now, unit_labels, data_mode_ops):
         units = node["wip"]
         nodes.append({
             "code": node["code"], "name": node["name"],
+            "seq": 0,     # 流程位置 1..N，排序后按下标回填
             "queue_days_median": _median(node["queue_days"]),
             # 多单位 → null（不是把两种单位加起来）；单单位给合计；无在制给 "0.000"
             "wip_qty": (_q(next(iter(units.values()))) if len(units) == 1
@@ -996,14 +1023,18 @@ def _toc(data, now, unit_labels, data_mode_ops):
             "is_top": False,
             "is_manual": node["has_manual"],
         })
-    nodes.sort(key=lambda n: (n["queue_days_median"] is None,
-                              -(n["queue_days_median"] or 0), n["code"]))
-    # is_top 只在**允许出排名**的态下给 —— 样本不足/中断时标"最长"等于给结论
+    # 排序键是路线工序先后（`flow_order`），不是排队天数；`seq` 回填为 1..N。
+    nodes.sort(key=lambda n: flow_order.get(n["code"], (2.0, n["code"])))
+    for idx, n in enumerate(nodes, start=1):
+        n["seq"] = idx
+    # is_top 只在**允许出排名**的态下给 —— 样本不足/中断时标"最长"等于给结论。
+    # 它仍表示「排队最长」那一个，**不能**取流程条首节点（首道工序会永远被标成最长）。
     if state in ("ranked", "few_samples"):
-        for n in nodes:
-            if n["queue_days_median"] is not None and not n["is_manual"]:
-                n["is_top"] = True
-                break
+        cands = [n for n in nodes
+                 if n["queue_days_median"] is not None and not n["is_manual"]]
+        if cands:
+            min(cands, key=lambda n: (-(n["queue_days_median"] or 0),
+                                      n["code"]))["is_top"] = True
 
     if data_mode_ops != "live":
         toc_mode = "unverified"

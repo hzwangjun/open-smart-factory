@@ -33,13 +33,15 @@ from om.models import Customer, SalesOrder
 # A1 禁词（§8.2）。⚠ 别把这两个词写进本文件的**字符串字面量**以外的地方 ——
 # 这里只用于扫描 payload，自身不参与被扫描。
 A1_FORBIDDEN = ("约束", "瓶颈", "产能")
-# ── A1 豁免清单（**只有四项，不许再往里加**）────────────────────────
-# 豁免的唯一理由：这四项是**业务侧逐字裁定**的原文（§8.5 声明、§11.2 副标题、
-# §9.1 规则 47 的剔除理由），不是实现方自己写的文案。
+# ── A1 豁免清单（业务侧逐字裁定的原文；不许再往里加）──────────────────
+# 豁免的唯一理由：这些是**业务侧逐字裁定**的原文（§8.5 声明、§11.2 副标题）。
+# （原「规则 47 的剔除理由」随 2026-12-16 裁定「分切是独立产能单元」一起移除：
+#   `TOC_NON_INDEPENDENT_OPERATION_CODES` 与 `non_independent` 分组已删，见
+#   `dashboard/production_screen.py`。）
 # A1 约束的是**实现方自己写的文案**（标签、口径标注、note）——
 # 「实现方嫌麻烦就往豁免清单里加」会让 A1 在第三次迭代后悄悄失效。
 A1_EXEMPT_KEYS = ("declaration", "subtitle", "subtitle_long_term")
-A1_EXEMPT_REASONS = ("非独立产能单元·队列属制袋队列·单独排位会重复计数",)
+A1_EXEMPT_REASONS = ()
 
 
 class TocFixture(TestCase):
@@ -392,6 +394,44 @@ class ConservationTests(TocFixture):
             self.assertTrue(g.get("owner"), f"{g['reason']} 没有责任人")
             self.assertEqual(g["count"], len(g["items"]),
                              f"{g['reason']} 的 count 与明细不一致")
+
+
+class FlowOrderTests(TocFixture):
+    """B3：flow.nodes 按路线工序先后排序并带 seq；is_top 仍是排队最长，不是首道。"""
+
+    def test_nodes_follow_route_seq_not_queue_desc(self):
+        route = ProcessRoute.objects.create(
+            code="QA-FLOW-R1", name="流程顺序测试路线", product=self.product)
+        ProcessStep.objects.create(route=route, seq=1, name="吹膜",
+                                   workshop=Workshop.BLOWN, std_rate=Decimal("1000"))
+        bag = ProcessStep.objects.create(route=route, seq=2, name="制袋",
+                                         workshop=Workshop.BAG, std_rate=Decimal("1000"))
+        ProcessStep.objects.create(route=route, seq=3, name="凹印",
+                                   workshop=Workshop.PRINT, std_rate=Decimal("1000"))
+        wo = self._wo()
+        d = self._dispatch(wo, bag)
+        for i in range(6):
+            self._report(d, ago_minutes=5 + i)
+        # 再给夹具自带的 5 道工序各造够 W2 样本 → 共 6 道过白名单 → few_samples
+        # （只有 1 道可排时 state=insufficient，is_top 按规则不给，验不到它）。
+        for step in self.steps[:5]:
+            d2 = self._dispatch(wo, step)
+            for i in range(6):
+                self._report(d2, ago_minutes=5 + i)
+
+        toc = self._toc()
+        nodes = toc["flow"]["nodes"]
+        codes = [n["code"] for n in nodes]
+        order = [c for c in codes if c in ("blown", "bag", "print")]
+        self.assertEqual(order, ["blown", "bag", "print"],
+                         "flow.nodes 应按路线 seq 排，不是按排队天数降序")
+        self.assertEqual([n["seq"] for n in nodes],
+                         list(range(1, len(nodes) + 1)),
+                         "seq 必须是流程位置 1..N")
+        self.assertNotEqual(nodes[0]["code"], "bag",
+                            "夹具要能区分「按流程」与「按排队降序」，否则上条断言假绿")
+        self.assertTrue(next(n for n in nodes if n["code"] == "bag")["is_top"],
+                        "is_top 仍是排队天数最大的节点，不随流程排序挪到首道")
 
 
 class BasisAndImprovementsTests(TocFixture):
