@@ -16005,9 +16005,10 @@ function routesApp() {
   section("R17 全量 PAGES 动作 key 唯一性（不按角色 / 菜单过滤）");
   {
     const pageKeys = Object.keys(G.PAGES);
-    /* 65 → 64（2026-11-20 运营分析整页下线，PAGES 少一条）。
+    /* 65 → 64（2026-11-20 运营分析整页下线，PAGES 少一条）
+       → 65（2026-12-16 约束档案 /app/toc-constraints/ 登记为 href 型菜单页）。
        这个数字只许跟着"页面的真实增删"改，不许为了让测试变绿而改。 */
-    ok(pageKeys.length === 64,
+    ok(pageKeys.length === 65,
        "R17-0 PAGES 共 " + pageKeys.length + " 页（全量扫描前提，不许按可见性收窄）");
 
     const a = makeApp();

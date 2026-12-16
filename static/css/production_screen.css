@@ -16,6 +16,13 @@
    本文件不写死任何颜色。
    字号不写死 px（2026-12-16）：按**屏幕分辨率 / 视口宽度**用 clamp() 自适应，
    判据是分辨率与容器宽度，见 #prodScreen 的 --ps-fs-* 刻度表。
+
+   ⚠ 2026-12-16 字号二次修订（用户反馈「字体大小都有问题，参考生产总览」）：
+   首版把整页当 8m 会议屏放大（1920 档 KPI 46px / 正文 18px / 表格 18px），
+   在作业台 SPA 里与截图 2（生产总览：KPI 20px / 正文 13px / 面板标题 14px）
+   同屏对比像「另一套系统」。现改为**以作业台 7 档字号为基准**：
+   1366~1920 两档贴作业台原值（KPI 20 / 标签 12 / 面板 14 / 表格 13 / 页头 20），
+   只有 2560 以上才按分辨率升一档（上限 28）。判据仍是视口宽度，不写死单值。
    ========================================================================== */
 
 /* 独立页外壳：body 底色跟着本屏走（screen-standalone 只写在独立页 <html> 上，
@@ -35,27 +42,27 @@ html.screen-standalone.screen-light > body { background: var(--color-base-100); 
 }
 
 /* ---------- 页面容器 + 字号刻度（跟随屏幕分辨率） ----------
-   ## 为什么要自适应，以及判据是什么
-   同一块屏可能落在 1366×768 工控机、1920×1080 会议屏、2560×1440 大屏上；
-   写死一套 px，分辨率一变要么偏小要么挤。所以整页字号统一写成
-   `clamp(下限, 斜率vw, 上限)`：斜率让字随视口宽度连续变大，上下限只负责兜底。
-   判据只有**屏幕分辨率（视口宽度）与容器宽度**，不做主观估读。
-   clamp 的上下限只取 ui_spec §2.1 的整数锚点（12/13/14/16/20/28…），
-   中间值交给 vw，不设台阶式的分档跳变。
+   ## 基准（2026-12-16 二次修订）
+   以作业台「生产总览」为标准（ui_spec 7 档：11/12/13/14/16/20/28）：
+     KPI 主数字 20 / KPI 标签 12 / KPI 副文 11 / 面板标题 14 /
+     正文与表格 13 / 页头标题 20 / 副标题 12。
+   1366 与 1920 都落在作业台原值上（斜率在这些屏宽下不越出基准档），
+   2560 以上才顺视口升一档（上限封在 16/20/28），不会出现「1920 比作业台大一倍」。
+   clamp 的上下限只取 ui_spec 的整数锚点，中间值交给 vw，不做台阶式分档跳变。
 
-   三档计算值（= clamp(下限, 斜率 × 视口宽 ÷ 100, 上限)，保留一位小数）：
-     变量            1366      1440      1920      2560    用途
-     --ps-fs-xs      12.0      12.0      13.4      17.9    说明 / 脚注 / 表头标签
-     --ps-fs-sm      13.0      13.0      16.1      21.0    标签 / 按钮 / 控件
-     --ps-fs-base    15.0      15.0      18.0      24.0    正文 / 表格 / 横幅主行
-     --ps-fs-hd      14.2      15.0      20.0      26.6    面板标题
-     --ps-fs-limit   16.0      16.6      22.1      29.4    约束就近标注（恒高于 hd）
-     --ps-fs-title   20.0      21.0      28.0      36.0    页面标题
-     --ps-fs-stat    28.0      28.0      32.1      40.0    流程条节点数字
-     --ps-fs-kpi     32.8      34.6      46.1      60.0    KPI 主数字（1920 档 ≥40）
+   计算值（= clamp(下限, 斜率 × 视口宽 ÷ 100, 上限)，保留一位小数）：
+     变量            1366      1920      2560    用途
+     --ps-fs-xs      11.0      12.0      13.0    说明 / 脚注 / 表头标签
+     --ps-fs-sm      12.0      13.1      14.0    标签 / 按钮 / 控件
+     --ps-fs-base    13.0      13.1      16.0    正文 / 表格 / 横幅主行
+     --ps-fs-hd      14.0      16.1      18.0    面板标题（1920 对齐生产总览 16）
+     --ps-fs-limit   16.0      18.1      20.0    约束就近标注（恒高于 hd）
+     --ps-fs-title   20.0      20.0      26.6    页面标题
+     --ps-fs-stat    20.0      24.0      28.0    流程条节点数字
+     --ps-fs-kpi     20.0      24.0      28.0    KPI 主数字（1920 对齐生产总览 24）
 
    ⚠ --ps-fs-hd 与 --ps-fs-limit 必须成对复核：
-     limit 在 1366 / 1920 / 2560 三档都严格高于 hd（16>14.2 / 22.1>20.0 / 29.4>26.6），
+     limit 在 1366 / 1920 / 2560 三档都严格高于 hd（16>14 / 18.1>16.1 / 20>18），
      因为 `.toc-limit` 是「先于表格被读到」的禁止性约束，必须压过面板标题一级。
      只改其中一个的下限 / 斜率会让这条关系静默失效。 */
 #prodScreen {
@@ -71,15 +78,16 @@ html.screen-standalone.screen-light > body { background: var(--color-base-100); 
   display: flex;
   flex-direction: column;
 
-  /* 字号刻度：clamp(下限, 斜率, 上限)，随屏幕分辨率（视口宽度）连续变化 */
-  --ps-fs-xs: clamp(12px, 0.70vw, 18px);
-  --ps-fs-sm: clamp(13px, 0.84vw, 21px);
-  --ps-fs-base: clamp(15px, 0.94vw, 24px);
-  --ps-fs-hd: clamp(14px, 1.04vw, 28px);
-  --ps-fs-limit: clamp(16px, 1.15vw, 32px);
-  --ps-fs-title: clamp(20px, 1.46vw, 36px);
-  --ps-fs-stat: clamp(28px, 1.67vw, 40px);
-  --ps-fs-kpi: clamp(28px, 2.40vw, 60px);
+  /* 字号刻度：clamp(下限, 斜率, 上限)，随屏幕分辨率（视口宽度）连续变化。
+     数值只取 ui_spec 7 档整数锚点（11/12/13/14/16/20/28），与作业台同源。 */
+  --ps-fs-xs: clamp(11px, 0.625vw, 13px);
+  --ps-fs-sm: clamp(12px, 0.68vw, 14px);
+  --ps-fs-base: clamp(13px, 0.68vw, 16px);
+  --ps-fs-hd: clamp(14px, 0.84vw, 18px);
+  --ps-fs-limit: clamp(16px, 0.94vw, 20px);
+  --ps-fs-title: clamp(20px, 1.04vw, 28px);
+  --ps-fs-stat: clamp(20px, 1.25vw, 28px);
+  --ps-fs-kpi: clamp(20px, 1.25vw, 28px);
 
   /* 间距随同一把尺子微调：上下限只取 4/8/12/16/20/24 这些规范档位，
      斜率与字号同源，避免「字大了、内距没动」显得挤。 */
@@ -146,7 +154,7 @@ html.screen-standalone #prodScreen .ps-wrap {
   padding: var(--ps-pad-v) clamp(12px, 0.84vw, 20px);
   gap: clamp(8px, 0.63vw, 16px);
 }
-#prodScreen .banner .material-symbols-outlined { font-size: clamp(18px, 1.15vw, 28px); }
+#prodScreen .banner .material-symbols-outlined { font-size: clamp(16px, 1.04vw, 24px); }
 #prodScreen .ps-banner-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 #prodScreen .ps-banner-l1 { margin: 0; font-size: var(--ps-fs-base); }
 #prodScreen .ps-banner-l2 { margin: 0; font-size: var(--ps-fs-xs); color: var(--text-3); }
@@ -201,16 +209,17 @@ html.screen-standalone #prodScreen .ps-wrap {
 #prodScreen .kpi-grid { gap: clamp(12px, 0.84vw, 20px); }
 #prodScreen .kpi {
   gap: clamp(8px, 0.63vw, 16px);
-  /* 竖向 12/12.1/16.1/20，横向 16/16/20/24（1366/1440/1920/2560） */
-  padding: clamp(12px, 0.84vw, 20px) clamp(16px, 1.04vw, 24px);
+  /* 与全局 .kpi（14px 16px）同量级：1366 12/14 → 1920 14/16 → 2560 16/20 */
+  padding: clamp(12px, 0.73vw, 16px) clamp(14px, 0.84vw, 20px);
 }
-/* 图标底托 36→48、图标 20→28，与主数字同向放大，避免大数字旁挂一个小方块 */
+/* 图标底托 36→44、图标 18→24：与作业台 KPI 图标（36px / 20px）同量级，
+   不再随字号放大到 48/28 把卡片撑得比生产总览还高。 */
 #prodScreen .kpi-ico {
-  width: clamp(36px, 2.08vw, 48px); height: clamp(36px, 2.08vw, 48px);
-  flex: 0 0 clamp(36px, 2.08vw, 48px);
+  width: clamp(36px, 2.08vw, 44px); height: clamp(36px, 2.08vw, 44px);
+  flex: 0 0 clamp(36px, 2.08vw, 44px);
 }
-#prodScreen .kpi-ico .material-symbols-outlined { font-size: clamp(20px, 1.25vw, 28px); }
-#prodScreen .kpi-t { font-size: var(--ps-fs-sm); }
+#prodScreen .kpi-ico .material-symbols-outlined { font-size: clamp(18px, 1.04vw, 24px); }
+#prodScreen .kpi-t { font-size: var(--ps-fs-xs); }
 #prodScreen .kpi-sub { font-size: var(--ps-fs-xs); }
 #prodScreen .kpi-v { font-size: var(--ps-fs-kpi); }
 
@@ -221,9 +230,8 @@ html.screen-standalone #prodScreen .ps-wrap {
 #prodScreen .ps-share-row { display: flex; align-items: center; gap: clamp(8px, 0.63vw, 16px); }
 /* 列宽按最长标签「未分配」定（3 字 + 内边距）；用 em 让列宽跟着字号一起放大 */
 #prodScreen .ps-share-k { flex: 0 0 5.7em; font-size: var(--ps-fs-base); color: var(--text-2); }
-/* 条高跟随分辨率放大（24→36）：字号长大以后，细条在同一行里会显得塌。
-   只覆盖本页，`.prog` 是共用组件，改全局会连带后台表格里的进度条一起变粗。 */
-#prodScreen .ps-share-row .prog { flex: 1 1 auto; height: clamp(24px, 1.46vw, 36px); }
+/* 条高跟随分辨率（16→20）：与全局 .prog 的 16px 同量级，字号回落后细条不再显得塌。 */
+#prodScreen .ps-share-row .prog { flex: 1 1 auto; height: clamp(12px, 0.84vw, 20px); }
 #prodScreen .ps-share-v { flex: 0 0 7.9em; text-align: right; font-size: var(--ps-fs-base);
                           color: var(--text-2); font-variant-numeric: tabular-nums; }
 
@@ -351,9 +359,10 @@ html.screen-standalone #prodScreen .ps-wrap {
    间距与箭头字号同尺放大：gap 20→28，箭头用 translate 居中在 gap 里，
    不再写死 right:-15px（那是按 14px 箭头量的，字号放大后会压到卡片上）。 */
 #prodScreen .flow { gap: var(--ps-flow-gap); }
+/* 流程条节点卡内距与全局 .stat（14px/16px）同量级；字号回落后不再顶出大白块 */
 #prodScreen .flow > .stat {
   position: relative;
-  padding: clamp(12px, 0.84vw, 20px);
+  padding: clamp(12px, 0.73vw, 16px) clamp(12px, 0.84vw, 20px);
 }
 #prodScreen .flow .stat-k,
 #prodScreen .flow .stat-s { font-size: var(--ps-fs-xs); }

@@ -70,6 +70,11 @@ MENUS = {
     # ⚠ 内部标识仍叫 production_screen：菜单名与代码 key 解耦，
     #   改 key 要动路由/PAGES/契约/测试，收益为零。
     "production_screen": ("TOC 大屏", "数据概览", "speed"),
+    # 约束档案（TOC M1/M5/M6，2026-12-16）：与 TOC 大屏同属 TOC 约束管理闭环，
+    # 紧挨大屏放在「数据概览」—— 看板回答"哪里堵"，约束档案登记"确认的约束 + 改善单"。
+    # href 型菜单（与库位网格/立库 3D 同型）：独立页 /app/toc-constraints/，
+    # 不与 TOC 大屏耦合，也不得从大屏正文里硬跳（用户 2026-12-16 反馈）。
+    "toc_constraints": ("约束档案", "数据概览", "push_pin"),
     # 运营分析（2026-11-17 上线 / 2026-11-20 用户要求整页下线）：
     # 菜单、路由、模板、JS/CSS 已一并摘除。**数据层没跟着删** ——
     # MetricSnapshot 仍被 TOC 大屏读取、refresh_metrics 命令仍在写，
@@ -337,6 +342,7 @@ MENU_MODELS = {
     "twin": ["twin.twinscene"],
     "wms_screen": ["wms.warehouse", "wms.inventory"],
     "production_screen": ["mes.workorder"],
+    "toc_constraints": ["mes.tocconstraint", "mes.tocimprovement"],
     "report": ["mes.workorder", "wms.inventory", "om.salesorder"],
     # ---- 仓储与调度 ----
     "wms_grid": ["wms.asrsrackconfig", "wms.location"],
@@ -603,7 +609,7 @@ ROLES = {
                   # 侧边栏出现半截分组（同组菜单必须相邻，见「仓管员」的注释）。
                   "pm_projects", "pm_gantt", "pm_my",
                   # 2026-11-11 TOC 裁决3：管理者要能看见瓶颈屏（此前 ROLES 里 0 处引用，只有超管可见）
-                  "production_screen", "lots", "move_tasks"],
+                  "production_screen", "toc_constraints", "lots", "move_tasks"],
         "workshops": None,
         "perms": [
             "view_product", "view_machine", "view_processroute",
@@ -627,7 +633,8 @@ ROLES = {
     },
     "车间主任": {
         "menus": ["home", "twin", "report", "workorders", "scheduling", "dispatches", "reports",
-                  "quality", "machines", "products", "production_screen", "lots", "move_tasks"],
+                  "quality", "machines", "products", "production_screen", "toc_constraints",
+                  "lots", "move_tasks"],
         "workshops": [],
         "perms": [
             "view_product", "view_machine", "view_processroute",
@@ -644,7 +651,7 @@ ROLES = {
                   # 项目管理（2026-10-29）：计划员要按项目排产/盯交期
                   "pm_projects", "pm_gantt", "pm_my",
                   # 2026-11-11 TOC 裁决3：管理者要能看见瓶颈屏（此前 ROLES 里 0 处引用，只有超管可见）
-                  "production_screen", "lots", "move_tasks"],
+                  "production_screen", "toc_constraints", "lots", "move_tasks"],
         "workshops": None,
         "perms": [
             "view_product", "view_machine", "view_processroute",
