@@ -1,158 +1,52 @@
-{% load static %}
-{% comment %}
-  约束档案（TOC M1）—— 独立页（/app/toc-constraints/）
-  ==========================================================================
-  数据来源：/api/v1/mes/toc-constraints/（列表 / 建档 / 确认 / 设主 / 关闭 / 转移）
-            + /api/v1/mes/toc-improvements/（M5 改善闭环：列表 / 新建 / 更新 / 关闭）
-    · GET  /                     约束列表（scoped；status / constraint_type /
-                                 object_type / workshop / page）
-    · POST /                     建档（必填 workshop, object_type, object_ref,
-                                 constraint_type, rationale, review_on）
-    · POST /{id}/confirm/        草稿 -> 生效（人工确认）
-    · POST /{id}/primary/        设为主约束（全厂唯一，仅管理层）
-    · POST /{id}/close/          关闭（必填 close_reason，清主标记）
-    · POST /{id}/transfer/       M6 约束转移（仅管理层；关旧档 + 开新档 + 重挂 open 改善单）
-    · GET  /toc-improvements/    改善单列表（scoped；constraint / status / workshop /
-                                 overdue / page）+ 顶层 summary{total,open,done,closed,overdue}
-  只读展示（两块独立取数，写操作不在此页）：
-    · GET /api/v1/dashboard/toc-constraint-buffer/  M2b 约束前缓冲（available=false 显示 reason）
-    · GET /api/v1/dashboard/toc-rope-a2/           绳 A2 负荷锚（显示 reason / required / 公式 / a）
-    · POST /toc-improvements/    新建改善单（必填 constraint,title,hypothesis,action,
-                                 acceptance_metric,owner,review_on；默认 open）
-    · PATCH /toc-improvements/{id}/  部分更新（status 只能 open↔done）
-    · POST /toc-improvements/{id}/close/  关闭（必填 conclusion）
-
-  展示纪律（与按单缓冲页同一套）：
-    · 空态是常态（真实库 count=0）：显示「还没有约束档案」+ 可点的「新建约束档案」，
-      不编默认约束；
-    · 一切权限/校验以接口为准：列表/建档/确认/设主/关闭失败时把后端 message
-      原样显示在 .banner.err（不清屏、不静默）；
-    · 是否显示「设为主约束」与写按钮由 view 下发的 toc_boot 决定展示，
-      真正的拦截仍在服务端（非管理层 / 只读角色 403 有可读中文 message）；
-    · 状态色一律走 .badge 变体（draft=warn 草稿 / active=ok 生效 / closed=mute 已关闭）；后台
-      review_overdue=true 时如实标注「已过期」。
-
-  复用 app.css 共用组件：page-hd / panel / panel-hd / stat-grid / stat /
-  filter-bar / tbl / badge / empty / banner / pager / modal / field /
-  form-grid / inp / btn / lnk / note。页面私有类 tcc-* 只定义在
-  static/css/toc_constraints.css（作用域 #tocConstraintsPage），不进 app.css。
-
-  所有内容由 static/js/toc_constraints.js 用 createElement / textContent 渲染，
-  不拼 innerHTML；动态输入控件统一显式声明 autocomplete="off"。
-{% endcomment %}
-<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-{% include "app/_theme_boot.html" with key="mesMode" %}
-<meta name="csrf-token" content="{{ csrf_token }}">
-<title>约束档案 · TOC</title>
-<link rel="icon" href="{% static 'img/icon-mes.svg' %}?v={{ STATIC_VERSION }}">
-<link rel="stylesheet" href="{% static 'vendor/material-symbols/styles.css' %}?v={{ STATIC_VERSION }}">
-<link rel="stylesheet" href="{% static 'mes_theme.css' %}?v={{ STATIC_VERSION }}">
-<link rel="stylesheet" href="{% static 'css/fonts.css' %}?v={{ STATIC_VERSION }}-noto1">
-{% comment %} 顺序不能改：open_shared.css 提供 --ui-* token 的权威定义，app.css 依赖它。 {% endcomment %}
-<link rel="stylesheet" href="{% static 'css/open_shared.css' %}?v={{ STATIC_VERSION }}">
-<link rel="stylesheet" href="{% static 'css/app.css' %}?v={{ STATIC_VERSION }}">
-<link rel="stylesheet" href="{% static 'css/toc_constraints.css' %}?v={{ STATIC_VERSION }}">
-<style>
-  /* 独立页外壳专用：撑满视口。配色与字号仍来自 mes_theme.css / app.css。 */
-  html, body { height: 100%; margin: 0; }
-  body { background: var(--bg); color: var(--text); }
-</style>
-</head>
-<body>
+{% comment %}作业台内页，由 x-if 控制生命周期，每次进入只挂载一次。{% endcomment %}
 <div id="tocConstraintsPage" data-testid="toc-constraints-page">
   <div class="tcc-wrap">
-
-    <!-- ================= 页头：标题 / 范围 / 新建 / 刷新 ================= -->
     <div class="page-hd">
-      <div class="tcc-hd-main">
-        <a class="tcc-back" href="/app/">
-          <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>作业台
-        </a>
-        <h1>约束档案 <span class="badge mute" id="tccScopeBadge">范围 —</span></h1>
-        <p class="page-hd-sub">TOC 约束理论 · M1 约束档案 · M5 改善闭环 · M6 约束转移 · 默认草稿，人工确认生效；全厂同一时点只一条主约束</p>
-      </div>
+      <h1>约束档案</h1>
       <div class="page-hd-act">
-        <button type="button" class="btn primary" id="tccNew">
-          <span class="material-symbols-outlined" aria-hidden="true">add</span>新建约束档案
-        </button>
-        <button type="button" class="btn" id="tccNewImp">
-          <span class="material-symbols-outlined" aria-hidden="true">checklist</span>新建改善单
-        </button>
-        <button type="button" class="btn" id="tccRefresh">
-          <span class="material-symbols-outlined" aria-hidden="true">refresh</span>刷新
-        </button>
+        <div id="tccScope"></div>
+        <button type="button" class="btn" id="tccRefresh"><span class="material-symbols-outlined" aria-hidden="true">refresh</span>刷新</button>
+        <button type="button" class="btn primary" id="tccNew" hidden><span class="material-symbols-outlined" aria-hidden="true">add</span>新建约束档案</button>
+        <button type="button" class="btn primary" id="tccNewImp" hidden><span class="material-symbols-outlined" aria-hidden="true">add</span>新建改善单</button>
       </div>
     </div>
-
-    <!-- ================= 只读角色说明 / 生效却无主警示 ================= -->
-    <div class="banner mute" id="tccReadonlyBanner" hidden>
-      <span class="material-symbols-outlined" aria-hidden="true">lock</span>
-      <span>当前账号为只读角色：只能查看约束档案与改善单，建档 / 确认 / 设主 / 关闭 / 转移 / 写入改善单由服务端拒绝。</span>
+    <div class="tcc-nav" role="group" aria-label="约束管理视图">
+      <button type="button" data-section="archive" aria-pressed="true"><span class="material-symbols-outlined" aria-hidden="true">folder_open</span>档案列表</button>
+      <button type="button" data-section="improve" aria-pressed="false"><span class="material-symbols-outlined" aria-hidden="true">checklist</span>改善单</button>
+      <button type="button" data-section="analysis" aria-pressed="false"><span class="material-symbols-outlined" aria-hidden="true">monitoring</span>缓冲与负荷</button>
+      <span class="tcc-hd-note" id="tccReadonlyBanner" hidden>仅查看</span>
     </div>
-    <div class="banner warn tcc-pending" id="tccPendingBanner" role="status" hidden>
-      <span class="material-symbols-outlined" aria-hidden="true">warning</span>
-      <span id="tccPendingText"></span>
-    </div>
-
-    <!-- ================= 常驻错误条（接口失败不清屏） ================= -->
-    <div class="banner err" id="tccError" role="alert" hidden>
-      <span class="material-symbols-outlined" aria-hidden="true">error</span>
-      <span id="tccErrorText"></span>
-    </div>
-
-    <!-- ================= 筛选栏（选项与控件由 JS 生成，复用 .filter-bar / .field） ================= -->
-    <div class="filter-bar" id="tccFilterBar" hidden></div>
-
-    <div class="empty sm" id="tccLoading"><p>正在加载约束档案…</p></div>
-
-    <!-- ================= 汇总 ================= -->
-    <section class="panel" id="tccSummaryPanel" hidden>
-      <div class="panel-hd">
-        <h3>汇总</h3>
-        <span class="tcc-hd-note" id="tccSummaryNote"></span>
-      </div>
-      <div class="tcc-pad">
-        <div class="stat-grid tcc-stats" id="tccStats"></div>
-        <div class="tcc-primary-line" id="tccPrimaryLine">
-          <span class="material-symbols-outlined" aria-hidden="true">push_pin</span>
-          <span id="tccPrimaryText">当前主约束：—</span>
+    <div class="banner err" id="tccError" role="alert" hidden><span id="tccErrorText"></span></div>
+    <div class="banner ok" id="tccSuccess" role="status" hidden></div>
+    <div id="tccArchive" class="tcc-stack">
+      <div class="stat-grid tcc-kpis" id="tccStats" aria-label="所选车间统计" hidden></div>
+      <section class="panel">
+        <div class="panel-hd">
+          <div class="tcc-primary-line" id="tccPrimaryLine">
+            <span class="material-symbols-outlined" aria-hidden="true">push_pin</span>
+            <span id="tccPrimaryText">当前主约束待加载</span>
+          </div>
+          <span class="tcc-hd-note" id="tccListNote" role="status"></span>
         </div>
-      </div>
-    </section>
-
-    <!-- ================= 空态：还没有约束档案（当前真实库的常态） ================= -->
-    <section class="panel" id="tccEmptyPanel" hidden>
-      <div class="empty">
-        <span class="material-symbols-outlined" aria-hidden="true">inbox</span>
-        <h3>还没有约束档案</h3>
-        <p>约束档案要有人判定并登记（写明判定依据与复核日），再经人工确认才生效；系统不会自动生成默认约束。</p>
-        <button type="button" class="btn primary" id="tccEmptyNew">
-          <span class="material-symbols-outlined" aria-hidden="true">add</span>新建约束档案
-        </button>
-      </div>
-    </section>
-
-    <!-- ================= 约束档案列表 ================= -->
-    <section class="panel" id="tccListPanel" hidden>
-      <div class="panel-hd">
-        <h3>约束档案列表</h3>
-        <span class="tcc-hd-note" id="tccListNote"></span>
-      </div>
+        <div class="filter-bar" id="tccFilterBar" hidden></div>
+        <div class="empty sm" id="tccLoading"><p>正在加载约束档案…</p></div>
+        <div class="empty" id="tccEmptyPanel" hidden>
+          <span class="material-symbols-outlined" aria-hidden="true">folder_open</span>
+          <h3>还没有约束档案</h3>
+          <p id="tccEmptyHelp"></p>
+        </div>
+        <div id="tccListPanel" hidden>
       <div class="tbl-wrap">
         <table class="tbl" aria-label="约束档案列表">
           <thead>
             <tr>
-              <th class="tw-240">对象（类型 · 名称）</th>
+              <th class="tw-240">约束对象 / 车间</th>
               <th class="tw-110">约束类型</th>
               <th class="tw-90">状态</th>
-              <th class="tw-90">主约束</th>
-              <th class="tw-150">复核日</th>
+              <th class="tw-180">判定依据</th>
+              <th class="tw-110">复核日</th>
               <th class="r tw-110">缓冲（小时）</th>
-              <th class="acts-th tw-240">操作</th>
+              <th class="acts-th tw-180">操作</th>
             </tr>
           </thead>
           <tbody id="tccRows"></tbody>
@@ -166,55 +60,22 @@
           <button type="button" class="btn" id="tccNext">下一页</button>
         </div>
       </div>
-    </section>
-
-    <!-- ================= 约束前缓冲（M2b，只读） =================
-         消费 GET /api/v1/dashboard/toc-constraint-buffer/（可带 ?workshop=）；
-         available=false 如实显示 reason；available=true 按 summary 字段展示，
-         空值（null）一律显示「—」，不按 0 计。 -->
-    <section class="panel" id="tccM2bPanel" data-testid="tcc-m2b-panel">
-      <div class="panel-hd">
-        <h3>约束前缓冲（M2b）</h3>
-        <span class="tcc-hd-note" id="tccM2bNote">只读 · 只针对主约束</span>
-      </div>
-      <div class="tcc-pad tcc-ro-body" id="tccM2bBody">
-        <div class="empty sm"><p>正在加载约束前缓冲…</p></div>
-      </div>
-    </section>
-
-    <!-- ================= 绳 A2 负荷锚（只读，如实空态） =================
-         消费 GET /api/v1/dashboard/toc-rope-a2/；available=false 时只显示 reason +
-         required 三项（present 用 badge ok/mute）+ formula + a_default，不画任何结果数字。 -->
-    <section class="panel" id="tccA2Panel" data-testid="tcc-a2-panel">
-      <div class="panel-hd">
-        <h3>绳 A2 负荷锚</h3>
-        <span class="tcc-hd-note" id="tccA2Note">只读 · 口径不成立不硬上</span>
-      </div>
-      <div class="tcc-pad tcc-ro-body" id="tccA2Body">
-        <div class="empty sm"><p>正在加载绳 A2 负荷锚…</p></div>
-      </div>
-    </section>
-
-    <!-- ================= M5 改善闭环（改善单列表） =================
-         改善单必须挂在某条约束档案上；列表可按约束 / 状态 / 逾期筛选，
-         写操作以接口为准：新建默认 open，status 只能 open↔done，关闭走 /close/ 且必填 conclusion。 -->
-    <section class="panel" id="tccImpPanel" data-testid="tcc-imp-panel">
-      <div class="panel-hd">
-        <h3>改善措施 · 改善闭环</h3>
-        <span class="tcc-hd-note" id="tccImpNote"></span>
-      </div>
-      <div class="tcc-pad">
-        <p class="tcc-imp-hint">验收看「约束是否变化」（规则 44）：约束负荷率 / 约束前在制 / 约束等待中位数 / 超期占比；不接受「效率提升 X%」这类写法。</p>
-        <div class="filter-bar tcc-imp-bar" id="tccImpBar" hidden></div>
-        <div class="tcc-imp-active" id="tccImpActive" hidden></div>
-        <div class="stat-grid tcc-stats tcc-imp-stats" id="tccImpStats"></div>
-      </div>
+        </div>
+      </section>
+    </div>
+    <div id="tccImprove" class="tcc-stack" hidden>
+      <div class="stat-grid tcc-kpis" id="tccImpStats"></div>
+      <section class="panel" id="tccImpPanel" data-testid="tcc-imp-panel">
+        <div class="panel-hd">
+          <h3>改善单</h3>
+          <span class="tcc-hd-note" id="tccImpNote" role="status"></span>
+        </div>
+        <div class="filter-bar" id="tccImpBar" hidden></div>
       <div class="tbl-wrap">
         <table class="tbl" aria-label="改善单列表">
           <thead>
             <tr>
               <th class="tw-180">标题 / 约束</th>
-              <th class="tw-180">根因 / 假设</th>
               <th class="tw-180">改善动作</th>
               <th class="tw-180">验收指标</th>
               <th class="tw-110">责任人</th>
@@ -224,7 +85,7 @@
             </tr>
           </thead>
           <tbody id="tccImpRows">
-            <tr><td class="empty-cell" colspan="8">正在加载改善单…</td></tr>
+            <tr><td class="empty-cell" colspan="7">正在加载改善单…</td></tr>
           </tbody>
         </table>
       </div>
@@ -238,12 +99,37 @@
       </div>
     </section>
 
-  </div>
+    </div>
+    <div id="tccAnalysis" class="tcc-stack" hidden>
+    <section class="panel" id="tccM2bPanel" data-testid="tcc-m2b-panel">
+      <div class="panel-hd">
+        <h3>主约束前缓冲</h3>
+        <span class="tcc-hd-note" id="tccM2bNote">只读 · 只针对主约束</span>
+      </div>
+      <div class="tcc-pad tcc-ro-body" id="tccM2bBody">
+        <div class="empty sm"><p>正在加载约束前缓冲…</p></div>
+      </div>
+    </section>
 
+    <!-- ================= 绳 A2 负荷锚（只读，如实空态） =================
+         消费 GET /api/v1/dashboard/toc-rope-a2/；available=false 时只显示 reason +
+         required 三项（present 用 badge ok/mute）+ formula + a_default，不画任何结果数字。 -->
+    <section class="panel" id="tccA2Panel" data-testid="tcc-a2-panel">
+      <div class="panel-hd">
+        <h3>投料与交期测算</h3>
+        <span class="tcc-hd-note" id="tccA2Note"></span>
+      </div>
+      <div class="tcc-pad tcc-ro-body" id="tccA2Body">
+        <div class="empty sm"><p>正在加载测算条件…</p></div>
+      </div>
+    </section>
+
+    </div>
+  </div>
   <!-- ================= 弹窗：确认（.is-confirm）/ 表单（.is-sheet / .is-form）共用外壳 ================= -->
   <div class="modal" id="tccModal" hidden>
     <div class="modal-mask" id="tccModalMask"></div>
-    <div class="modal-box is-sheet" id="tccModalBox" role="dialog" aria-modal="true" aria-labelledby="tccModalTitle">
+    <div class="modal-box is-sheet" id="tccModalBox" @keydown.tab="trapDrawerFocus($event)" role="dialog" aria-modal="true" aria-labelledby="tccModalTitle">
       <div class="modal-hd">
         <h3 id="tccModalTitle">约束档案</h3>
         <button type="button" class="iconbtn" id="tccModalX" aria-label="关闭弹窗">
@@ -255,8 +141,3 @@
     </div>
   </div>
 </div>
-{{ toc_boot|json_script:"tocBoot" }}
-<script defer src="{% static 'js/toc_constraints.js' %}?v={{ STATIC_VERSION }}"></script>
-<script src="{% static 'js/fonts_ready.js' %}?v={{ STATIC_VERSION }}"></script>
-</body>
-</html>

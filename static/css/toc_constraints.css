@@ -1,73 +1,54 @@
-/* 约束档案（TOC M1）页面样式
-   ==========================================================================
-   作用域：#tocConstraintsPage（独立页 /app/toc-constraints/；私有类一律 tcc- 前缀）。
-   只写共用组件没有的东西，其余全部复用 app.css：
-     .page-hd / .panel / .panel-hd / .stat-grid / .stat / .filter-bar /
-     .tbl / .badge / .empty / .banner / .pager / .modal / .field /
-     .form-grid / .inp / .btn / .lnk / .iconbtn
-
-   三条硬约束（docs/ui_spec.md §2 / §4 / §5）：
-     1) 颜色只用 token（--accent / --warn / --danger / --text / --panel …），不写死 hex；
-     2) 字号只取 7 档（11/12/13/14/16/20/28），圆角只取 4/6/8/999px，
-        间距只取 4/8/12/16/20/24；
-     3) 不写过渡/动画（本页不需要，也不进动效台账）。
-   ========================================================================== */
-
-#tocConstraintsPage {
-  min-height: 100%;
-  padding: 24px;
-  background: var(--bg);
-  color: var(--text);
-  font-size: 14px;
-  line-height: 1.55;
-  font-family: inherit;
-  -webkit-font-smoothing: antialiased;
-}
-#tocConstraintsPage * { box-sizing: border-box; }
-
-/* 好多块用 hidden 属性切换：必须真的隐藏（.banner/.filter-bar/.modal 等会覆盖默认） */
+/* 作业台内页：外层间距、滚动、主题统一由 .content 提供。 */
 #tocConstraintsPage [hidden] { display: none !important; }
-
-#tocConstraintsPage .tcc-wrap {
-  max-width: 1440px;
-  margin: 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+#tocConstraintsPage .tcc-wrap, #tocConstraintsPage .tcc-stack {
+  display: flex; flex-direction: column; gap: 16px; min-width: 0;
 }
-
-/* ---------- 页头 ---------- */
-#tocConstraintsPage .page-hd { margin-bottom: 0; }
-#tocConstraintsPage .page-hd h1 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+#tocConstraintsPage .page-hd, #tocConstraintsPage .page-hd-act {
+  margin: 0; align-items: center; flex-wrap: wrap; padding: 0;
 }
-#tocConstraintsPage .tcc-hd-main { min-width: 0; }
-#tocConstraintsPage .tcc-back {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-bottom: 8px;
-  width: fit-content;
-  font-size: 12px;
-  line-height: 1.2;
-  color: var(--text-3);
-  text-decoration: none;
+#tocConstraintsPage .page-hd-act { flex-shrink: 1; }
+#tocConstraintsPage .tcc-nav {
+  display: flex; align-items: center; gap: 20px; border-bottom: 1px solid var(--line);
 }
-#tocConstraintsPage .tcc-back .material-symbols-outlined { font-size: 16px; }
-#tocConstraintsPage .tcc-back:hover { color: var(--accent); }
-#tocConstraintsPage .tcc-back:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-  border-radius: 4px;
+#tocConstraintsPage .tcc-nav button {
+  display: inline-flex; gap: 8px; align-items: center; padding: 8px 4px 12px;
+  cursor: pointer; color: var(--text-2); font: inherit; font-size: 14px;
+  background: transparent; border: 0; border-bottom: 2px solid transparent;
 }
-
-/* ---------- 横幅 / 筛选栏 ---------- */
-#tocConstraintsPage .tcc-pending { align-items: flex-start; }
-#tocConstraintsPage .tcc-pending .material-symbols-outlined { margin-top: 2px; }
-#tocConstraintsPage .filter-bar { margin: 0; }
+#tocConstraintsPage .tcc-nav .material-symbols-outlined { font-size: 16px; }
+#tocConstraintsPage .tcc-nav button:hover { color: var(--accent); }
+#tocConstraintsPage .tcc-nav button[aria-pressed=true] {
+  font-weight: 600; border-color: var(--accent); color: var(--accent);
+}
+#tocConstraintsPage .tcc-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+#tocConstraintsPage #tccImpStats { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+#tocConstraintsPage .kpi-t, #tocConstraintsPage .kpi-v { display: block; }
+#tocConstraintsPage .kpi[aria-pressed=true] { border-color: var(--accent); }
+#tocConstraintsPage .kpi:nth-child(2) .kpi-ico { color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent); }
+#tocConstraintsPage .kpi:nth-child(3) .kpi-ico { color: var(--ok); background: color-mix(in srgb, var(--ok) 10%, transparent); }
+#tocConstraintsPage .kpi:last-child .kpi-ico { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); }
+#tocConstraintsPage .filter-bar {
+  margin: 0; border: 0; border-radius: 0; border-bottom: 1px solid var(--line);
+}
+#tocConstraintsPage .filter-bar .field { min-width: 128px; }
+#tocConstraintsPage .filter-bar .field.grow { min-width: 200px; }
+#tocConstraintsPage .tcc-clip {
+  overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  white-space: normal; overflow-wrap: anywhere; line-height: 1.5; max-width: 32ch;
+}
+#tocConstraintsPage .lnk-cell { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+#tocConstraintsPage .tcc-detail { grid-template-columns: 1fr; }
+#tocConstraintsPage .tcc-detail dd { white-space: pre-wrap; overflow-wrap: anywhere; }
+#tocConstraintsPage .tbl .badge + .badge { margin-left: 4px; }
+#tocConstraintsPage .tbl .acts { min-width: 192px; }
+#tocConstraintsPage .tbl .tcc-obj-main { flex-wrap: nowrap; }
+#tocConstraintsPage .tbl .tcc-obj-main .badge { flex-shrink: 0; }
+#tocConstraintsPage .tbl .tcc-obj { min-width: 140px; }
+#tocConstraintsPage .tbl .tcc-clip { min-width: 112px; }
+#tocConstraintsPage .tbl .tcc-imp-title { min-width: 152px; }
+#tocConstraintsPage summary { cursor: pointer; }
+#tocConstraintsPage .banner { margin: 0; }
+#tocConstraintsPage .modal-bd > .banner { margin-bottom: 12px; }
 
 /* ---------- 面板内边距 / 标题栏右侧说明 ---------- */
 #tocConstraintsPage .tcc-pad { padding: 16px; }
@@ -85,13 +66,12 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 12px;
   font-size: 13px;
   line-height: 1.55;
   color: var(--text-2);
 }
 #tocConstraintsPage .tcc-primary-line .material-symbols-outlined {
-  font-size: 18px;
+  font-size: 16px;
   color: var(--text-3);
   flex: 0 0 auto;
 }
@@ -113,7 +93,7 @@
 }
 
 /* ---------- 约束档案列表 ---------- */
-#tocConstraintsPage .tbl td { vertical-align: top; }
+#tocConstraintsPage .tbl td { vertical-align: middle; }
 #tocConstraintsPage .tcc-obj {
   display: flex;
   flex-direction: column;
@@ -125,11 +105,6 @@
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-}
-#tocConstraintsPage .tcc-obj-ref {
-  font-weight: 600;
-  color: var(--text);
-  word-break: break-all;
 }
 #tocConstraintsPage .tcc-sub {
   font-size: 12px;
@@ -171,53 +146,20 @@
 }
 #tocConstraintsPage .tcc-more-menu .lnk { justify-content: flex-start; }
 #tocConstraintsPage .tbl tr.is-sel > td {
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
 }
 
 /* ---------- M5 改善闭环：筛选栏 / 当前约束 / 状态统计 / 列表 ---------- */
-#tocConstraintsPage .tcc-imp-hint {
-  margin: 0 0 12px;
-  font-size: 12px;
-  line-height: 1.55;
-  color: var(--text-3);
-}
-#tocConstraintsPage .tcc-imp-bar { margin: 0 0 12px; }
 #tocConstraintsPage .tcc-imp-cf {
   flex: 1 1 260px;
   min-width: 240px;
   max-width: 420px;
 }
-#tocConstraintsPage .tcc-imp-active {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 12px;
-  padding: 8px 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--panel-2);
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--text);
-  word-break: break-word;
-}
-#tocConstraintsPage .tcc-imp-stats { margin-bottom: 0; }
 #tocConstraintsPage .tcc-imp-title {
   display: flex;
   flex-direction: column;
   gap: 4px;
   min-width: 0;
-}
-#tocConstraintsPage .tcc-imp-title-main {
-  font-weight: 600;
-  color: var(--text);
-  word-break: break-word;
-}
-#tocConstraintsPage .tcc-multi {
-  white-space: pre-wrap;
-  word-break: break-word;
-  line-height: 1.5;
-  color: var(--text);
 }
 #tocConstraintsPage .tcc-imp-empty {
   display: flex;
@@ -406,6 +348,16 @@
   max-width: none;
 }
 
-@media (max-width: 900px) {
-  #tocConstraintsPage { padding: 16px; }
+@media (max-width: 1060px) {
+  #tocConstraintsPage .kpi { padding: 12px; gap: 8px; }
+  #tocConstraintsPage .kpi-ico { display: none; }
+  #tocConstraintsPage .filter-bar .field { flex: 1 1 128px; }
+}
+@media (max-width: 760px) {
+  #tocConstraintsPage .tcc-kpis, #tocConstraintsPage #tccImpStats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #tocConstraintsPage .tcc-nav { gap: 8px; flex-wrap: wrap; }
+  #tocConstraintsPage .tcc-nav button { font-size: 13px; gap: 4px; }
+  #tocConstraintsPage .filter-bar .field.grow { flex-basis: 100%; }
+  #tocConstraintsPage .tcc-imp-cf { min-width: 0; max-width: 100%; }
+  #tocConstraintsPage .empty-cell { white-space: normal; }
 }

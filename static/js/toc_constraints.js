@@ -1,41 +1,14 @@
-/* 约束档案（TOC M1）—— 独立页取数与操作
-   ==========================================================================
-   接口：/api/v1/mes/toc-constraints/
-     GET  /                  列表（scoped；status / constraint_type / object_type /
-                             workshop / page）+ 顶层 summary
-     POST /                  建档（必填 workshop, object_type, object_ref,
-                             constraint_type, rationale, review_on）
-     POST /{id}/confirm/     草稿 -> 生效（人工确认）
-     POST /{id}/primary/     设为主约束（全厂唯一；仅管理层，403 primary_forbidden）
-     POST /{id}/close/       关闭（close_reason 必填；清主标记）
-
-   M5 改善闭环：/api/v1/mes/toc-improvements/
-     GET   /                  列表（scoped；constraint / status / workshop / overdue /
-                              page）+ 顶层 summary{total,open,done,closed,overdue}
-     POST  /                  新建（必填 constraint,title,hypothesis,action,
-                              acceptance_metric,owner,review_on；默认 open）
-     PATCH /{id}/             部分更新（status 只能 open↔done）
-     POST  /{id}/close/       关闭（必填 conclusion）
-
-   M6 约束转移：POST /api/v1/mes/toc-constraints/{id}/transfer/
-     （仅管理层；关旧档 + 开新档 + 重挂 open 改善单；403 / 400 原样显示后端 message）
-
-   只读 TOC 视图（独立取数，失败只在各自面板内提示）：
-     GET /api/v1/dashboard/toc-constraint-buffer/  M2b 约束前缓冲（availability + summary）
-     GET /api/v1/dashboard/toc-rope-a2/            绳 A2 负荷锚（required / formula / a_default）
-
-   ## 口径纪律（与按单缓冲页同一套）
-   1. 空态是常态：count=0 且无筛选时展示「还没有约束档案」+ 新建入口，
-      不编造默认约束，不拿 0 条冒充有数据；
-   2. 权限与校验以接口为准：失败时把后端 message 原样放进 .banner.err，
-      不清屏、不静默；403（含 primary_forbidden / transfer_forbidden）必须可读；
-   3. 汇总栏只读接口下发的 summary（active_count / primary_present /
-      pending_primary / note），不在前端自己推导「有没有主约束」；
-   4. XSS：全部 createElement / textContent，不拼 innerHTML；
-   5. 动态输入控件一律显式 autocomplete="off"（全站约定，防密码管理器误填）。
-   ========================================================================== */
-(function () {
+/* 约束档案随作业台 x-if 挂载。所有事件和异步更新只作用于当前根节点。 */
+window.TocConstraints = { mount: function (boot) {
   "use strict";
+  var root = document.getElementById("tocConstraintsPage");
+  if (!root || root.dataset.mounted) return;
+  root.dataset.mounted = "1";
+  var section = "archive";
+  var optionsSeq = 0;
+  var searchTimer;
+  var noticeTimer;
+  function $(id) { return root.querySelector("#" + id); }
 
   var API = "/api/v1/mes/toc-constraints/";
   var IMP_API = "/api/v1/mes/toc-improvements/";
@@ -84,7 +57,7 @@
   var state = {
     seq: 0,
     page: 1,
-    filters: { status: "", constraint_type: "", object_type: "", workshop: "" },
+    filters: { status: "", constraint_type: "", object_type: "", workshop: "", q: "", overdue: "" },
     data: null,
     busy: false,
     modal: { open: false, busy: false, lastFocus: null },
@@ -112,13 +85,9 @@
   var m2bSeq = 0;
   var a2Seq = 0;
 
-  var boot = readBoot();
-  var WORKSHOPS = Array.isArray(boot.workshops) ? boot.workshops : [];
-  var CAN_WRITE = boot.canWrite !== false;
+  var WORKSHOPS = boot.workshops;
+  var CAN_WRITE = boot.canWrite === true && WORKSHOPS.length > 0;
   var CAN_MANAGE_PRIMARY = boot.canManagePrimary === true;
-
-  /* ---------- 小工具 ---------- */
-  function $(id) { return document.getElementById(id); }
 
   function clear(node) {
     while (node && node.firstChild) node.removeChild(node.firstChild);
@@ -129,12 +98,6 @@
     if (cls) node.className = cls;
     if (text !== undefined && text !== null) node.textContent = String(text);
     return node;
-  }
-
-  function readBoot() {
-    var node = $("tocBoot");
-    if (!node) return {};
-    try { return JSON.parse(node.textContent || "{}") || {}; } catch (e) { return {}; }
   }
 
   function workshopLabel(code) {
@@ -163,12 +126,12 @@
 
   function hasFilter() {
     var f = state.filters;
-    return !!(f.status || f.constraint_type || f.object_type || f.workshop);
+    return !!(f.status || f.constraint_type || f.object_type || f.q || f.overdue);
   }
 
   function buildQuery() {
     var parts = [];
-    ["status", "constraint_type", "object_type", "workshop"].forEach(function (key) {
+    ["status", "constraint_type", "object_type", "workshop", "q", "overdue"].forEach(function (key) {
       if (state.filters[key]) parts.push(key + "=" + encodeURIComponent(state.filters[key]));
     });
     if (state.page > 1) parts.push("page=" + encodeURIComponent(String(state.page)));
@@ -223,8 +186,8 @@
   function setBusy(busy) {
     state.busy = !!busy;
     var btn = $("tccRefresh");
-    if (btn) btn.disabled = state.busy;
-    var root = $("tocConstraintsPage");
+    if (btn) btn.disabled = section === "archive" && state.busy;
+
     if (root) root.setAttribute("aria-busy", state.busy ? "true" : "false");
     var prev = $("tccPrev");
     var next = $("tccNext");
@@ -233,25 +196,74 @@
   }
 
   /* ---------- 页头 / 筛选栏 ---------- */
+  function success(message) {
+    clearTimeout(noticeTimer);
+    $("tccSuccess").textContent = message;
+    $("tccSuccess").hidden = false;
+    noticeTimer = setTimeout(function () { $("tccSuccess").hidden = true; }, 4000);
+  }
+
+  function showSection(name) {
+    state.seq++;
+    state.imp.seq++;
+    state.busy = state.imp.busy = false;
+    root.setAttribute("aria-busy", "false");
+    clearTimeout(searchTimer);
+    filterSelects.q.value = state.filters.q;
+    section = name;
+    hideError();
+    $("tccSuccess").hidden = true;
+    root.querySelectorAll("[data-section]").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(b.dataset.section === name));
+    });
+    $("tccArchive").hidden = name !== "archive";
+    $("tccImprove").hidden = name !== "improve";
+    $("tccAnalysis").hidden = name !== "analysis";
+    syncWriteUi();
+    refreshSection();
+  }
+
+  function refreshSection() {
+    $("tccRefresh").disabled = false;
+    if (section === "archive") load();
+    if (section === "improve") {
+      refreshConstraintOptions();
+      loadImprovements();
+    }
+    if (section === "analysis") loadReadonlyViews();
+  }
+
   function renderScope() {
-    var badge = $("tccScopeBadge");
-    badge.className = "badge mute";
-    badge.textContent = boot.scopeFull ? "全厂" : ("可见 " + WORKSHOPS.length + " 个车间");
+    var select = makeSelect("inp", WORKSHOPS.map(function (w) {
+      return {value:w.code, label:w.label};
+    }), boot.scopeFull ? "全厂车间" : "全部可见车间");
+    select.setAttribute("aria-label", "车间范围");
+    select.addEventListener("change", function () {
+      state.filters.workshop = select.value;
+      state.imp.data = null;
+      state.imp.filters.constraint = "";
+      state.page = state.imp.page = 1;
+      state.constraintsAllReady = false;
+      state.constraintsAll = [];
+      optionsSeq++;
+      syncImpFilterControls();
+      syncImpClearBtn();
+      refreshSection();
+    });
+    $("tccScope").appendChild(select);
   }
 
   function syncWriteUi() {
-    $("tccNew").hidden = !CAN_WRITE;
-    $("tccEmptyNew").hidden = !CAN_WRITE;
+    $("tccNew").hidden = !CAN_WRITE || section !== "archive";
+    $("tccNewImp").hidden = !CAN_WRITE || section !== "improve" || !state.constraintsAllReady || !creatableConstraints().length;
     $("tccReadonlyBanner").hidden = CAN_WRITE;
-    var newImp = $("tccNewImp");
-    if (newImp) newImp.hidden = !CAN_WRITE;
-    var impBarNew = $("tccImpNewBtn");
-    if (impBarNew) impBarNew.hidden = !CAN_WRITE;
+    $("tccEmptyHelp").textContent = CAN_WRITE
+      ? "点击右上角「新建约束档案」，登记约束对象、判定依据和复核日。"
+      : "当前可见范围内暂无记录。";
   }
 
   function syncClearBtn() {
-    var b = $("tccClearFilter");
-    if (b) b.hidden = !hasFilter();
+    $("tccClearFilter").disabled = !hasFilter();
   }
 
   function makeSelect(cls, options, placeholder) {
@@ -275,28 +287,48 @@
     var host = $("tccFilterBar");
     clear(host);
     filterSelects = {};
+    var search = makeInput("search", "inp");
+    search.placeholder = "搜索约束对象、判定依据或备注";
+    search.setAttribute("aria-label", search.placeholder);
+    var searchBox = el("label", "field grow");
+    searchBox.appendChild(el("span", null, "关键词"));
+    searchBox.appendChild(search);
+    host.appendChild(searchBox);
+    filterSelects.q = search;
+    function searchNow() {
+      clearTimeout(searchTimer);
+      if (state.filters.q === search.value.trim()) return;
+      state.filters.q = search.value.trim();
+      state.page = 1;
+      syncClearBtn();
+      load();
+    }
+    search.addEventListener("input", function (ev) {
+      clearTimeout(searchTimer);
+      if (!ev.isComposing) searchTimer = setTimeout(searchNow, 300);
+    });
+    search.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter" && !ev.isComposing) searchNow();
+    });
     var defs = [
-      { key: "status", label: "状态", options: STATUS_OPTIONS },
+      { key: "status", label: "状态", options: STATUS_OPTIONS.concat([{value:"overdue",label:"逾期未复核"}]) },
       { key: "constraint_type", label: "约束类型", options: CONSTRAINT_OPTIONS },
-      { key: "object_type", label: "对象类型", options: OBJECT_OPTIONS },
-      {
-        key: "workshop", label: "车间",
-        options: WORKSHOPS.map(function (w) { return { value: w.code, label: w.label }; })
-      }
+      { key: "object_type", label: "对象类型", options: OBJECT_OPTIONS }
     ];
     defs.forEach(function (def) {
-      if (def.key === "workshop" && !def.options.length) return;
       var wrap = el("div", "field");
       wrap.appendChild(el("span", null, def.label));
       var sel = makeSelect("inp", def.options, "全部");
       sel.setAttribute("aria-label", "按" + def.label + "筛选");
       sel.value = state.filters[def.key] || "";
       sel.addEventListener("change", function () {
-        state.filters[def.key] = sel.value;
-        state.page = 1;
-        syncClearBtn();
-        load();
-        loadReadonlyViews();
+        if (def.key === "status") applyStatus(sel.value);
+        else {
+          state.filters[def.key] = sel.value;
+          state.page = 1;
+          syncClearBtn();
+          load();
+        }
       });
       filterSelects[def.key] = sel;
       wrap.appendChild(sel);
@@ -306,14 +338,7 @@
     var clearBtn = el("button", "btn", "清除筛选");
     clearBtn.type = "button";
     clearBtn.id = "tccClearFilter";
-    clearBtn.addEventListener("click", function () {
-      state.filters = { status: "", constraint_type: "", object_type: "", workshop: "" };
-      state.page = 1;
-      Object.keys(filterSelects).forEach(function (k) { filterSelects[k].value = ""; });
-      syncClearBtn();
-      load();
-      loadReadonlyViews();
-    });
+    clearBtn.addEventListener("click", resetFilters);
     act.appendChild(clearBtn);
     host.appendChild(act);
     syncClearBtn();
@@ -329,69 +354,85 @@
     return card;
   }
 
+  function resetFilters() {
+    clearTimeout(searchTimer);
+    Object.keys(filterSelects).forEach(function (k) {
+      state.filters[k] = filterSelects[k].value = "";
+    });
+    applyStatus("");
+  }
+
+  function applyStatus(value) {
+    state.filters.overdue = value === "overdue" ? "1" : "";
+    state.filters.status = state.filters.overdue ? "" : value;
+    filterSelects.status.value = value;
+    state.page = 1;
+    syncClearBtn();
+    load();
+  }
+
+  function metric(host, icon, title, value, active, handler) {
+    var card = el("button", "kpi");
+    card.type = "button";
+    card.setAttribute("aria-pressed", String(active));
+    var glyph = el("span", "material-symbols-outlined kpi-ico", icon);
+    glyph.setAttribute("aria-hidden", "true");
+    card.appendChild(glyph);
+    var info = el("span");
+    info.appendChild(el("span", "kpi-t", title));
+    info.appendChild(el("span", "kpi-v num", value == null ? "—" : String(value)));
+    card.appendChild(info);
+    card.addEventListener("click", handler);
+    host.appendChild(card);
+  }
+
   function renderSummary(d) {
     var s = d.summary || {};
-    var count = Number(d.count) || 0;
-    var filtered = hasFilter();
-    var pending = $("tccPendingBanner");
-
-    if (s.pending_primary) {
-      var head = "有生效约束但没有主约束，需管理层指定";
-      var note = s.note ? String(s.note) : "";
-      $("tccPendingText").textContent = note ? (head + "。" + note) : (head + "。");
-      pending.hidden = false;
-    } else {
-      pending.hidden = true;
-    }
-
     var grid = $("tccStats");
     clear(grid);
-    grid.appendChild(statCard(
-      "档案总数", String(count),
-      filtered ? "当前筛选条件下的档案数" : "当前可见范围内全部档案（含已关闭）"));
-    grid.appendChild(statCard(
-      "生效约束", s.active_count === undefined || s.active_count === null ? "—" : String(s.active_count),
-      "当前可见范围 · 草稿不计入生效"));
-    grid.appendChild(statCard(
-      "主约束", s.primary_present ? "1" : "0",
-      s.primary_present ? "全厂同一时点唯一" : "未指定（全厂同一时点唯一）"));
+    grid.hidden = false;
+    var status = state.filters.overdue ? "overdue" : state.filters.status;
+    [["folder_open", "全部档案", s.total_count, ""], ["edit_note", "草稿", s.draft_count, "draft"],
+     ["check_circle", "已生效", s.active_count, "active"], ["event_busy", "逾期未复核", s.overdue_count, "overdue"]]
+      .forEach(function (item) {
+        metric(grid, item[0], item[1], item[2], status === item[3], function () { applyStatus(item[3]); });
+      });
+    $("tccPrimaryLine").classList.toggle("is-on", !!s.primary_present);
+    $("tccPrimaryText").textContent = s.primary ? "当前主约束 · " + s.primary.object_ref :
+      s.pending_primary ? "当前范围有生效档案，尚未指定主约束" : "当前范围暂无主约束";
+  }
 
-    var p = s.primary && typeof s.primary === "object" ? s.primary : null;
-    var primaryRow = null;
-    (d.results || []).forEach(function (r) {
-      if (r && r.is_primary) primaryRow = r;
+  function showDetails(row, improvement) {
+    showModal({
+      title: improvement ? "改善单详情" : "约束档案详情",
+      boxClass: "is-drawer",
+      build: function (bd) {
+        bd.appendChild(improvement ? impTarget(row) : confirmTarget(row));
+        var dl = el("dl", "desc-list tcc-detail");
+        var fields = improvement ? [
+          ["关联档案", row.constraint_display], ["责任人", row.owner], ["复查日", row.review_on],
+          ["问题描述", row.problem], ["根因与假设", row.hypothesis], ["两难冲突", row.dilemma],
+          ["改善动作", row.action], ["验收指标", row.acceptance_metric], ["关闭结论", row.conclusion]
+        ] : [
+          ["判定依据", row.rationale], ["复核日", row.review_on],
+          ["缓冲工时（小时）", fmtHours(row.buffer_hours)], ["备注", row.remark],
+          ["确认人", row.confirmed_by_name], ["确认时间", fmtAsOf(row.confirmed_at)],
+          ["关闭原因", row.close_reason]
+        ];
+        fields.push(["创建人", row.created_by_name], ["创建时间", fmtAsOf(row.created_at)]);
+        if (row.closed_at) fields.push(["关闭人", row.closed_by_name], ["关闭时间", fmtAsOf(row.closed_at)]);
+        fields.forEach(function (pair) { if (pair[1] && pair[1] !== "—") descItem(dl, pair[0], pair[1]); });
+        bd.appendChild(dl);
+      },
+      buttons: [{ label: "返回列表", onClick: function () { closeModal(); } }]
     });
-    var line = $("tccPrimaryLine");
-    var text = $("tccPrimaryText");
-    if (p && p.object_ref) {
-      /* 优先用接口下发的 summary.primary：筛选/翻页后主档案不在本页仍能显示名称 */
-      line.className = "tcc-primary-line is-on";
-      text.textContent = "当前主约束：" + (p.object_ref || "—") +
-        "（" +
-        (OBJECT_TYPE_LABEL[p.object_type] || p.object_type || "—") +
-        " · " +
-        (CONSTRAINT_TYPE_LABEL[p.constraint_type] || p.constraint_type || "—") + "）";
-    } else if (primaryRow) {
-      line.className = "tcc-primary-line is-on";
-      text.textContent = "当前主约束：" + (primaryRow.object_ref || "—") +
-        "（" +
-        (primaryRow.object_type_display || OBJECT_TYPE_LABEL[primaryRow.object_type] || primaryRow.object_type || "—") +
-        " · " +
-        (primaryRow.constraint_type_display || CONSTRAINT_TYPE_LABEL[primaryRow.constraint_type] || primaryRow.constraint_type || "—") +
-        " · " +
-        (primaryRow.workshop_display || workshopLabel(primaryRow.workshop)) + "）";
-    } else if (s.primary_present) {
-      line.className = "tcc-primary-line is-on";
-      text.textContent = "当前主约束：已指定（接口未返回主约束摘要）";
-    } else {
-      line.className = "tcc-primary-line";
-      text.textContent = "当前主约束：未指定";
-    }
+  }
 
-    $("tccSummaryNote").textContent = "范围：" +
-      (boot.scopeFull ? "全厂" : ("可见 " + WORKSHOPS.length + " 个车间")) +
-      (state.filters.workshop ? (" · 车间 " + workshopLabel(state.filters.workshop)) : "");
-    $("tccSummaryPanel").hidden = false;
+  function detailButton(row, improvement) {
+    var b = el("button", "lnk lnk-cell", improvement ? row.title : row.object_ref);
+    b.type = "button";
+    b.addEventListener("click", function () { showDetails(row, improvement); });
+    return b;
   }
 
   /* ---------- 列表 ---------- */
@@ -404,7 +445,7 @@
     var b = el("button", "lnk", label);
     b.type = "button";
     b.addEventListener("click", function () {
-      if (state.busy) return;
+      if (section === "archive" ? state.busy : state.imp.busy || state.imp.mutating) return;
       handler();
     });
     return b;
@@ -417,7 +458,7 @@
     det.appendChild(sum);
     var menu = el("div", "tcc-more-menu");
     items.forEach(function (it) {
-      menu.appendChild(actionButton(it.label, it.fn));
+      menu.appendChild(actionButton(it.label, function () { det.open = false; it.fn(); }));
     });
     det.appendChild(menu);
     return det;
@@ -433,7 +474,7 @@
     var main = el("div", "tcc-obj-main");
     main.appendChild(el("span", "badge mute",
       r.object_type_display || OBJECT_TYPE_LABEL[r.object_type] || r.object_type || "—"));
-    main.appendChild(el("span", "tcc-obj-ref", r.object_ref || "—"));
+    main.appendChild(detailButton(r, false));
     obj.appendChild(main);
     obj.appendChild(el("span", "tcc-sub", r.workshop_display || workshopLabel(r.workshop)));
     tdObj.appendChild(obj);
@@ -446,13 +487,12 @@
     /* 状态 */
     var tdStatus = el("td");
     tdStatus.appendChild(statusBadge(r));
+    if (r.is_primary) tdStatus.appendChild(el("span", "badge info", "主约束"));
     tr.appendChild(tdStatus);
 
-    /* 主约束 */
-    var tdPrimary = el("td");
-    if (r.is_primary) tdPrimary.appendChild(el("span", "badge info", "主约束"));
-    else tdPrimary.appendChild(el("span", "tcc-muted", "—"));
-    tr.appendChild(tdPrimary);
+    var reason = el("td");
+    reason.appendChild(el("div", "tcc-clip", r.rationale || "—"));
+    tr.appendChild(reason);
 
     /* 复核日（过期标注） */
     var tdDate = el("td");
@@ -478,23 +518,17 @@
     acts.appendChild(actionButton("查看改善", function () { viewImprovements(r); }));
 
     if (CAN_WRITE && r.status !== "closed") {
-      if (CAN_MANAGE_PRIMARY) {
-        /* 管理层：行内保留 查看改善 / 转移 / 更多（其余写操作收进更多，≤3） */
-        acts.appendChild(actionButton("转移", function () { openTransfer(r); }));
-        var more = [];
-        if (r.status === "draft") {
-          more.push({ label: "确认生效", fn: function () { openConfirm(r, "confirm"); } });
-        } else if (r.status === "active" && !r.is_primary) {
-          more.push({ label: "设为主约束", fn: function () { openConfirm(r, "primary"); } });
-        }
-        more.push({ label: "关闭", fn: function () { openClose(r); } });
-        acts.appendChild(moreMenu(more));
-      } else {
-        if (r.status === "draft") {
-          acts.appendChild(actionButton("确认", function () { openConfirm(r, "confirm"); }));
-        }
-        acts.appendChild(actionButton("关闭", function () { openClose(r); }));
+      if (r.status === "draft") {
+        acts.appendChild(actionButton("确认生效", function () { openConfirm(r, "confirm"); }));
+      } else if (CAN_MANAGE_PRIMARY && !r.is_primary) {
+        acts.appendChild(actionButton("设为主约束", function () { openConfirm(r, "primary"); }));
       }
+      if (CAN_MANAGE_PRIMARY) {
+        acts.appendChild(moreMenu([
+          { label: "转移约束", fn: function () { openTransfer(r); } },
+          { label: "关闭档案", fn: function () { openClose(r); } }
+        ]));
+      } else acts.appendChild(actionButton("关闭", function () { openClose(r); }));
     }
     tdActs.appendChild(acts);
     tr.appendChild(tdActs);
@@ -512,9 +546,7 @@
     $("tccListPanel").hidden = showGlobalEmpty;
 
     $("tccEmptyPanel").setAttribute("aria-hidden", showGlobalEmpty ? "false" : "true");
-    $("tccListNote").textContent = "共 " + count + " 条" +
-      (filtered ? " · 已筛选" : "") +
-      (rows.length ? (" · 本页 " + rows.length + " 条") : "");
+    $("tccListNote").textContent = (filtered ? "筛选结果 " : "共 ") + count + " 条";
 
     var tb = $("tccRows");
     clear(tb);
@@ -551,13 +583,14 @@
     var seq = ++state.seq;
     setBusy(true);
     api("GET", API + buildQuery()).then(function (res) {
-      if (seq !== state.seq) return;
+      if (seq !== state.seq || !root.isConnected) return;
       setBusy(false);
       if (!res) {
         showError(errorText(null));
         $("tccLoading").hidden = true;
         return;
       }
+      if (res.status === 404 && state.page > 1) { state.page = 1; load(); return; }
       if (!res.ok) {
         showError(errorText(res));
         $("tccLoading").hidden = true;
@@ -593,7 +626,7 @@
   }
 
   function currentConstraintList() {
-    return state.constraintsAll.length ? state.constraintsAll : fallbackConstraints();
+    return state.constraintsAllReady ? state.constraintsAll : fallbackConstraints();
   }
 
   function findConstraintById(id) {
@@ -620,39 +653,40 @@
   function fetchAllConstraints() {
     var acc = [];
     var seen = {};
-    function step(url, pages) {
-      return api("GET", url).then(function (res) {
-        if (!res || !res.ok || !res.body || typeof res.body !== "object") return acc;
-        var rows = Array.isArray(res.body.results) ? res.body.results : [];
-        rows.forEach(function (r) {
-          if (r && r.id !== undefined && !seen[r.id]) {
-            seen[r.id] = true;
-            acc.push(r);
-          }
+    function step(page) {
+      var query = new URLSearchParams({page: String(page)});
+      if (state.filters.workshop) query.set("workshop", state.filters.workshop);
+      return api("GET", API + "?" + query).then(function (res) {
+        if (!res || !res.ok || !res.body || !Array.isArray(res.body.results)) throw new Error(errorText(res));
+        var before = acc.length;
+        res.body.results.forEach(function (r) {
+          if (!seen[r.id]) { seen[r.id] = true; acc.push(r); }
         });
-        var next = res.body.next;
-        if (next && pages < 10) {
-          var path = next;
-          try {
-            var u = new URL(next, window.location.origin);
-            path = u.pathname + u.search;
-          } catch (e) { /* 保留原值 */ }
-          return step(path, pages + 1);
-        }
+        if (res.body.next && acc.length > before && root.isConnected && seq === optionsSeq) return step(page + 1);
         return acc;
       });
     }
-    return step(API, 0);
+    var seq = optionsSeq;
+    return step(1);
   }
 
   function refreshConstraintOptions() {
+    var seq = ++optionsSeq;
+    state.constraintsAllReady = false;
+    $("tccNewImp").hidden = true;
+    state.imp.selects.constraint.disabled = true;
     return fetchAllConstraints().then(function (rows) {
-      state.constraintsAll = rows || [];
+      if (seq !== optionsSeq) return;
+      state.constraintsAll = rows;
       state.constraintsAllReady = true;
+      state.imp.selects.constraint.disabled = false;
       fillImpConstraintSelect();
       syncImpFilterControls();
       syncImpActiveRow();
-      return state.constraintsAll;
+      syncWriteUi();
+      if (state.imp.data && !state.imp.busy) renderImprovements(state.imp.data);
+    }).catch(function (err) {
+      if (seq === optionsSeq && section === "improve") showError("关联档案加载失败，请刷新重试。" + err.message);
     });
   }
 
@@ -707,12 +741,6 @@
     host.appendChild(w3);
 
     var act = el("div", "filter-bar-act");
-    var newBtn = el("button", "btn primary", "新建改善单");
-    newBtn.type = "button";
-    newBtn.id = "tccImpNewBtn";
-    newBtn.hidden = !CAN_WRITE;
-    newBtn.addEventListener("click", function () { openCreateImprovement(); });
-    act.appendChild(newBtn);
     var clearBtn = el("button", "btn", "清除筛选");
     clearBtn.type = "button";
     clearBtn.id = "tccImpClearFilter";
@@ -792,23 +820,12 @@
         trs[i].classList.toggle("is-sel", !!on);
       }
     }
-    var box = $("tccImpActive");
-    if (!box) return;
-    if (!key) {
-      box.hidden = true;
-      box.textContent = "";
-      return;
-    }
-    var c = findConstraintById(key);
-    box.textContent = c
-      ? ("当前只看约束：" + constraintOptionLabel(c) + " 下的改善单")
-      : ("当前只看约束 #" + key + " 下的改善单");
-    box.hidden = false;
   }
 
   function buildImpQuery() {
     var f = state.imp.filters;
     var parts = [];
+    if (state.filters.workshop) parts.push("workshop=" + encodeURIComponent(state.filters.workshop));
     if (f.constraint) parts.push("constraint=" + encodeURIComponent(f.constraint));
     if (f.status) parts.push("status=" + encodeURIComponent(f.status));
     if (f.overdue) parts.push("overdue=1");
@@ -836,18 +853,15 @@
     /* 标题 + 所属约束（+ 已关闭时的结论） */
     var tdTitle = el("td");
     var titleBox = el("div", "tcc-imp-title");
-    titleBox.appendChild(el("div", "tcc-imp-title-main", r.title || "—"));
-    titleBox.appendChild(el("div", "tcc-sub", r.constraint_display || ("约束 #" + r.constraint)));
-    if (r.status === "closed" && r.conclusion) {
-      titleBox.appendChild(el("div", "tcc-sub", "结论：" + r.conclusion));
-    }
+    titleBox.appendChild(detailButton(r, true));
+    titleBox.appendChild(el("div", "tcc-sub tcc-clip", r.constraint_display || ("约束 #" + r.constraint)));
     tdTitle.appendChild(titleBox);
     tr.appendChild(tdTitle);
 
-    [r.hypothesis, r.action, r.acceptance_metric].forEach(function (val) {
+    [r.action, r.acceptance_metric].forEach(function (val) {
       var td = el("td");
       var text = val === null || val === undefined || val === "" ? "—" : String(val);
-      td.appendChild(el("div", text === "—" ? "tcc-muted" : "tcc-multi", text));
+      td.appendChild(el("div", text === "—" ? "tcc-muted" : "tcc-clip", text));
       tr.appendChild(td);
     });
 
@@ -887,7 +901,7 @@
     clear(tb);
     var tr = el("tr");
     var td = el("td", "empty-cell", "改善单加载失败：" + msg);
-    td.colSpan = 8;
+    td.colSpan = 7;
     tr.appendChild(td);
     tb.appendChild(tr);
     $("tccImpPager").hidden = true;
@@ -897,23 +911,24 @@
     var s = d.summary || {};
     var grid = $("tccImpStats");
     clear(grid);
-    grid.appendChild(statCard("改善单总数", s.total === undefined || s.total === null ? "—" : String(s.total),
-      "当前约束范围内全部改善单（含已关闭）"));
-    grid.appendChild(statCard("进行中", s.open === undefined || s.open === null ? "—" : String(s.open),
-      "状态 open · 尚未完成改善动作"));
-    grid.appendChild(statCard("待复查", s.done === undefined || s.done === null ? "—" : String(s.done),
-      "状态 done · 等待复查验收"));
-    grid.appendChild(statCard("已关闭", s.closed === undefined || s.closed === null ? "—" : String(s.closed),
-      "状态 closed · 已填写结论"));
-    grid.appendChild(statCard("逾期未验收", s.overdue === undefined || s.overdue === null ? "—" : String(s.overdue),
-      "未关闭且已过复查日"));
-
     var f = state.imp.filters;
+    [["checklist", "全部改善单", s.total, ""], ["pending_actions", "进行中", s.open, "open"],
+     ["fact_check", "待复查", s.done, "done"], ["task_alt", "已关闭", s.closed, "closed"],
+     ["event_busy", "逾期未验收", s.overdue, "overdue"]].forEach(function (item) {
+      metric(grid, item[0], item[1], item[2], (f.overdue ? "overdue" : f.status) === item[3], function () {
+        f.overdue = item[3] === "overdue" ? "1" : "";
+        f.status = f.overdue ? "" : item[3];
+        state.imp.page = 1;
+        syncImpFilterControls();
+        syncImpClearBtn();
+        loadImprovements();
+      });
+    });
     var filtered = !!(f.constraint || f.status || f.overdue);
     var count = Number(d.count) || 0;
     $("tccImpNote").textContent = "共 " + count + " 条" +
       (filtered ? " · 已筛选" : "") +
-      " · 统计口径按当前约束范围（不受状态/逾期筛选影响）";
+      " · 按关联档案统计";
 
     var rows = Array.isArray(d.results) ? d.results : [];
     var tb = $("tccImpRows");
@@ -921,23 +936,13 @@
     if (!rows.length) {
       var tr0 = el("tr");
       var td0 = el("td", "empty-cell");
-      td0.colSpan = 8;
+      td0.colSpan = 7;
       var wrap = el("div", "tcc-imp-empty");
-      var msg;
-      if (filtered) {
-        msg = "当前筛选条件下没有改善单，可清除筛选后再看";
-      } else if (!creatableConstraints().length) {
-        msg = "还没有改善单；改善单必须挂在草稿或生效的约束档案上，请先新建约束档案";
-      } else {
-        msg = "还没有改善单；点「新建改善单」挂到某条约束档案上（必须挂约束）";
+      var msg = filtered ? "未找到匹配的改善单，请调整筛选条件。" : "还没有改善单";
+      if (CAN_WRITE && state.constraintsAllReady && !creatableConstraints().length) {
+        msg = "当前车间没有可关联的档案，请先在档案列表中建档。";
       }
       wrap.appendChild(el("p", null, msg));
-      if (CAN_WRITE) {
-        var btn = el("button", "btn primary", "新建改善单");
-        btn.type = "button";
-        btn.addEventListener("click", function () { openCreateImprovement(); });
-        wrap.appendChild(btn);
-      }
       td0.appendChild(wrap);
       tr0.appendChild(td0);
       tb.appendChild(tr0);
@@ -962,11 +967,12 @@
   }
 
   function loadImprovements() {
+    hideError();
     var seq = ++state.imp.seq;
     state.imp.busy = true;
     syncImpPager();
     api("GET", IMP_API + buildImpQuery()).then(function (res) {
-      if (seq !== state.imp.seq) return;
+      if (seq !== state.imp.seq || !root.isConnected) return;
       state.imp.busy = false;
       if (!res) {
         var m0 = errorText(null);
@@ -974,6 +980,7 @@
         renderImpError(m0);
         return;
       }
+      if (res.status === 404 && state.imp.page > 1) { state.imp.page = 1; loadImprovements(); return; }
       if (!res.ok) {
         var msg = errorText(res);
         showError(msg);
@@ -988,7 +995,6 @@
         syncImpPager();
         return;
       }
-      hideError();
       state.imp.data = res.body;
       renderImprovements(res.body);
     });
@@ -996,16 +1002,13 @@
 
   function viewImprovements(row) {
     if (!row) return;
-    state.imp.filters.constraint = String(row.id);
+    state.imp.data = null;
+    state.imp.filters = {constraint: String(row.id), status: "", overdue: ""};
     state.imp.page = 1;
     syncImpFilterControls();
     syncImpClearBtn();
     syncImpActiveRow();
-    loadImprovements();
-    var panel = $("tccImpPanel");
-    if (panel && typeof panel.scrollIntoView === "function") {
-      panel.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
+    showSection("improve");
   }
 
   /* ---------- 新建改善单（7 必填字段 ≤8 → .is-form，ui_spec §3.3） ---------- */
@@ -1053,7 +1056,7 @@
           "只能挂到草稿或生效的约束档案上；已关闭的档案不能再挂新改善单。"));
         form.appendChild(w1);
 
-        var w2 = fieldWrap("title", "问题（title）", true, true);
+        var w2 = fieldWrap("title", "问题标题", true, true);
         var titleInp = makeInput("text", "inp");
         titleInp.maxLength = 128;
         titleInp.placeholder = "一句话描述问题，如：凹印-1 前排队天数持续 4 天";
@@ -1084,7 +1087,7 @@
         state.impCreateRefs.acceptance_metric = metric;
         w5.appendChild(metric);
         w5.appendChild(el("small", "tcc-field-hint",
-          "规则 44：看约束是否变化（约束负荷率 / 约束前在制 / 约束等待中位数 / 超期占比）；写成「效率提升 X%」会被服务端 400 拒绝。"));
+          "请写明可复查的变化，例如排队时间从 4 天降到 2 天。"));
         form.appendChild(w5);
 
         var w6 = fieldWrap("owner", "责任人", true, false);
@@ -1146,6 +1149,10 @@
       }
       closeModal(true);
       hideError();
+      success("改善单已创建");
+      state.imp.filters.status = state.imp.filters.overdue = "";
+      syncImpFilterControls();
+      syncImpClearBtn();
       var created = res.body && typeof res.body === "object" ? res.body.constraint : null;
       if (state.imp.filters.constraint && created !== null && created !== undefined &&
           String(created) !== state.imp.filters.constraint) {
@@ -1213,6 +1220,7 @@
       }
       closeModal(true);
       hideError();
+      success("改善单已关闭");
       loadImprovements();
     });
   }
@@ -1229,6 +1237,7 @@
         if (!res) { showError(errorText(null)); return; }
         if (!res.ok) { showError(errorText(res)); return; }
         hideError();
+        success("改善单已更新为" + IMP_STATUS_LABEL[next]);
         loadImprovements();
       });
   }
@@ -1245,7 +1254,7 @@
       boxClass: "is-sheet",
       build: function (bd) {
         bd.appendChild(el("p", "tcc-confirm-text",
-          "转移会：① 关闭旧档（必填关闭原因）② 在同一车间开新档 ③ 默认新档立即生效并设为主约束 ④ 旧档下未完成（open）的改善单改挂新档，done / closed 留旧档做历史。"));
+          "转移后将关闭旧档，并在同一车间建立新档。新档默认立即生效并成为主约束。仅进行中的改善单会移到新档，待复查和已关闭的改善单保留在旧档。"));
         bd.appendChild(confirmTarget(row));
 
         var form = el("form", "form-grid");
@@ -1374,8 +1383,8 @@
         hideError();
         state.page = 1;
         load();
-        loadImprovements();
-        refreshConstraintOptions();
+        state.imp.filters.constraint = "";
+        state.imp.page = 1;
         showTransferResult(res.body || {});
       });
   }
@@ -1414,7 +1423,7 @@
         ok.appendChild(el("span", null,
           "旧档已关闭，新档已创建" +
           (data.new_is_primary ? "并设为主约束" : "（草稿，尚未设主）") +
-          "；已移动 " + moved + " 张未完成（open）改善单到新档。"));
+          "；已移动 " + moved + " 张进行中的改善单到新档。"));
         bd.appendChild(ok);
 
         if (data.warning) {
@@ -1451,7 +1460,7 @@
         descItem(dl, "旧档（已关闭，保留可查）", descValue(oldNodes));
 
         descItem(dl, "关闭旧档原因", oldR.close_reason || "—");
-        descItem(dl, "移动的改善单", moved + " 张（旧档下 open 单改挂新档；done / closed 留旧档做历史）");
+        descItem(dl, "移动的改善单", moved + " 张（仅转移进行中的改善单）");
 
         var primaryText = (data.old_was_primary ? "旧档原为主约束" : "旧档原非主约束") +
           "；" + (data.new_is_primary ? "新档已设为主约束" : "新档未设主约束");
@@ -1514,7 +1523,11 @@
   function setModalError(msg) {
     var banner = $("tccModalErr");
     if (!banner) return;
-    $("tccModalErrText").textContent = msg;
+    $("tccModalErrText").textContent = msg.replace(/\b([a-z_]+):/g, function (prefix, key) {
+      var input = $("tccModalBd").querySelector('[data-field="' + key + '"] .inp');
+      return input ? input.getAttribute("aria-label") + "：" : prefix;
+    });
+    $("tccModalBd").scrollTop = 0;
     banner.hidden = false;
   }
 
@@ -1563,6 +1576,12 @@
     clear(bd);
     bd.appendChild(modalErrBanner());
     if (opts.build) opts.build(bd);
+    bd.querySelectorAll(".field[data-field]").forEach(function (field) {
+      var input = field.querySelector(".inp");
+      if (!input) return;
+      input.setAttribute("aria-label", field.firstChild.textContent.replace("*", ""));
+      if (field.querySelector(".req")) input.required = true;
+    });
 
     var ft = $("tccModalFt");
     clear(ft);
@@ -1618,12 +1637,14 @@
           return { value: x.code, label: x.label };
         }), "请选择车间");
         if (!WORKSHOPS.length) wsSel.disabled = true;
+        wsSel.value = state.filters.workshop || (WORKSHOPS.length === 1 ? WORKSHOPS[0].code : "");
         state.createRefs.workshop = wsSel;
         w1.appendChild(wsSel);
         form.appendChild(w1);
 
         var w2 = fieldWrap("object_type", "约束对象类型", true, false);
         var otSel = makeSelect("inp", OBJECT_OPTIONS, "请选择对象类型");
+        otSel.value = state.filters.object_type;
         state.createRefs.object_type = otSel;
         w2.appendChild(otSel);
         form.appendChild(w2);
@@ -1638,6 +1659,7 @@
 
         var w4 = fieldWrap("constraint_type", "约束类型", true, false);
         var ctSel = makeSelect("inp", CONSTRAINT_OPTIONS, "请选择约束类型");
+        ctSel.value = state.filters.constraint_type;
         state.createRefs.constraint_type = ctSel;
         w4.appendChild(ctSel);
         form.appendChild(w4);
@@ -1729,9 +1751,11 @@
       }
       closeModal(true);
       hideError();
-      state.page = 1;
-      load();
-      refreshConstraintOptions();
+      success("已建档 · " + payload.object_ref + " · " + STATUS_LABEL[payload.status]);
+      state.filters.workshop = $("tccScope").firstChild.value = payload.workshop;
+      state.imp.filters.constraint = "";
+      state.imp.page = 1;
+      resetFilters();
     });
   }
 
@@ -1756,12 +1780,12 @@
       boxClass: "is-confirm",
       build: function (bd) {
         bd.appendChild(el("p", "tcc-confirm-text", isPrimary
-          ? "设为主约束会修改全厂唯一的主约束：若已有其他主约束，会在同一事务中先降级旧主再升级本条。"
+          ? "确认将这条档案设为主约束？原主约束将保留为普通生效档案。"
           : "草稿尚未生效。确认后将记录确认人与确认时间，约束立即生效。"));
         bd.appendChild(confirmTarget(row));
         if (isPrimary) {
           bd.appendChild(el("p", "tcc-confirm-note",
-            "仅管理层（不限车间的角色）可操作；无权限时服务端会拒绝并在此显示原因。"));
+            "全厂同时只能有一条主约束。"));
         }
       },
       buttons: [
@@ -1798,8 +1822,8 @@
       }
       closeModal(true);
       hideError();
+      success(kind === "primary" ? "已设为主约束" : "档案已生效");
       load();
-      refreshConstraintOptions();
     });
   }
 
@@ -1859,8 +1883,8 @@
       }
       closeModal(true);
       hideError();
+      success("档案已关闭");
       load();
-      refreshConstraintOptions();
     });
   }
 
@@ -1916,7 +1940,7 @@
     var list = (gaps || []).filter(function (g) { return !!g; });
     if (!list.length) return null;
     var frag = document.createDocumentFragment();
-    frag.appendChild(el("p", "tcc-ro-subhd", "数据缺口 / 口径说明（如实列出）"));
+    frag.appendChild(el("p", "tcc-ro-subhd", "数据说明"));
     var ul = el("ul", "tcc-ro-gaps");
     list.forEach(function (g) { ul.appendChild(el("li", null, g)); });
     frag.appendChild(ul);
@@ -1956,17 +1980,13 @@
   function renderM2b(d) {
     var body = $("tccM2bBody");
     clear(body);
-    $("tccM2bNote").textContent = "只读 · 只针对主约束 · 数据时刻 " + fmtAsOf(d.as_of);
+    $("tccM2bNote").textContent = "更新于 " + fmtAsOf(d.as_of);
 
     if (d.available !== true) {
       body.appendChild(roBanner("mute", "info",
-        d.reason || "约束前缓冲当前不可用（available=false）"));
+        d.constraint ? "当前主约束不属于产能约束，无法计算约束前缓冲。" :
+          "当前范围暂无主约束。请由管理人员在档案列表中指定一条生效的产能约束。"));
       if (d.constraint) body.appendChild(roConstraintLine(d.constraint));
-      var restGaps = ((d.summary && d.summary.data_gaps) || []).filter(function (g) {
-        return g && g !== d.reason;
-      });
-      var gaps0 = roGaps(restGaps);
-      if (gaps0) body.appendChild(gaps0);
       return;
     }
 
@@ -1984,7 +2004,7 @@
       fmtIntVal(s.computable_wip_count) + " / 不可算 " + fmtIntVal(s.uncomputable_wip_count)));
     grid.appendChild(statCard(
       "缓冲标准工时", fmtHoursVal(s.buffer_hours),
-      "取 M1 主约束 buffer_hours"));
+      "来自当前主约束档案"));
     grid.appendChild(statCard(
       "相关派工单", fmtIntVal(s.related_total),
       "加工中 " + fmtIntVal(s.running_count) + " · 已完工 " + fmtIntVal(s.completed_count)));
@@ -2017,32 +2037,28 @@
   function renderA2Error(msg) {
     var body = $("tccA2Body");
     clear(body);
-    body.appendChild(roBanner("err", "error", "绳 A2 负荷锚加载失败：" + msg));
+    body.appendChild(roBanner("err", "error", "负荷数据加载失败：" + msg));
   }
 
   function renderA2(d) {
     var body = $("tccA2Body");
     clear(body);
-    $("tccA2Note").textContent = "只读 · 口径不成立不硬上 · 数据时刻 " + fmtAsOf(d.as_of);
+    $("tccA2Note").textContent = "更新于 " + fmtAsOf(d.as_of);
 
     var available = d.available === true;
     body.appendChild(roBanner(available ? "ok" : "mute",
       available ? "check_circle" : "info",
-      d.reason || (available ? "绳 A2 负荷锚可用" : "绳 A2 负荷锚当前不可用（available=false）")));
-
+      available ? "已满足测算条件" : "测算条件尚未齐备，暂时无法确定投料日和承诺交期。"));
     if (d.primary_constraint) body.appendChild(roConstraintLine(d.primary_constraint));
-
-    var desc = el("dl", "desc-list tcc-ro-desc");
-    addRoDesc(desc, "公式", d.formula);
-    addRoDesc(desc, "默认 a", d.a_default === null || d.a_default === undefined
-      ? "—" : String(d.a_default));
-    addRoDesc(desc, "结果说明", d.result_note);
-    body.appendChild(desc);
-
+    var explanations = {
+      ccr_identification: ["识别主约束", "请先确认并指定主约束。"],
+      ccr_hours_per_order: ["每单约束工时", "需要建立约束对象与工序的对应关系，并维护标准节拍。"],
+      ccr_calendar: ["可用产能日历", "需要扣除保留产能与约束损失，确定每日可用工时。"]
+    };
     var req = d.required || [];
     if (req.length) {
       body.appendChild(el("p", "tcc-ro-subhd",
-        "依赖条件（required · 三项全部具备前 available 保持 false）"));
+        "测算条件"));
       var ul = el("ul", "tcc-ro-req");
       req.forEach(function (item) {
         if (!item) return;
@@ -2051,13 +2067,21 @@
         var present = item.present === true;
         main.appendChild(el("span", "badge " + (present ? "ok" : "mute"),
           present ? "已具备" : "缺失"));
-        main.appendChild(el("span", null, item.label || item.key || "—"));
+        var copy = explanations[item.key] || [item.label, item.note];
+        main.appendChild(el("span", null, copy[0]));
         li.appendChild(main);
-        if (item.note) li.appendChild(el("div", "tcc-ro-req-note", item.note));
+        if (!present && copy[1]) li.appendChild(el("div", "tcc-ro-req-note", copy[1]));
         ul.appendChild(li);
       });
       body.appendChild(ul);
     }
+    var details = el("details", "tcc-muted");
+    details.appendChild(el("summary", null, "查看计算公式"));
+    var desc = el("dl", "desc-list tcc-ro-desc");
+    addRoDesc(desc, "计算公式", d.formula);
+    addRoDesc(desc, "默认系数", d.a_default);
+    details.appendChild(desc);
+    body.appendChild(details);
   }
 
   function loadA2() {
@@ -2082,21 +2106,18 @@
   /* ---------- 事件绑定与启动 ---------- */
   $("tccModalMask").addEventListener("click", function () { closeModal(); });
   $("tccModalX").addEventListener("click", function () { closeModal(); });
-  document.addEventListener("keydown", function (ev) {
+  root.addEventListener("keydown", function (ev) {
     if (ev.key === "Escape" && state.modal.open) {
       ev.preventDefault();
       closeModal();
     }
   });
 
-  $("tccRefresh").addEventListener("click", function () {
-    if (!state.busy) load();
-    if (!state.imp.busy) loadImprovements();
-    refreshConstraintOptions();
-    loadReadonlyViews();
+  root.querySelectorAll("[data-section]").forEach(function (b) {
+    b.addEventListener("click", function () { showSection(b.dataset.section); });
   });
+  $("tccRefresh").addEventListener("click", refreshSection);
   $("tccNew").addEventListener("click", openCreate);
-  $("tccEmptyNew").addEventListener("click", openCreate);
   $("tccNewImp").addEventListener("click", function () { openCreateImprovement(); });
   $("tccImpPrev").addEventListener("click", function () {
     if (state.imp.busy || state.imp.page <= 1) return;
@@ -2122,9 +2143,5 @@
   renderScope();
   renderFilterBar();
   renderImpBar();
-  syncWriteUi();
-  refreshConstraintOptions();
-  load();
-  loadImprovements();
-  loadReadonlyViews();
-})();
+  showSection("archive");
+}};
