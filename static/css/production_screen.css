@@ -4,11 +4,12 @@ html.screen-standalone > body { background: var(--bg); overflow: hidden; }
 .content > div:has(> #prodScreen) { height: 100%; min-width: 0; }
 #prodScreen {
   --ps-gap: 16px;
-  --ps-body: 13px;
-  --ps-label: 12px;
-  --ps-head: 14px;
-  --ps-number: 20px;
-  --ps-title: 20px;
+  /* 内嵌、独立页和全屏统一使用作业台字号，宽屏仅调整布局。 */
+  --ps-body: var(--ui-fs-sm);
+  --ps-label: var(--ui-fs-xs);
+  --ps-head: var(--ui-fs-base);
+  --ps-number: var(--ui-fs-xl);
+  --ps-title: var(--ui-fs-xl);
   --ps-inset: 16px;
   --ps-vertical: 12px;
   --ps-pad: 0px;
@@ -83,7 +84,8 @@ html:not(.dark) #prodScreen.is-dark {
   align-items: center; background: var(--panel); color: var(--text);
 }
 #prodScreen .kpi .grow { min-width: 0; display: grid; gap: 4px; }
-#prodScreen .kpi-t { font-size: var(--ps-body); color: var(--text-2); margin: 0; }
+#prodScreen .kpi-t { font-size: var(--ps-label); color: var(--text-2); margin: 0; }
+#prodScreen .kpi-sub { font-size: var(--ui-fs-2xs); }
 #prodScreen .kpi-v { font-size: var(--ps-number); overflow-wrap: anywhere; font-weight: 600; }
 #prodScreen .kpi-v small { font-size: var(--ps-head); }
 #prodScreen .err {
@@ -107,7 +109,7 @@ html:not(.dark) #prodScreen.is-dark {
   content: "→"; position: absolute; left: 100%; top: 50%; transform: translateY(-50%);
   text-align: center; width: 24px; font-size: var(--ps-head); color: var(--text-3); pointer-events: none;
 }
-#prodScreen .ps-node-name { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: var(--ps-head); }
+#prodScreen .ps-node-name { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: var(--ps-body); }
 #prodScreen .ps-node .badge { padding: 0 4px; }
 #prodScreen .ps-node .badge::before { display: none; }
 #prodScreen .ps-node-name b {
@@ -115,7 +117,7 @@ html:not(.dark) #prodScreen.is-dark {
   font-size: var(--ps-label); color: var(--accent); background: color-mix(in srgb,var(--accent) 10%,var(--panel));
 }
 #prodScreen strong, #prodScreen b { font-weight: 600; }
-#prodScreen .ps-queue { font-weight: 600; font-size: var(--ps-number); line-height: 1.25; }
+#prodScreen .ps-queue { font-weight: 600; font-size: var(--ui-fs-lg); line-height: 1.25; }
 #prodScreen .ps-node.is-top .ps-queue { color: var(--accent); }
 #prodScreen .ps-basis {
   padding: 0 var(--ps-inset) var(--ps-vertical); display: flex; gap: 4px 12px; align-items: center; flex-wrap: wrap;
@@ -169,18 +171,10 @@ html:not(.dark) #prodScreen.is-dark {
 #prodScreen .empty p { margin: 0; font-size: var(--ps-body); }
 #prodScreen .empty.sm { padding: 24px 16px; }
 
-/* 作业台保持系统字号，投屏及全屏按远距阅读提升主数字。 */
 html.screen-standalone #prodScreen, #prodScreen:fullscreen {
-  height: 100vh; --ps-pad: 24px; --ps-title: clamp(20px, 1.5vw, 28px);
-  --ps-number: clamp(28px, 2.1vw, 40px); --ps-head: clamp(16px, 1vw, 20px);
-  --ps-body: clamp(14px, .84vw, 20px); --ps-label: clamp(13px, .75vw, 16px);
+  height: 100vh; --ps-pad: 24px;
 }
-html.screen-standalone #prodScreen .ps-dot, #prodScreen:fullscreen .ps-dot { width: 16px; height: 16px; }
 @media (min-height: 1100px) and (min-width: 1800px) {
-  #prodScreen .ps-wrap { --ps-body: 16px; --ps-label: 14px; --ps-head: 16px; --ps-number: 28px; }
-  html.screen-standalone #prodScreen .ps-wrap, #prodScreen:fullscreen .ps-wrap {
-    --ps-body: 20px; --ps-label: 16px; --ps-head: 20px; --ps-number: 40px;
-  }
   #prodScreen .ps-orders .tbl td { padding-block: 12px; }
   #prodScreen .ps-reason, #prodScreen .ps-node { padding-block: 16px; }
 }
@@ -196,7 +190,7 @@ html.screen-standalone #prodScreen .ps-dot, #prodScreen:fullscreen .ps-dot { wid
 }
 @media (max-height: 800px) {
   html.screen-standalone #prodScreen, #prodScreen:fullscreen {
-    --ps-gap: 8px; --ps-number: 28px;
+    --ps-gap: 8px;
   }
   #prodScreen .ps-node { padding-block: 4px; }
   #prodScreen .ps-orders .tbl td { padding-block: 2px; }
