@@ -1,5 +1,5 @@
 {% comment %}作业台和独立投屏共用。保留车间筛选、队列使用限制、独立人工工位和只读改善统计。{% endcomment %}
-<div id="prodScreen" x-data="prodScreen()" x-cloak
+<div id="prodScreen" x-data="prodScreen()" x-cloak data-user-id="{{ me.id }}"
      {% for item in me.menus %}{% if item.id == "toc_constraints" %}data-improvements="1"{% endif %}{% endfor %}>
   <div class="ps-wrap">
     <header class="page-hd">
@@ -62,19 +62,45 @@
       </div>
     </div>
 
-    <section class="panel ps-process" x-show="ready" aria-label="工序队列">
+    <section class="panel ps-process" x-show="ready" aria-label="工序队列"
+             @keydown.escape="choosingSteps = false; $refs.choose.focus()">
       <div class="panel-hd">
         <h3>工序队列</h3>
-        <span class="ps-note" x-text="flowBasis + ' · 依工艺顺序排列'"></span>
+        <label class="ps-route">
+          <span class="ps-note">物料 / 工艺路线</span>
+          <select class="inp" autocomplete="off" aria-label="物料 / 工艺路线" @change="selectRoute($event.target.value)">
+            <option value="" :selected="!routeId" x-text="'全部路线 · ' + flowBasis + '汇总'"></option>
+            <template x-for="r in routes" :key="r.id">
+              <option :value="r.id" :selected="routeId === String(r.id)" x-text="routeLabel(r)"></option>
+            </template>
+          </select>
+        </label>
+        <button type="button" class="btn" x-ref="choose" @click="choosingSteps = !choosingSteps"
+                aria-controls="psSteps" :aria-expanded="choosingSteps" :disabled="!flowChoices.length">
+          <span class="material-symbols-outlined" aria-hidden="true">filter_list</span>
+          <span x-text="(!routeId && flowBasis === '按车间' ? '选择车间' : '选择工序') + ' ' + flowNodes.length + '/' + flowChoices.length"></span>
+        </button>
         <span class="tools ps-note">排队天数取中位数，横线表示缺少可用产出</span>
       </div>
-      <div class="flow" x-show="flowNodes.length">
-        <template x-for="n in flowNodes" :key="n.code">
+      <div class="ps-steps ps-note" role="status" x-show="routeNotice" x-text="routeNotice"></div>
+      <div id="psSteps" class="ps-steps" x-show="choosingSteps && flowChoices.length" role="group" aria-label="队列显示项">
+        <template x-for="n in flowChoices" :key="n.key">
+          <label>
+            <input type="checkbox" autocomplete="off" :checked="n.visible" @change="toggleStep(n.key)"
+                   :disabled="n.visible && flowNodes.length === 1">
+            <span x-text="(routeId ? n.seq + '. ' : '') + n.name"></span>
+          </label>
+        </template>
+        <button type="button" class="lnk" @click="showAllSteps()" x-show="flowNodes.length < flowChoices.length">全选</button>
+        <span class="tools ps-note">仅影响工序队列，至少保留一项</span>
+      </div>
+      <div class="flow" x-ref="flow" :class="{'ps-sequence':routeId && flowNodes.length === flowChoices.length}" x-show="flowNodes.length">
+        <template x-for="n in flowNodes" :key="n.key">
           <button class="ps-node" type="button" :class="{'is-top':n.is_top}" @click="openDetails('node',n.name,n)">
             <span class="ps-node-name">
-              <b class="num" x-text="n.seq"></b><strong x-text="n.name"></strong>
+              <b class="num" x-show="routeId" x-text="n.seq"></b><strong x-text="n.name"></strong>
               <span class="badge info" x-show="n.is_top">最长</span>
-              <span class="badge mute" x-show="n.is_manual">含人工</span>
+              <span class="badge mute" x-show="n.is_manual" x-text="routeId ? '人工' : '含人工'"></span>
             </span>
             <span class="ps-queue num" x-text="n.q"></span>
             <span class="ps-note num" x-text="'在制 ' + n.wip"></span>

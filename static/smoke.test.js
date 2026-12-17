@@ -7345,6 +7345,31 @@ function routesApp() {
     ps.apply(payload);
     eq(ps.kpis.find(k=>k.key==="queue").s,"制袋","TOC 最长工序使用流程节点名称，不将工序对象当车间编码");
     eq(ps.kpis.find(k=>k.key==="queue").v,"3 天","TOC 队列读取中位天数");
+    ps.$refs = {flow:{scrollLeft:90}};
+    const step = {id:11,seq:10,name:"初检",code:"R#10",queue_days_median:null,wip_qty:"40.000"};
+    payload.toc.flow.routes = [
+      {id:1,steps:[step,{...step,id:12,seq:20,code:"R#20",name:"复检"}]},
+      {id:2,steps:[{...step,id:13,code:"B#10",name:"冲压"}]}
+    ];
+    ps.apply(payload);
+    ps.selectRoute("1");
+    eq(ps.flowNodes[0].wip,"40","路线按真实工序在制量展示");
+    ps.toggleStep(ps.flowNodes[0].key);
+    eq(ps.flowNodes[0].seq,20,"勾选后仍使用路线原序号");
+    ps.toggleStep(ps.flowNodes[0].key);
+    eq(ps.flowNodes.length,1,"至少保留一道工序");
+    ps.selectRoute("2");
+    eq(ps.flowNodes[0].name,"冲压","物料切换不串工序");
+    ps.selectRoute("1");
+    ps.apply(payload);
+    eq(ps.flowNodes.length,1,"轮询和切回路线均保留选择");
+    eq(ps.kpis.find(k=>k.key==="queue").v,"3 天","队列筛选不改变整个车间的指标");
+    ps.showAllSteps();
+    eq(ps.flowNodes.length,2,"全选恢复原有路线");
+    payload.toc.flow.routes = [];
+    ps.apply(payload);
+    eq(ps.routeId,"","路线停用后退回汇总");
+    ok(!!ps.routeNotice,"路线失效后提示用户");
     node.is_top=false;
     ps.apply(payload);
     eq(ps.kpis.find(k=>k.key==="queue").v,"—","TOC 不自行推断最长工序");

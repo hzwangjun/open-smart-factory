@@ -98,18 +98,31 @@ html:not(.dark) #prodScreen.is-dark {
 #prodScreen .kpi-v { color: var(--ps-tone,var(--text)); }
 #prodScreen .ps-next { position: absolute; right: 8px; top: 12px; color: var(--text-3); font-size: 16px; }
 
-#prodScreen .flow { align-items: stretch; padding: var(--ps-vertical) var(--ps-inset); gap: 24px; }
+#prodScreen .ps-route, #prodScreen .ps-steps, #prodScreen .ps-steps label {
+  display: flex; align-items: center; gap: 8px;
+}
+#prodScreen .ps-route { min-width: 0; max-width: 100%; }
+#prodScreen .ps-route .ps-note { white-space: nowrap; }
+#prodScreen .ps-route select { width: 300px; min-width: 0; text-overflow: ellipsis; }
+#prodScreen .ps-steps {
+  padding: 8px var(--ps-inset); border-bottom: 1px solid var(--line);
+  flex-wrap: wrap; gap: 4px 16px; background: var(--panel-2);
+}
+#prodScreen .ps-steps label { min-height: 28px; cursor: pointer; overflow-wrap: anywhere; }
+#prodScreen .ps-steps input { accent-color: var(--accent); }
+#prodScreen .flow { align-items: stretch; padding: var(--ps-vertical) var(--ps-inset); gap: 12px; }
+#prodScreen .flow.ps-sequence { gap: 24px; }
 #prodScreen .ps-node {
   flex: 1 0 136px; display: flex; align-items: flex-start; flex-direction: column; gap: 4px;
   position: relative; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-default);
   color: var(--text); background: var(--panel-2); cursor: pointer; text-align: left; font: inherit;
 }
 #prodScreen .ps-node:is(:hover,.is-top) { border-color: var(--accent); background: color-mix(in srgb,var(--accent) 6%,var(--panel)); }
-#prodScreen .ps-node:not(:last-child)::after {
+#prodScreen .ps-sequence .ps-node:not(:last-child)::after {
   content: "→"; position: absolute; left: 100%; top: 50%; transform: translateY(-50%);
   text-align: center; width: 24px; font-size: var(--ps-head); color: var(--text-3); pointer-events: none;
 }
-#prodScreen .ps-node-name { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: var(--ps-body); }
+#prodScreen .ps-node-name { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: var(--ps-body); overflow-wrap: anywhere; }
 #prodScreen .ps-node .badge { padding: 0 4px; }
 #prodScreen .ps-node .badge::before { display: none; }
 #prodScreen .ps-node-name b {

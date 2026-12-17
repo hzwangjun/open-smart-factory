@@ -92,12 +92,15 @@
   }
   window.prodScreen = function () {
     var controller, opener, interval = POLL_MS;
+    var preferenceKey;
     return {
       themeIcon: "light_mode", full: false, fullError: "",
       ready: false, busy: false, failed: false, partial: false,
       modeTag: "", modeBadge: "mute", updated: "", scope: "", subtitle: "", declaration: "",
       workshop: "", workshopOptions: [], lastPushAt: 0, _timer: null,
       kpis: [], notes: [], flowBasis: "", flowNodes: [], manualRows: [], manualOpen: false,
+      routes: [], summaryNodes: [], routeId: "", flowChoices: [], hiddenSteps: {}, choosingSteps: false,
+      routeNotice: "",
       ranked: false, rankLabel: "", rankHint: "", rankRows: [], groups: [], excluded: 0,
       orderTab: "overdue", orders: { overdue: {}, stuck: {} },
       metrics: [], warnings: [], improvements: null, improvementsFailed: false,
@@ -105,6 +108,17 @@
 
       init: function () {
         var self = this;
+        var user = this.$root.dataset.userId;
+        if (user) {
+          preferenceKey = "mesTocFlow:" + user;
+          try {
+            var saved = JSON.parse(localStorage.getItem(preferenceKey));
+            if (saved && typeof saved.routeId === "string") {
+              this.routeId = saved.routeId;
+              if (saved.hidden && typeof saved.hidden === "object") this.hiddenSteps = saved.hidden;
+            }
+          } catch (_) { /* 禁用本地存储时仍可在当前页面选择 */ }
+        }
         this.syncTheme = function () {
           applyTheme(resolveTheme(), false);
           self.themeIcon = $("prodScreen").classList.contains("is-light") ? "dark_mode" : "light_mode";
@@ -218,6 +232,60 @@
           if (request === controller) this.busy = false;
         }
       },
+      saveFlow: function () {
+        if (!preferenceKey) return;
+        try {
+          localStorage.setItem(preferenceKey, JSON.stringify({routeId:this.routeId, hidden:this.hiddenSteps}));
+        } catch (_) {}
+      },
+      routeLabel: function (r) {
+        var name = r.name.startsWith(r.product_name) ? r.name : r.product_name + " · " + r.name;
+        return name + " " + r.version + " · " + r.product_code + " / " + r.code;
+      },
+      selectRoute: function (id) {
+        this.routeId = id;
+        this.routeNotice = "";
+        this.updateFlow();
+        this.saveFlow();
+        this.$refs.flow.scrollLeft = 0;
+      },
+      updateFlow: function () {
+        var route = this.routes.find(r => String(r.id) === this.routeId);
+        if (this.routeId && !route) {
+          this.routeId = "";
+          this.routeNotice = "原路线已不可用，已切回汇总。";
+          this.saveFlow();
+        }
+        // 只在当前路线内按步骤主键筛选。相同工序可重复出现，序号也可能调整。
+        var group = this.routeId || this.flowBasis;
+        var hidden = this.hiddenSteps[group];
+        var choices = (route ? route.steps : this.summaryNodes).map(n => ({
+          ...n, key:group + ":" + (route ? n.id : n.code),
+          q:days(n.queue_days_median), wip:wipText(n),
+          is_top:!route && this.ranked && n.is_top && !n.is_manual
+        }));
+        choices.forEach(n => { n.visible = !Array.isArray(hidden) || !hidden.includes(n.key); });
+        if (choices.length && !choices.some(n => n.visible)) {
+          choices.forEach(n => { n.visible = true; });
+          delete this.hiddenSteps[group];
+          this.saveFlow();
+        }
+        this.flowChoices = choices;
+        this.flowNodes = choices.filter(n => n.visible);
+      },
+      toggleStep: function (key) {
+        var group = this.routeId || this.flowBasis;
+        var hidden = this.flowChoices.filter(n => n.key === key ? n.visible : !n.visible);
+        if (hidden.length === this.flowChoices.length) return;
+        this.hiddenSteps[group] = hidden.map(n => n.key);
+        this.updateFlow();
+        this.saveFlow();
+      },
+      showAllSteps: function () {
+        delete this.hiddenSteps[this.routeId || this.flowBasis];
+        this.updateFlow();
+        this.saveFlow();
+      },
       apply: function (d) {
         var toc = d.toc, scope = d.meta.scope || {}, flow = toc.flow || {};
         var rank = toc.queue_rank || {};
@@ -248,15 +316,15 @@
         var max = Math.max(0,...this.rankRows.map(r => num(r.queue_days_median)));
         this.rankRows.forEach(r => { r.percent = max > 0 ? num(r.queue_days_median) / max * 100 : 0; });
         this.flowBasis = toc.basis === "workshop" ? "按车间" : "按工序";
-        this.flowNodes = (flow.nodes || []).map(n => ({
-          ...n, q:days(n.queue_days_median), wip:wipText(n),
-          is_top:this.ranked && n.is_top && !n.is_manual
-        }));
+        this.routes = flow.routes || [];
+        this.summaryNodes = flow.nodes || [];
+        this.updateFlow();
         this.manualRows = (flow.manual_stations || []).map(m => ({
           ...m, q:days(m.queue_days_median), wip:wipText(m)
         }));
         this.notes = [toc.metric_note, toc.usage_note, toc.switch_note];
-        var top = this.flowNodes.find(n => n.is_top);
+        // 顶部指标保持整个车间范围，不跟随局部工序筛选。
+        var top = this.ranked && this.summaryNodes.find(n => n.is_top && !n.is_manual);
         var min = num(fresh.minutes_since_last_report);
         this.kpis = [
           { key:"overdue", t:"超期工单", icon:"event_busy", v:qty(overdue.value), unit:"张",
@@ -267,7 +335,7 @@
         ];
         // 三项声明完整且后端标记 is_top 才展示最长队列，不能从候选自行推断。
         if (this.notes.every(Boolean)) this.kpis.push({
-          key:"queue", t:"最长排队时间", icon:"hourglass_top", v:top ? top.q : "—",
+          key:"queue", t:"最长排队时间", icon:"hourglass_top", v:top ? days(top.queue_days_median) : "—",
           s:top ? top.name : this.rankLabel, tone:""
         });
         this.kpis.push({ key:"quality", t:"末道质检覆盖率", icon:"verified",
@@ -289,6 +357,7 @@
             ["统计口径",this.notes[0]], ["使用限制",this.notes[1]]
           ];
           if (row.dispatch_count != null) fields.push(["派工单数",qty(row.dispatch_count)]);
+          if (row.operation_name) fields.push(["工序类型",row.operation_name]);
           if (row.single_machine_note) fields.push(["说明", row.single_machine_note]);
         }
         this.drawer = { open:true, title:title, kind:kind, fields:fields, updated:this.updated };
