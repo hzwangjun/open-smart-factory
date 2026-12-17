@@ -913,6 +913,7 @@ window.TocConstraints = { mount: function (boot) {
     var s = d.summary || {};
     var grid = $("tccImpStats");
     clear(grid);
+    grid.hidden = false;
     var f = state.imp.filters;
     [["checklist", "全部改善单", s.total, ""], ["pending_actions", "进行中", s.open, "open"],
      ["fact_check", "待复查", s.done, "done"], ["task_alt", "已关闭", s.closed, "closed"],
