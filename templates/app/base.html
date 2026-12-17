@@ -68,6 +68,7 @@
      位置：必须排在 open_shared.css 之后（它定义 --ui-* 尺幅 token），
      且排在 daisy 主题/桥接之后（report.css 只用 mes_theme 语义 token，不参与换肤）。 -->
 <link rel="stylesheet" href="{% static 'css/report.css' %}?v={{ STATIC_VERSION }}">
+<link rel="stylesheet" href="{% static 'css/toc_constraints.css' %}?v={{ STATIC_VERSION }}">
 <!-- 报表 SPA 内嵌时的打印规则（独立页不需要：它本来就没有作业台外壳）。
      report.js 在内嵌 mount 时给 body 加 .rpt-embedded；
      这里只负责"打印时把外壳藏掉、让 #reportPage 铺满纸面"。
@@ -3932,6 +3933,10 @@
           {% include "app/_production_screen_body.html" %}
         </template>
 
+        <template x-if="view==='toc_constraints'">
+          {% include "app/toc_constraints.html" %}
+        </template>
+
         <!-- 批次追溯（2026-11-18）：台账 / 成品反查两视图，共用一个菜单入口 -->
         <template x-if="view==='lots'">
           {% include "app/_lots_body.html" %}
@@ -7670,6 +7675,7 @@
      window.MESReport.mount()；脚本迟到一步，页面会先闪"报表未加载"或首帧空壳。
      它只在 mount() 里碰 DOM（独立页由自身 autoMount，SPA 里 autoMount 会跳过）。 -->
 <script src="{% static 'js/report.js' %}?v={{ STATIC_VERSION }}"></script>
+<script src="{% static 'js/toc_constraints.js' %}?v={{ STATIC_VERSION }}"></script>
 <script src="{% static 'js/app-sched.js' %}?v={{ STATIC_VERSION }}-split1"></script>
 <script src="{% static 'js/app-bom.js' %}?v={{ STATIC_VERSION }}-split1"></script>
 <script src="{% static 'js/app-org.js' %}?v={{ STATIC_VERSION }}-split1"></script>

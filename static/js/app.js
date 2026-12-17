@@ -390,7 +390,7 @@ const CUSTOM_VIEWS = ["lots", "smart_workbench", "purchase_overview", "purchase_
                       /* 2026-10-21：生产大屏（精益×TOC）。与仓库大屏同一形态 ——
                          SPA 内嵌 + 独立页，没有 endpoint，必须登记在这里，
                          否则会挂"功能开发中"的假占位。 */
-                      "production_screen",
+                      "production_screen", "toc_constraints",
                       /* 2026-10-29：报表中心（SPA 内嵌，有专属模板分支 view==='report'，
                          没有 endpoint）。不登记会被兜底分支判成"功能开发中"，
                          页面下面挂一块假占位。 */
@@ -1530,13 +1530,7 @@ const PAGES = {
      首屏只放 3+1 个数（产量/延期/瓶颈/卡单），其余进分区 —— 一屏十几个数字
      互相打架，远看一个都记不住。 */
   production_screen: { title: "TOC 大屏" },
-  /* 约束档案（TOC M1/M5/M6，2026-12-16）：href 型（整页跳转）独立页
-     /app/toc-constraints/。为什么不塞 SPA：它自带建档/确认/设主/转移的
-     弹窗生命周期（toc_constraints.js 2000+ 行，按 id 直接取 DOM），
-     与库位网格/立库 3D 同型；侧栏点它有外链小窗户图标，明确提示在独立页打开。
-     ⚠ 不要再从 TOC 大屏正文里硬塞跳转链接（用户 2026-12-16 反馈「莫名其妙
-       跳出来一个页面」）—— 菜单是唯一入口。 */
-  toc_constraints: { title: "约束档案", href: "/app/toc-constraints/" },
+  toc_constraints: { title: "约束档案" },
   /* 运营分析（2026-11-18 用户要求：基于当前框架内开发，不新开页面）。
        由 href 型改为 **SPA 内嵌**：菜单点进来侧边栏/主题/面包屑都在（与仓库
        大屏 2026-10-19、报表中心同一取舍）；右上角【全屏】按钮把内容区全屏。
@@ -7936,6 +7930,16 @@ function mesAppCore() {
       }
       /* 批次追溯（2026-11-18）：视图切换与筛选都在页面内，切走不需要清理
          定时器（无轮询），但必须等 x-if 渲染出 #lotsPage 再 mount。 */
+      if (this.view === "toc_constraints") {
+        this.$nextTick(() => {
+          if (this.view !== "toc_constraints") return;
+          window.TocConstraints.mount({
+            workshops: (this.choices.workshops || []).map(w => ({code: w.value, label: w.label})),
+            scopeFull: this.me.workshops_all, canWrite: this.canWrite,
+            canManagePrimary: this.canWrite && this.me.workshops_all
+          });
+        });
+      }
       if (window.LotsPage) {
         if (this.view === "lots") {
           this.$nextTick(function () { window.LotsPage.mount(); });

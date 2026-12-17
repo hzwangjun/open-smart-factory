@@ -684,7 +684,19 @@ class PrimaryStatusSummaryTests(TocConstraintBase):
 
 
 class FilterTests(TocConstraintBase):
+    def test_embedded_archive_entry(self):
+        self.assertRedirects(self.client.get("/app/toc-constraints/"), "/app/#toc_constraints",
+                             fetch_redirect_response=False)
+        shell = self.client.get("/app/")
+        self.assertContains(shell, "view==='toc_constraints'")
+        self.assertContains(shell, 'id="tocConstraintsPage"', count=1)
+
     def test_search_and_review_scope(self):
+        def summary(params):
+            response = self.client.get(URL, params)
+            self.assertEqual(response.status_code, 200)
+            return response.json()["summary"], response.json()
+
         from pathlib import Path
         contract = (Path(__file__).resolve().parents[1] / "docs/toc_constraints_contract.md").read_text(encoding="utf8")
         today = timezone.localdate()
@@ -695,16 +707,16 @@ class FilterTests(TocConstraintBase):
         self._make_active(review_on=today.isoformat())
         self.client.force_login(self.flexo_user)
         for keyword in (" press-7 ", "排队", "换型"):
-            summary, body = self._summary({"q": keyword, "overdue": "1"})
+            counts, body = summary({"q": keyword, "overdue": "1"})
             self.assertEqual([row["id"] for row in body["results"]], [late["id"]])
             self.assertTrue(body["results"][0]["review_overdue"])
             self.assertEqual(body["count"], 1)
             for key, count in dict(total_count=3, draft_count=1, active_count=2, overdue_count=1).items():
-                self.assertEqual(summary[key], count)
+                self.assertEqual(counts[key], count)
                 self.assertTrue(key in contract, f"约束档案契约缺少 {key}")
-        self.assertEqual(self._summary({"q": "不存在的对象"})[1]["count"], 0)
-        self.assertEqual(self._summary({"q": "  "})[1]["count"], 3)
-        self.assertEqual(self._summary({"status": "draft", "overdue": "1"})[1]["count"], 0)
+        self.assertEqual(summary({"q": "不存在的对象"})[1]["count"], 0)
+        self.assertEqual(summary({"q": "  "})[1]["count"], 3)
+        self.assertEqual(summary({"status": "draft", "overdue": "1"})[1]["count"], 0)
 
     def test_filters_by_status_and_type(self):
         active_capacity = self._make_active(object_ref="M1", constraint_type="capacity")
