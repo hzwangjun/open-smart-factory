@@ -7928,18 +7928,20 @@ function mesAppCore() {
           window.ProductionScreen.unmount();
         }
       }
-      /* 批次追溯（2026-11-18）：视图切换与筛选都在页面内，切走不需要清理
-         定时器（无轮询），但必须等 x-if 渲染出 #lotsPage 再 mount。 */
       if (this.view === "toc_constraints") {
         this.$nextTick(() => {
           if (this.view !== "toc_constraints") return;
           window.TocConstraints.mount({
-            workshops: (this.choices.workshops || []).map(w => ({code: w.value, label: w.label})),
+            workshops: (this.choices.workshops || [])
+              .filter(w => this.me.workshops_all || (this.me.workshops || []).includes(w.value))
+              .map(w => ({code: w.value, label: w.label})),
             scopeFull: this.me.workshops_all, canWrite: this.canWrite,
             canManagePrimary: this.canWrite && this.me.workshops_all
           });
         });
       }
+      /* 批次追溯（2026-11-18）：视图切换与筛选都在页面内，切走不需要清理
+         定时器（无轮询），但必须等 x-if 渲染出 #lotsPage 再 mount。 */
       if (window.LotsPage) {
         if (this.view === "lots") {
           this.$nextTick(function () { window.LotsPage.mount(); });

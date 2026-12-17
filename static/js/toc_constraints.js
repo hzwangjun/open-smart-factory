@@ -896,6 +896,8 @@ window.TocConstraints = { mount: function (boot) {
   }
 
   function renderImpError(msg) {
+    state.imp.data = null;
+    $("tccImpStats").hidden = true;
     var tb = $("tccImpRows");
     if (!tb) return;
     clear(tb);
