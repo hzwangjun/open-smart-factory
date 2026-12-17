@@ -25,10 +25,11 @@
         </button>
       </div>
     </header>
-    <div class="banner warn" role="alert" x-show="fullError" x-text="fullError"></div>
-    <div class="banner err" role="alert" x-show="failed">
+    <div class="banner" :class="failed ? 'err' : 'warn'" role="alert" x-show="failed || fullError || (ready && partial)">
       <span class="material-symbols-outlined" aria-hidden="true">error</span>
-      <span x-text="ready ? '更新失败，保留 ' + updated + ' 的数据。请检查网络后刷新。' : '无法加载所选范围，请检查网络和登录状态后刷新，或切换车间。'"></span>
+      <span x-show="failed" x-text="ready ? '更新失败，保留 ' + updated + ' 的数据。请检查网络后刷新。' : '无法加载所选范围，请检查网络和登录状态后刷新，或切换车间。'"></span>
+      <span x-show="fullError" x-text="fullError"></span>
+      <span x-show="ready && partial && !failed">部分数据暂未更新，请稍后刷新。</span>
     </div>
     <div class="ps-kpi-row">
       <div class="filter-bar">
@@ -144,14 +145,16 @@
           <table class="tbl dense" x-show="orders[orderTab].orders?.length" aria-label="待跟进工单">
             <thead><tr><th>工单 / 产品</th><th class="r" x-text="orderTab==='overdue' ? '超期时长' : '报工情况'"></th></tr></thead>
             <tbody>
-              <template x-for="o in orders[orderTab].orders || []" :key="o.wo_no">
+              <template x-for="o in orders[orderTab].orders || []" :key="orderTab + o.wo_no">
                 <tr>
                   <td>
                     <a {% for item in me.menus %}{% if item.id == "workorders" %}class="lnk-cell" :href="orderLink(o.wo_no)"{% endif %}{% endfor %} x-text="o.wo_no"></a>
                     <small class="ps-note" x-text="o.product_code"></small>
                   </td>
                   <td class="r num"><strong x-text="orderTab==='overdue' ? overdueTime(o.overdue_hours) : '近 24 小时无报工'"></strong>
-                    <small class="ps-note" x-show="orderTab==='overdue'" x-text="'计划结束 ' + date(o.plan_end)"></small>
+                    <template x-if="orderTab==='overdue'">
+                      <small class="ps-note" x-text="'计划结束 ' + date(o.plan_end)"></small>
+                    </template>
                   </td>
                 </tr>
               </template>

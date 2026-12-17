@@ -132,7 +132,7 @@ html:not(.dark) #prodScreen.is-dark {
 #prodScreen .tbl th { font-size: var(--ps-label); color: var(--text-2); }
 #prodScreen .tbl small { display: block; margin-top: 2px; }
 #prodScreen .ps-orders td strong { color: var(--text); }
-#prodScreen .ps-orders td { padding-block: 4px; }
+#prodScreen .ps-orders .tbl td { padding-block: 4px; }
 #prodScreen .seg-btn { font-size: var(--ps-label); }
 #prodScreen .seg-btn.is-on { color: var(--accent); }
 #prodScreen .ps-reasons { padding: var(--ps-vertical) var(--ps-inset); }
@@ -177,6 +177,19 @@ html.screen-standalone #prodScreen, #prodScreen:fullscreen {
   #prodScreen .chart-grid { grid-template-columns: 1fr 2fr 1fr; }
   #prodScreen .ps-orders .tbl td { padding-block: 8px; }
   #prodScreen .ps-orders td small { display: inline; margin-left: 24px; }
+}
+@media (max-height: 960px) {
+  html.screen-standalone #prodScreen, #prodScreen:fullscreen {
+    --ps-pad: 16px; --ps-gap: 12px; --ps-vertical: 8px; --ps-inset: 12px;
+  }
+}
+@media (max-height: 800px) {
+  html.screen-standalone #prodScreen, #prodScreen:fullscreen {
+    --ps-gap: 8px; --ps-number: 28px;
+  }
+  #prodScreen .ps-node { padding-block: 4px; }
+  #prodScreen .ps-orders .tbl td { padding-block: 2px; }
+  #prodScreen .chart-grid .panel-hd { padding-block: 4px; min-height: 44px; }
 }
 @container (max-width: 1240px) {
   #prodScreen .ps-wrap { --ps-gap: 12px; --ps-inset: 12px; --ps-vertical: 8px; }
