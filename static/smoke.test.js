@@ -7328,20 +7328,29 @@ function routesApp() {
     ok(wmsSrc.indexOf('classList.toggle("screen-light"') >= 0, "仓库大屏用 html.screen-light 表达日间");
     ok(tocSrc.indexOf('classList.toggle("screen-light"') >= 0, "TOC 大屏用 html.screen-light 表达日间");
 
-    /* ⑥ 瓶颈卡不许把「工序对象」当「车间编码」处理（2026-11-26 修）
-       `cards.k5_bottleneck.bottleneck` 是 `{process_name, unit, unit_display,
-       queue_days}`，维度是**工序×单位**，不是车间 code。曾经写成
-       `bVal = wsName(k5.bottleneck)` —— `wsName` 查表查不到就原样返回入参，
-       于是 Alpine 的 `x-text` 把对象渲染成字面量 `[object Object]`，直接顶在
-       大屏最显眼的 KPI 卡上（8 米外一眼就看到这四个字）。
-       判据写成"赋值形式"（`bVal = wsName(...`），所以解释这段坑的注释本身
-       不会被误判 —— 这条纪律见本节 ④ 的教训：断言要守"正确"，不是守"现状"。 */
-    ok(!/bVal\s*=\s*wsName\(\s*k5\.bottleneck/.test(tocSrc),
-       "瓶颈卡不许用 wsName(bottleneck) —— 它是工序对象，会渲染成 [object Object]");
-    ok(tocSrc.indexOf("bn.process_name") >= 0,
-       "瓶颈卡必须取 bottleneck.process_name（契约 §1.5：{process_name} · 排队 {queue_days} 天）");
-    ok(tocSrc.indexOf("VERDICT_TEXT") >= 0,
-       "瓶颈卡按 verdict 映射降级文案（no_output / insufficient_sample / none_exceeds）");
+    /* 当前大屏只读队列，旧的瓶颈卡已移除。验证真实渲染数据，防止把对象当名称、
+       把最长队列当作已判定的瓶颈，或在报工中断时给出排名。 */
+    const makeScreen = new Function("window", tocSrc + "\nreturn window.prodScreen;")({});
+    const ps = makeScreen();
+    const node = { name:"制袋", code:"bag", queue_days_median:3, is_top:true,
+      wip_by_unit:[{unit_display:"个",wip_qty:"10.000"},{unit_display:"万个",wip_qty:"2.500"}] };
+    const payload = { meta:{scope:{scope_full:true}}, cards:{k5_bottleneck:{bottleneck:{process_name:"其他"}}},
+      toc:{queue_rank:{state:"interrupted",rows:[node]}, flow:{nodes:[node]},
+        metric_note:"排队天数",usage_note:"限制",switch_note:"条件"} };
+    ps.apply(payload);
+    eq(ps.rankRows.length,0,"TOC 中断时拒绝残留排名");
+    eq(ps.kpis.find(k=>k.key==="queue").v,"—","TOC 中断时不显示最长工序");
+    eq(ps.flowNodes[0].wip,"10个 / 2.5万个","TOC 在制数量分单位显示");
+    payload.toc.queue_rank.state="ranked";
+    ps.apply(payload);
+    eq(ps.kpis.find(k=>k.key==="queue").s,"制袋","TOC 最长工序使用流程节点名称，不将工序对象当车间编码");
+    eq(ps.kpis.find(k=>k.key==="queue").v,"3 天","TOC 队列读取中位天数");
+    node.is_top=false;
+    ps.apply(payload);
+    eq(ps.kpis.find(k=>k.key==="queue").v,"—","TOC 不自行推断最长工序");
+    payload.toc.switch_note="";
+    ps.apply(payload);
+    ok(!ps.kpis.some(k=>k.key==="queue"),"TOC 队列声明缺失时不出最长卡片");
 
     /* ⑦ 大屏必须铺满一屏（2026-11-26 修「整页缩在上半、下方约 40% 空白」）
        根因不是"没设高度"：`.ps-wrap` 早就有 `min-height:100%` + flex column，

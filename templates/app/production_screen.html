@@ -1,31 +1,11 @@
 {% load static %}
-{% comment %}
-  TOC 大屏 —— **独立页外壳**（大屏机直接打开 / 投屏用）
-  ==========================================================================
-  内容本体与 SPA 内嵌页**共用** templates/app/_production_screen_body.html，
-  样式共用 static/css/production_screen.css，脚本共用 static/js/production_screen.js。
-  改内容请改那三个文件，不要在这里复制一份 —— 那会立刻产生第二份维护源。
-
-  与仓库大屏（wms_screen.html）同一套做法，为什么：
-    · 大屏机只有一个用途：满屏挂着看。塞进 SPA 要处理侧栏/顶栏/主题三套生命周期，
-      而大屏上根本不该出现侧边栏；
-    · 独立地址也方便"直接投屏 / 单独给客户看"，不用先进作业台再点菜单。
-
-  ⚠ 不在 html 上加 class="dark"：这块屏自己就是深色底（#prodScreen 自带配色），
-     跟着系统主题变会让"作业台浅色 + 大屏深色"同时存在的场景失效。
-{% endcomment %}
 <!DOCTYPE html>
-<!-- class="screen-standalone"：声明"我是大屏独立页外壳"。
-     只给 production_screen.css 里 `html.screen-standalone > body { … }`
-     当闸门用 —— 这样 body 底色就只可能在这两种外壳里被改，
-     SPA 里 CSS 选择器根本不匹配，泄漏从机制上不可能发生。
-     ⚠ 这里**不加** class="dark"：本屏配色由 #prodScreen 自己带，与系统主题分离。 -->
 <html lang="zh-CN" class="screen-standalone">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="csrf-token" content="{{ csrf_token }}">
-<title>TOC 大屏 · 瓶颈与流动</title>
+<title>TOC 大屏 · 队列与交付观察</title>
 <link rel="icon" href="{% static 'img/icon-mes.svg' %}?v={{ STATIC_VERSION }}">
 <link rel="stylesheet" href="{% static 'vendor/material-symbols/styles.css' %}?v={{ STATIC_VERSION }}">
 <link rel="stylesheet" href="{% static 'mes_theme.css' %}?v={{ STATIC_VERSION }}">
@@ -34,31 +14,16 @@
    open_shared.css 提供 --ui-* token 的权威定义（先引，否则 var() 全吃 fallback）。 {% endcomment %}
 <link rel="stylesheet" href="{% static 'css/open_shared.css' %}?v={{ STATIC_VERSION }}">
 <link rel="stylesheet" href="{% static 'css/app.css' %}?v={{ STATIC_VERSION }}">
+<link rel="stylesheet" href="{% static 'css/daisy_themes.css' %}?v={{ STATIC_VERSION }}">
+<link rel="stylesheet" href="{% static 'css/daisy_bridge.css' %}?v={{ STATIC_VERSION }}">
 <link rel="stylesheet" href="{% static 'css/production_screen.css' %}?v={{ STATIC_VERSION }}">
-<style>
-  /* 独立页才需要：撑满视口。SPA 里高度由内容区决定，不能写死 —— 所以只放这里。
-     ⚠ 这里**不写 background**：底色交给 production_screen.css 的
-     `html.screen-standalone > body` 那两条规则，避免第二份来源。 */
-  html, body { height: 100%; margin: 0; }
-  body { overflow: auto; }
-  /* 独立页是整屏，没有 SPA 顶栏可扣：高度直接给满。
-     同时保持 min-height 兜底（老浏览器 / 缩放时不会塌成 0）。 */
-  #prodScreen { height: 100vh; min-height: 100vh; border-radius: 0; }
-</style>
+
 </head>
 <body>
 {% include "app/_production_screen_body.html" %}
 <script defer src="{% static 'js/realtime.js' %}?v={{ STATIC_VERSION }}"></script>
-<!-- 顺序：先定义 prodScreen() 工厂，再加载 Alpine（Alpine 初始化时要读到它） -->
 <script defer src="{% static 'js/production_screen.js' %}?v={{ STATIC_VERSION }}"></script>
 <script defer src="{% static 'vendor/alpine.js' %}?v={{ STATIC_VERSION }}"></script>
-<script defer>
-  /* 独立页：Alpine 自己在 DOMContentLoaded 初始化，这里不用再 mount。
-     只补一条：图表容器在隐藏时尺寸为 0，显示后要 resize。 */
-  window.addEventListener("load", function () {
-    window.dispatchEvent(new Event("resize"));
-  });
-</script>
-  <script src="{% static 'js/fonts_ready.js' %}?v={{ STATIC_VERSION }}"></script>
+<script src="{% static 'js/fonts_ready.js' %}?v={{ STATIC_VERSION }}"></script>
 </body>
 </html>

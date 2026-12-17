@@ -1,376 +1,198 @@
-/* 生产总览（TOC）—— 页面级样式
-   ==========================================================================
-   2026-11-19 第四次改版：**只留组件库没有的东西**。
-   指标卡(.stat/.stat-grid)、区块(.panel/.panel-hd)、表格(.tbl)、
-   提示条(.banner)、空态(.empty)、标签(.badge)、按钮(.btn) 全部来自 app.css，
-   本文件不再复制它们 —— 复制就是第二套规范，迟早和作业台长得不一样。
-
-   本文件只剩三件事：
-     1. 页面容器（限宽居中、纵向间距）
-     2. 页头/页脚里那些还没有组件的零碎（连接点、时钟）
-     3. TOC 首期的口径标注 `.toc-limit` 与表头字号归一
-
-   `.banner.mute` 第四档已于 2026-12-15 提到全局 app.css，本文件不再定义它。
-
-   配色一律走 token（app.css 的 --panel/--line/--text/--accent…），
-   本文件不写死任何颜色。
-   字号不写死 px（2026-12-16）：按**屏幕分辨率 / 视口宽度**用 clamp() 自适应，
-   判据是分辨率与容器宽度，见 #prodScreen 的 --ps-fs-* 刻度表。
-
-   ⚠ 2026-12-16 字号二次修订（用户反馈「字体大小都有问题，参考生产总览」）：
-   首版把整页当 8m 会议屏放大（1920 档 KPI 46px / 正文 18px / 表格 18px），
-   在作业台 SPA 里与截图 2（生产总览：KPI 20px / 正文 13px / 面板标题 14px）
-   同屏对比像「另一套系统」。现改为**以作业台 7 档字号为基准**：
-   1366~1920 两档贴作业台原值（KPI 20 / 标签 12 / 面板 14 / 表格 13 / 页头 20），
-   只有 2560 以上才按分辨率升一档（上限 28）。判据仍是视口宽度，不写死单值。
-   ========================================================================== */
-
-/* 独立页外壳：body 底色跟着本屏走（screen-standalone 只写在独立页 <html> 上，
-   SPA 里这两条永不匹配 —— 内联 body 背景会在切页后污染全站）。 */
-html.screen-standalone > body { background: var(--color-base-950); }
-html.screen-standalone.screen-light > body { background: var(--color-base-100); }
-
-/* 日间模式：只覆盖 token，不动选择器 */
-#prodScreen.is-light {
-  --text: var(--color-base-900);
-  --text-2: var(--color-base-600);
-  --text-3: var(--color-base-500);
-  --line: var(--color-base-300);
-  --line-strong: var(--color-base-400);
-  --panel: var(--color-base-50);
-  --panel-2: var(--color-base-100);
-}
-
-/* ---------- 页面容器 + 字号刻度（跟随屏幕分辨率） ----------
-   ## 基准（2026-12-16 二次修订）
-   以作业台「生产总览」为标准（ui_spec 7 档：11/12/13/14/16/20/28）：
-     KPI 主数字 20 / KPI 标签 12 / KPI 副文 11 / 面板标题 14 /
-     正文与表格 13 / 页头标题 20 / 副标题 12。
-   1366 与 1920 都落在作业台原值上（斜率在这些屏宽下不越出基准档），
-   2560 以上才顺视口升一档（上限封在 16/20/28），不会出现「1920 比作业台大一倍」。
-   clamp 的上下限只取 ui_spec 的整数锚点，中间值交给 vw，不做台阶式分档跳变。
-
-   计算值（= clamp(下限, 斜率 × 视口宽 ÷ 100, 上限)，保留一位小数）：
-     变量            1366      1920      2560    用途
-     --ps-fs-xs      11.0      12.0      13.0    说明 / 脚注 / 表头标签
-     --ps-fs-sm      12.0      13.1      14.0    标签 / 按钮 / 控件
-     --ps-fs-base    13.0      13.1      16.0    正文 / 表格 / 横幅主行
-     --ps-fs-hd      14.0      16.1      18.0    面板标题（1920 对齐生产总览 16）
-     --ps-fs-limit   16.0      18.1      20.0    约束就近标注（恒高于 hd）
-     --ps-fs-title   20.0      20.0      26.6    页面标题
-     --ps-fs-stat    20.0      24.0      28.0    流程条节点数字
-     --ps-fs-kpi     20.0      24.0      28.0    KPI 主数字（1920 对齐生产总览 24）
-
-   ⚠ --ps-fs-hd 与 --ps-fs-limit 必须成对复核：
-     limit 在 1366 / 1920 / 2560 三档都严格高于 hd（16>14 / 18.1>16.1 / 20>18），
-     因为 `.toc-limit` 是「先于表格被读到」的禁止性约束，必须压过面板标题一级。
-     只改其中一个的下限 / 斜率会让这条关系静默失效。 */
+/* 作业台继承系统主题。独立投屏共用语义色，仅显式切换大屏明暗时局部覆盖。 */
+html.screen-standalone > body { background: var(--bg); overflow: hidden; }
 #prodScreen {
-  height: 100%;
-  overflow: auto;                 /* PC 页面：宁可滚，也不压字 */
-  box-sizing: border-box;
-  /* SPA 内嵌时靠 flex 撑满（父级 `.content` 由 app.css 的
-     `.content:has(> #prodScreen)` 变成 flex 列）。百分比高度在 flex 子项里
-     解析不出确定值，只靠 `height: 100%` 会让整页缩在上半、下方大片空白。
-     独立页仍是 `height: 100vh`（见下一行），那里没有 flex 父，flex 属性无效但无害。 */
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-
-  /* 字号刻度：clamp(下限, 斜率, 上限)，随屏幕分辨率（视口宽度）连续变化。
-     数值只取 ui_spec 7 档整数锚点（11/12/13/14/16/20/28），与作业台同源。 */
-  --ps-fs-xs: clamp(11px, 0.625vw, 13px);
-  --ps-fs-sm: clamp(12px, 0.68vw, 14px);
-  --ps-fs-base: clamp(13px, 0.68vw, 16px);
-  --ps-fs-hd: clamp(14px, 0.84vw, 18px);
-  --ps-fs-limit: clamp(16px, 0.94vw, 20px);
-  --ps-fs-title: clamp(20px, 1.04vw, 28px);
-  --ps-fs-stat: clamp(20px, 1.25vw, 28px);
-  --ps-fs-kpi: clamp(20px, 1.25vw, 28px);
-
-  /* 间距随同一把尺子微调：上下限只取 4/8/12/16/20/24 这些规范档位，
-     斜率与字号同源，避免「字大了、内距没动」显得挤。 */
-  --ps-gap: clamp(12px, 0.84vw, 20px);      /* 12.0 / 12.1 / 16.1 / 20.0 */
-  --ps-pad-v: clamp(8px, 0.63vw, 12px);     /*  8.6 /  9.1 / 12.0 / 12.0 */
-  --ps-pad-h: clamp(12px, 0.84vw, 20px);    /* 12.0 / 12.1 / 16.1 / 20.0 */
-  --ps-flow-gap: clamp(20px, 1.04vw, 28px); /* 20.0 / 20.0 / 20.0 / 26.6 */
-
-  font-size: var(--ps-fs-base);
+  --ps-gap: 16px;
+  --ps-body: 13px;
+  --ps-label: 12px;
+  --ps-head: 14px;
+  --ps-number: 20px;
+  --ps-title: 20px;
+  --ps-inset: 16px;
+  --ps-vertical: 12px;
+  --ps-pad: 0px;
+  height: 100%; min-height: 0; flex: 1 1 auto;
+  overflow: auto; color: var(--text); background: var(--bg);
+  font-size: var(--ps-body); font-variant-numeric: tabular-nums;
+  container-type: inline-size;
 }
-html.screen-standalone #prodScreen { height: 100vh; }
-html.screen-standalone #prodScreen .ps-wrap {
-  /* 上下左右内距同样跟随视口：16/16/12 → 24/24/20（1366 → 2560） */
-  padding: clamp(16px, 1.04vw, 24px) clamp(16px, 1.25vw, 24px) clamp(12px, 0.84vw, 20px);
+html.dark #prodScreen.is-light {
+  color-scheme: light;
+  --bg: var(--color-base-100); --panel: var(--color-base-50);
+  --panel-2: var(--color-base-100); --panel-hover: var(--color-base-200);
+  --line: var(--color-base-200); --line-strong: var(--color-base-300);
+  --text: var(--color-base-900); --text-2: var(--color-base-700); --text-3: var(--color-base-600);
+  --accent: var(--color-primary-700);
+  --ok: #0f6b3a; --warn: #8a4a08; --danger: #a51f1f; --info: #1e40af;
+  --ps-pad: 16px;
 }
+html:not(.dark) #prodScreen.is-dark {
+  color-scheme: dark;
+  --bg: var(--color-base-950); --panel: var(--color-base-900);
+  --panel-2: var(--color-base-950); --panel-hover: var(--color-base-800);
+  --line: var(--color-base-800); --line-strong: var(--color-base-700);
+  --text: var(--color-base-100); --text-2: var(--color-base-300); --text-3: var(--color-base-400);
+  --accent: var(--color-primary-300);
+  --ok: #6ee7a5; --warn: #fbbf6b; --danger: #fca5a5; --info: #9db8ff;
+  --ps-pad: 16px;
+}
+#prodScreen.is-dark { color-scheme: dark; }
+#prodScreen.is-light { color-scheme: light; }
 #prodScreen .ps-wrap {
-  /* 撑满内容区：不再 max-width 收窄。
-     上一版加 1400 是我自己想的"超宽屏别散"——但生产总览也不收窄，
-     它的栅格是 4 列，卡片自己就有边界感，不需要整体收窄。 */
-  /* SPA 里 .content 已经有 24px 内距，这里再加就是 48px（左右会多出一条白边）；
-     独立页没有 .content，才由本容器自己留 24px。 */
-  width: 100%; padding: 0; box-sizing: border-box;
-  /* 用 flex 而不是 min-height:100%（2026-11-26）：父 `#prodScreen` 的高度由
-     flex 分配得来，百分比高度解析不出确定值，`min-height: 100%` 会退化成 auto，
-     于是这里也不撑满、下方 chart-grid 的 flex:1 就分不到空间。 */
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex; flex-direction: column; gap: var(--ps-gap);
+  min-height: 100%; display: flex; flex-direction: column;
+  padding: var(--ps-pad); gap: var(--ps-gap);
 }
-/* flex 列的子项默认 flex-shrink:1：字号放大后总高超过视口时，浏览器会把
-   各个 `.panel`（overflow:hidden）一路压扁到 0 高——面板直接消失，且不报错。
-   `#prodScreen` 已经声明「宁可滚，也不压字」，所以除可伸缩的图表区外，
-   其余区块一律不许被压；装不下就交给外层滚动。 */
-#prodScreen .ps-wrap > *:not(.chart-grid):not(.modal) { flex-shrink: 0; }
-
-/* ---------- 页头 ----------
-   标题区改用全局 .page-hd（标题 + 副标题 + 右侧操作），
-   这里只补本页的字号刻度、连接点与时钟。 */
-#prodScreen .page-hd { gap: var(--ps-gap); margin-bottom: var(--ps-gap); }
-#prodScreen .page-hd h1 { font-size: var(--ps-fs-title); }
-#prodScreen .page-hd-sub { font-size: var(--ps-fs-xs); }
-#prodScreen .ps-conn { display: inline-flex; align-items: center; gap: 6px;
-                       font-size: var(--ps-fs-xs); color: var(--text-3); }
-#prodScreen .ps-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); }
+#prodScreen .ps-wrap > * { min-width: 0; flex-shrink: 0; }
+#prodScreen .page-hd { margin: 0; align-items: center; flex-wrap: wrap; gap: 12px; }
+#prodScreen .page-hd h1 { display: flex; align-items: center; gap: 12px; font-size: var(--ps-title); }
+#prodScreen .page-hd-act { flex-wrap: wrap; padding: 0; flex-shrink: 1; }
+#prodScreen .page-hd-sub, #prodScreen .ps-note, #prodScreen .ps-conn,
+#prodScreen .ps-caption, #prodScreen .kpi-sub, #prodScreen .ps-basis {
+  color: var(--text-2); font-size: var(--ps-label); line-height: 1.55;
+}
+#prodScreen .ps-conn { display: inline-flex; align-items: center; gap: 8px; margin-right: 8px; }
+#prodScreen .ps-dot { width: 10px; height: 10px; background: var(--text-3); border-radius: 50%; }
 #prodScreen .ps-dot.ok { background: var(--ok); }
 #prodScreen .ps-dot.err { background: var(--danger); }
-#prodScreen .ps-clock { font-size: var(--ps-fs-sm); color: var(--text-3); font-variant-numeric: tabular-nums; }
-
-/* 页头操作按钮（主题 / 刷新 / 全屏）：字号、内距、控件高跟随同一把尺子；
-   高度只取 ui_spec §2.3 的 32 / 40 两档（1366/1440 → 32，1920 → 32.1，2560 → 40）。 */
-#prodScreen .btn {
-  height: clamp(32px, 1.67vw, 40px);
-  padding-inline: clamp(12px, 0.84vw, 20px);
-  font-size: var(--ps-fs-sm);
+#prodScreen .ps-dot.warn { background: var(--warn); }
+#prodScreen .btn, #prodScreen .inp { font-size: var(--ps-body); min-height: 32px; color: var(--text); background: var(--panel); }
+#prodScreen .btn:hover { background: var(--panel-hover); }
+#prodScreen .badge { font-size: var(--ps-label); white-space: nowrap; }
+#prodScreen .badge.mute { color: var(--text-2); background: var(--panel-2); }
+#prodScreen .badge.info { color: var(--info); background: color-mix(in srgb,var(--info) 9%,var(--panel)); }
+#prodScreen .badge.warn { color: var(--warn); background: color-mix(in srgb,var(--warn) 9%,var(--panel)); }
+#prodScreen .lnk, #prodScreen .lnk-cell { color: var(--accent); font-size: var(--ps-body); }
+#prodScreen .lnk-cell { padding-inline: 0; }
+#prodScreen :is(button, a, select):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#prodScreen .panel-hd {
+  padding: var(--ps-vertical) var(--ps-inset); gap: 8px; flex-shrink: 0;
 }
-#prodScreen .btn .material-symbols-outlined { font-size: clamp(16px, 1.04vw, 20px); }
-#prodScreen .badge { font-size: var(--ps-fs-xs); }
-
-/* ---------- 横幅（限制横幅 + 预警横幅） ----------
-   `.banner.mute` 第四档已提到全局 app.css（2026-12-15），本页不再重复定义 ——
-   同一变体两处定义就是第二份来源，改一处忘另一处必然漂。
-   ⚠ 2026-12-16 起原四态来源横幅已删除，这里只剩限制横幅与预警横幅。 */
-#prodScreen .banner {
-  padding: var(--ps-pad-v) clamp(12px, 0.84vw, 20px);
-  gap: clamp(8px, 0.63vw, 16px);
+#prodScreen .panel-hd h3, #prodScreen .ps-group h3 { font-size: var(--ps-head); font-weight: 600; }
+#prodScreen .ps-kpi-row { display: grid; grid-template-columns: minmax(156px, 14%) 1fr; gap: var(--ps-gap); }
+#prodScreen .filter-bar {
+  margin: 0; padding: var(--ps-vertical) var(--ps-inset); gap: 4px;
+  align-items: stretch; justify-content: center; flex-direction: column; flex-wrap: nowrap;
 }
-#prodScreen .banner .material-symbols-outlined { font-size: clamp(16px, 1.04vw, 24px); }
-#prodScreen .ps-banner-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-#prodScreen .ps-banner-l1 { margin: 0; font-size: var(--ps-fs-base); }
-#prodScreen .ps-banner-l2 { margin: 0; font-size: var(--ps-fs-xs); color: var(--text-3); }
-
-/* ---------- KPI 排：左侧车间筛选 + 右侧 KPI 卡同排 ----------
-   2026-12-16 用户要求：车间筛选不再单独占一行，收进 KPI 那一排最左侧。
-   不改全局 .kpi-grid（首页等共用），只在本页加一层行容器 .ps-kpi-row：
-   左列固定占比、右列 KPI 栅格自己仍按 1→2→4 列布局。 */
-#prodScreen .ps-kpi-row {
-  display: grid;
-  /* 左列随视口微调：1366→164 / 1920→230 / 2560→240（封顶），只做侧栏，不挤 KPI 主数字 */
-  grid-template-columns: clamp(160px, 12vw, 240px) minmax(0, 1fr);
-  gap: var(--ps-gap);
-  align-items: stretch;
-}
-/* 筛选卡与 KPI 卡同排：竖排「标签→下拉→时间窗说明」，上下居中
-   （KPI 卡因 notes 行数不同会更高，筛选卡 stretch 后文字不贴顶） */
-#prodScreen .ps-kpi-row > .filter-bar {
-  margin: 0;
-  padding: var(--ps-pad-v) var(--ps-pad-h);
-  flex-direction: column;
-  flex-wrap: nowrap;
-  align-items: stretch;
-  justify-content: center;
-  gap: 8px;
-}
-/* 侧栏比原整行窄：取消全局 .filter-bar .field 的 150px 下限，让下拉吃满列宽 */
-#prodScreen .ps-kpi-row .filter-bar .field { min-width: 0; width: 100%; }
-#prodScreen .ps-kpi-row .filter-bar-act { margin-left: 0; }
-#prodScreen .ps-kpi-row .ps-note { margin-top: 0; }
-/* 窄视口回退成上下两行（与 .chart-grid 的 1100 断点同口径），避免筛选列与 KPI 互挤 */
-@media (max-width: 1099px) {
-  #prodScreen .ps-kpi-row { grid-template-columns: 1fr; }
-  #prodScreen .ps-kpi-row > .filter-bar {
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    gap: clamp(8px, 0.63vw, 16px);
-  }
-  #prodScreen .ps-kpi-row .filter-bar .field { min-width: 150px; width: auto; }
-  #prodScreen .ps-kpi-row .filter-bar-act { margin-left: auto; }
-}
-
-/* ---------- 筛选栏：字号与内距跟随页面刻度 ---------- */
-#prodScreen .filter-bar { padding: var(--ps-pad-v) var(--ps-pad-h); }
-#prodScreen .field > span { font-size: var(--ps-fs-xs); }
-#prodScreen .inp { font-size: var(--ps-fs-sm); height: clamp(32px, 1.67vw, 40px); }
-
-/* ---------- KPI 卡与数值 ----------
-   .kpi-grid / .kpi / .kpi-t / .kpi-v / .kpi-sub 的骨架来自 app.css，
-   本页按分辨率覆盖字号与内距（作用域只在 #prodScreen，不动全局）。 */
-#prodScreen .kpi-grid { gap: clamp(12px, 0.84vw, 20px); }
+#prodScreen .filter-bar .field { min-width: 0; }
+#prodScreen .field > span { font-size: var(--ps-label); }
+#prodScreen .kpi-grid { grid-template-columns: repeat(4,minmax(0,1fr)); gap: var(--ps-gap); min-width: 0; }
+#prodScreen .kpi-grid:has(> button:nth-of-type(3):last-child) { grid-template-columns: repeat(3,minmax(0,1fr)); }
 #prodScreen .kpi {
-  gap: clamp(8px, 0.63vw, 16px);
-  /* 与全局 .kpi（14px 16px）同量级：1366 12/14 → 1920 14/16 → 2560 16/20 */
-  padding: clamp(12px, 0.73vw, 16px) clamp(14px, 0.84vw, 20px);
+  position: relative; min-width: 0; gap: 12px; padding: var(--ps-vertical) var(--ps-inset);
+  align-items: center; background: var(--panel); color: var(--text);
 }
-/* 图标底托 36→44、图标 18→24：与作业台 KPI 图标（36px / 20px）同量级，
-   不再随字号放大到 48/28 把卡片撑得比生产总览还高。 */
-#prodScreen .kpi-ico {
-  width: clamp(36px, 2.08vw, 44px); height: clamp(36px, 2.08vw, 44px);
-  flex: 0 0 clamp(36px, 2.08vw, 44px);
+#prodScreen .kpi .grow { min-width: 0; display: grid; gap: 4px; }
+#prodScreen .kpi-t { font-size: var(--ps-body); color: var(--text-2); margin: 0; }
+#prodScreen .kpi-v { font-size: var(--ps-number); overflow-wrap: anywhere; font-weight: 600; }
+#prodScreen .kpi-v small { font-size: var(--ps-head); }
+#prodScreen .err { --ps-tone: var(--danger); }
+#prodScreen .warn { --ps-tone: var(--warn); }
+#prodScreen .kpi-ico { color: var(--ps-tone,var(--accent)); background: color-mix(in srgb,currentColor 10%,var(--panel)); }
+#prodScreen .kpi-v { color: var(--ps-tone,var(--text)); }
+#prodScreen .ps-next { position: absolute; right: 8px; top: 12px; color: var(--text-3); font-size: 16px; }
+
+#prodScreen .flow { align-items: stretch; padding: var(--ps-vertical) var(--ps-inset); gap: 24px; }
+#prodScreen .ps-node {
+  flex: 1 0 136px; display: flex; align-items: flex-start; flex-direction: column; gap: 4px;
+  position: relative; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-default);
+  color: var(--text); background: var(--panel-2); cursor: pointer; text-align: left; font: inherit;
 }
-#prodScreen .kpi-ico .material-symbols-outlined { font-size: clamp(18px, 1.04vw, 24px); }
-#prodScreen .kpi-t { font-size: var(--ps-fs-xs); }
-#prodScreen .kpi-sub { font-size: var(--ps-fs-xs); }
-#prodScreen .kpi-v { font-size: var(--ps-fs-kpi); }
-
-/* ---------- 在制按车间 / 指标占比：逐行 .prog ----------
-   .prog 是既有组件（进度条），这里只补三列布局；
-   不自己画条形，也不引 canvas。 */
-#prodScreen .ps-share { display: flex; flex-direction: column; gap: clamp(8px, 0.63vw, 16px); }
-#prodScreen .ps-share-row { display: flex; align-items: center; gap: clamp(8px, 0.63vw, 16px); }
-/* 列宽按最长标签「未分配」定（3 字 + 内边距）；用 em 让列宽跟着字号一起放大 */
-#prodScreen .ps-share-k { flex: 0 0 5.7em; font-size: var(--ps-fs-base); color: var(--text-2); }
-/* 条高跟随分辨率（16→20）：与全局 .prog 的 16px 同量级，字号回落后细条不再显得塌。 */
-#prodScreen .ps-share-row .prog { flex: 1 1 auto; height: clamp(12px, 0.84vw, 20px); }
-#prodScreen .ps-share-v { flex: 0 0 7.9em; text-align: right; font-size: var(--ps-fs-base);
-                          color: var(--text-2); font-variant-numeric: tabular-nums; }
-
-/* ---------- 表格：字号跟随页面刻度，行距/内距同步放大 ----------
-   后台 `.tbl` 是 13px、`.tbl.dense td` 是 13px/4px；这块屏是整页主信息区，
-   所有表格（人工工位 / 排名 Top 8 / 未纳入清单）统一用 --ps-fs-base，
-   内距用同一把 clamp（竖向 8/9/12/12，横向 12/12/16/20）。只覆盖本页。 */
-#prodScreen .tbl,
-#prodScreen .tbl th,
-#prodScreen .tbl td,
-#prodScreen .tbl.dense td { font-size: var(--ps-fs-base); }
-#prodScreen .tbl th,
-#prodScreen .tbl td { padding: var(--ps-pad-v) var(--ps-pad-h); }
-/* 表尾合计：用 line-strong 与数据行分开，数字仍走 .num 的等宽字形 */
-#prodScreen .tbl tfoot td {
-  border-top: 1px solid var(--line-strong);
-  color: var(--text-2);
-  font-weight: 600;
+#prodScreen .ps-node:is(:hover,.is-top) { border-color: var(--accent); background: color-mix(in srgb,var(--accent) 6%,var(--panel)); }
+#prodScreen .ps-node:not(:last-child)::after {
+  content: "→"; position: absolute; left: 100%; top: 50%; transform: translateY(-50%);
+  text-align: center; width: 24px; font-size: var(--ps-head); color: var(--text-3); pointer-events: none;
 }
-/* 图表区吃掉剩余高度（2026-11-26 修「整页缩在上半、下方大片空白」）
-   之前是 `align-items: start`，配套的注释在担心"右边 5 行明细更高时，左边不该被
-   拉出空白" —— 但那个担心用错了手段：两栏各自只有**内容高度**，于是一旦数据少
-   （在制只落在 2 个车间），整页就缩成上半屏，下面 40% 全空。大屏一屏铺满是基本
-   要求（`docs/ui_spec.md` §3.5 的 16:9 画布），不是美化。
+#prodScreen .ps-node-name { display: flex; align-items: center; gap: 8px; font-size: var(--ps-head); }
+#prodScreen .ps-node-name b {
+  display: grid; place-items: center; min-width: 1.6em; height: 1.6em; border-radius: 50%;
+  font-size: var(--ps-label); color: var(--accent); background: color-mix(in srgb,var(--accent) 10%,var(--panel));
+}
+#prodScreen strong, #prodScreen b { font-weight: 600; }
+#prodScreen .ps-queue { font-weight: 600; font-size: var(--ps-number); line-height: 1.25; }
+#prodScreen .ps-node.is-top .ps-queue { color: var(--accent); }
+#prodScreen .ps-basis {
+  padding: 0 var(--ps-inset) var(--ps-vertical); display: flex; gap: 4px 12px; align-items: center; flex-wrap: wrap;
+}
+#prodScreen .ps-basis .material-symbols-outlined { font-size: 16px; }
+#prodScreen .ps-basis span:nth-of-type(n+3) { padding-left: 12px; border-left: 1px solid var(--line-strong); }
 
-   现在：grid 占满 `.ps-wrap` 的剩余高度，两栏等高（stretch），
-   面板内的内容自己居中 —— 既铺满，也不会"内容顶在上沿、一半是空"。
-   `minmax(min-content, 1fr)`：数据多时按内容高度（不挤压、不出滚动条），
-   数据少时撑满剩余空间。 */
 #prodScreen .chart-grid {
-  /* 三件事同时要成立，缺一件都会出问题：
-     ① `flex: 1 1 auto` —— 图表区吃掉剩余高度（smoke 守卫：数据少时别整页缩在上半）
-     ② `align-items: stretch` —— 两栏等高，不然左右面板一高一矮（smoke 守卫）
-     ③ `max-height` —— 给「吃掉剩余高度」加个上限，数据少时不把面板拉出大片虚空。
-        上限同样跟随分辨率：原 320px 是按 14px 行高量的，字号随视口放大后
-        仍卡 320 会把 Top 8 压成半截滚动。clamp(320px, 22vw, 560px)
-        → 1366: 320 / 1920: 422 / 2560: 560。 */
-  flex: 1 1 auto;
-  align-items: stretch;
-  gap: var(--ps-gap);
-  max-height: clamp(320px, 22vw, 560px);
-  /* 3 : 2 而不是 1 : 1：两栏读的是同一份数据，左栏的条形要靠宽度才看得出比例差，
-     右栏只有三列数字，给 40% 已经绰绰有余。 */
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  flex: 1 0 auto; align-items: stretch; gap: var(--ps-gap);
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, .9fr);
 }
-/* ID 选择器优先级高于全局的 `.chart-grid`，所以窄屏降列必须在这里再写一次，
-   否则 1366×768 工控机上两栏会硬挤在一起（全局那条媒体查询管不到本页）。 */
-@media (max-width: 1100px) {
-  #prodScreen .chart-grid { grid-template-columns: 1fr; max-height: none; }
+#prodScreen .chart-grid > .panel { display: flex; flex-direction: column; min-width: 0; }
+#prodScreen .chart-grid .panel-hd { min-height: calc(36px + 2 * var(--ps-vertical)); }
+#prodScreen .ps-scroll { overflow: auto; flex: 1 1 auto; }
+#prodScreen .tbl th, #prodScreen .tbl td { padding: 8px var(--ps-inset); min-width: 0; font-size: var(--ps-body); }
+#prodScreen .tbl th { font-size: var(--ps-label); color: var(--text-2); }
+#prodScreen .tbl small { display: block; margin-top: 2px; }
+#prodScreen .ps-orders td strong { color: var(--text); }
+#prodScreen .seg-btn { font-size: var(--ps-label); }
+#prodScreen .seg-btn.is-on { color: var(--accent); }
+#prodScreen .ps-reasons { padding: var(--ps-vertical) var(--ps-inset); }
+#prodScreen .ps-reasons p { color: var(--text-2); padding-bottom: 8px; }
+#prodScreen .ps-reason {
+  display: grid; grid-template-columns: 1fr 4em 4em; gap: 4px; align-items: center;
+  padding: var(--ps-vertical) 0; border-top: 1px solid var(--line);
 }
-/* 面板得先是 flex 容器，下面 .ps-share 的 flex:1 才有意义 */
-#prodScreen .chart-grid > .panel { display: flex; flex-direction: column; }
-/* 在制列表在面板剩余高度里垂直居中（只有 2 行时不贴着上沿） */
-#prodScreen .ps-share { flex: 1 1 auto; justify-content: center; }
-#prodScreen .chart-sub { font-size: var(--ps-fs-xs); }
-#prodScreen .chart-body { padding: clamp(8px, 0.63vw, 12px) var(--ps-pad-h); }
-
-/* ---------- KPI 数值的状态色（2026-11-26 修） ----------
-   模板一直写 `:class="k.tone"`（is-err / is-warn / is-mute），但 `.kpi-v`
-   **一条对应规则都没有** —— 于是「超期工单 4 张」和「在制工单 3 张」同色，
-   卡片紧不紧张只剩数字大小在表达；而大屏上数字与颜色是两个独立通道，
-   颜色先于字号被读到，缺一条就少一个通道。
-
-   为什么写在本文件而不是 app.css：`.kpi-v` 虽是共用组件，但 `tone` 目前只有
-   生产大屏在传；而 app.css 有「页面私有前缀只许降不许升」的配额守卫
-   （tools/check_class_prefix.py，预算 71 / kpi 前缀 5 条），往里面加 3 条会让
-   kpi 前缀涨到 8 条。等作业台也用上 tone，再整体迁到全局层。
-   三档复用 .badge.err/.warn 已在用的变量，不新造色值（color_spec：只走主题变量）。 */
-#prodScreen .kpi-v.is-err { color: var(--danger, #dc2626); }
-#prodScreen .kpi-v.is-warn { color: var(--warn, #8a4a08); }
-#prodScreen .kpi-v.is-mute { color: var(--text-3); }
-
-/* ---------- 面板与明细 ---------- */
-#prodScreen .panel-hd { padding: var(--ps-pad-v) var(--ps-pad-h); gap: clamp(8px, 0.63vw, 16px); }
-/* 明细脚注 / 空态说明 */
-#prodScreen .ps-note { margin: 8px 0 0; font-size: var(--ps-fs-xs); color: var(--text-3); }
-#prodScreen .empty p { font-size: var(--ps-fs-sm); }
-/* 改善措施空态里的原因说明：原来是模板内联的 12px，换成可自适应的类 */
-#prodScreen .ps-empty-reason { margin: 4px 0 0; font-size: var(--ps-fs-xs); color: var(--text-3); }
-
-/* ---------- 页脚 ---------- */
-#prodScreen .ps-foot {
-  flex: 0 0 auto;
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  /* 不把页脚推到视口底部：推到底会在页脚上方留下一大片空白（1440×900 实测 123px），
-     那正是被反复指出的"空"。让它跟着内容走，页面自然结束。 */
-  padding-top: clamp(8px, 0.63vw, 12px); border-top: 1px solid var(--line);
-  font-size: var(--ps-fs-xs); color: var(--text-3);
+#prodScreen .ps-reason strong { text-align: right; }
+#prodScreen .ps-bar, #prodScreen .ps-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#prodScreen .ps-bar .prog { flex: 1; min-width: 40px; height: 8px; background: var(--panel-hover); }
+#prodScreen .ps-bar .prog i { background: var(--accent); display: block; height: 100%; }
+#prodScreen .ps-bar span { min-width: 4em; text-align: right; }
+#prodScreen .ps-caption, #prodScreen .toc-limit {
+  padding: var(--ps-vertical) var(--ps-inset); border-top: 1px solid var(--line); background: var(--panel-2);
 }
-#prodScreen .ps-foot-strong { color: var(--text-2); font-weight: 600; }
-#prodScreen .ps-foot-sep { color: var(--line-strong); }
-#prodScreen .ps-foot-right { margin-left: auto; }
-
-/* =====================================================================
-   TOC 首期口径（2026-12-15）—— 以下为业务侧实测验证过的定稿，逐字照抄。
-   ===================================================================== */
-
-/* static/css/production_screen.css —— 全部作用域到 #prodScreen，不提全局 */
-#prodScreen {
-  /* 表头字号单一事实源：压掉 workspace_polish.css:7 在 SPA 里的 16px 覆盖。
-     只在本屏作用域定义，不提全局 —— 本屏归一是为承载约束标注的口径决策，
-     提到全局会影响其他屏的既有层级。
-     值走 --ps-fs-hd（clamp 自适应：1366 14.2 / 1920 20.0 / 2560 26.6）。
-     ⚠ 改动本变量必须同步复核 .toc-limit 的 font-size（见该规则注释）。 */
-  --toc-hd-fs: var(--ps-fs-hd);
+#prodScreen .toc-limit { font-size: var(--ps-head); font-weight: 600; color: var(--text); }
+#prodScreen .ps-alert {
+  padding: var(--ps-inset); display: flex; align-items: flex-start; gap: 8px; overflow-wrap: anywhere;
 }
-#prodScreen .panel-hd h3 {
-  font-size: var(--toc-hd-fs);
-  font-weight: 700;
-}
+#prodScreen .ps-alert + .ps-alert { border-top: 1px solid var(--line); }
+#prodScreen .ps-alert .material-symbols-outlined { color: var(--ps-tone,var(--info)); font-size: 20px; }
+#prodScreen .ps-alert p { margin-top: 4px; }
+#prodScreen .ps-improve { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+#prodScreen .ps-improve strong { color: var(--text); }
+#prodScreen .ps-manual .panel-hd { border: 0; }
+#prodScreen .ps-foot { text-align: center; }
+#prodScreen .ps-item { padding: 12px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+#prodScreen .ps-item .ps-bar { min-width: 45%; }
+#prodScreen .ps-group + .ps-group { margin-top: 16px; }
+#prodScreen .ps-group .ps-note { margin-top: 4px; }
+#prodScreen .empty p { margin: 0; font-size: var(--ps-body); }
+#prodScreen .empty.sm { padding: 24px 16px; }
 
-/* 约束就近标注：禁止性约束必须钉在决策点旁，不得只放屏级横幅。
-   ⚠ 依赖：字号走 --ps-fs-limit，与 --toc-hd-fs 同一套 clamp 且恒高一档
-   （1366: 16.0 > 14.2 / 1920: 22.1 > 20.0 / 2560: 29.4 > 26.6）。
-   若只改 --ps-fs-hd 或 --ps-fs-limit 的上下限、斜率，必须先成对复核这条关系，
-   否则「不低于表头」被违反且零报错。 */
-#prodScreen .toc-limit {
-  font-size: var(--ps-fs-limit);
-  font-weight: 700;
-  color: var(--ui-fg-1);
+/* 作业台保持系统字号，投屏及全屏按远距阅读提升主数字。 */
+html.screen-standalone #prodScreen, #prodScreen:fullscreen {
+  height: 100vh; --ps-pad: 24px; --ps-title: clamp(20px, 1.5vw, 28px);
+  --ps-number: clamp(28px, 2.1vw, 40px); --ps-head: clamp(16px, 1vw, 20px);
+  --ps-body: clamp(14px, .84vw, 20px); --ps-label: clamp(13px, .75vw, 16px);
 }
-
-/* 流程条的先后关系：箭头画在节点卡之间的空隙里（不新增类名），
-   折行/滚动都不影响 —— 箭头只是"下一个是谁"的视觉提示。
-   间距与箭头字号同尺放大：gap 20→28，箭头用 translate 居中在 gap 里，
-   不再写死 right:-15px（那是按 14px 箭头量的，字号放大后会压到卡片上）。 */
-#prodScreen .flow { gap: var(--ps-flow-gap); }
-/* 流程条节点卡内距与全局 .stat（14px/16px）同量级；字号回落后不再顶出大白块 */
-#prodScreen .flow > .stat {
-  position: relative;
-  padding: clamp(12px, 0.73vw, 16px) clamp(12px, 0.84vw, 20px);
+@media (min-aspect-ratio: 2/1) and (min-width: 2200px) {
+  #prodScreen .chart-grid { grid-template-columns: 1fr 2fr 1fr; }
+  #prodScreen .ps-orders .tbl td { padding-block: 12px; }
+  #prodScreen .ps-orders td small { display: inline; margin-left: 24px; }
 }
-#prodScreen .flow .stat-k,
-#prodScreen .flow .stat-s { font-size: var(--ps-fs-xs); }
-#prodScreen .flow .stat-v { font-size: var(--ps-fs-stat); }
-#prodScreen .flow > .stat:not(:last-child)::after {
-  content: "→";
-  position: absolute; top: 50%; right: calc(-0.5 * var(--ps-flow-gap));
-  transform: translate(50%, -50%);
-  font-size: var(--ps-fs-sm); line-height: 1; color: var(--text-3);
-  pointer-events: none;
+@container (max-width: 1240px) {
+  #prodScreen .ps-wrap { --ps-gap: 12px; --ps-inset: 12px; --ps-vertical: 8px; }
+  #prodScreen .ps-node { flex-basis: 128px; padding-inline: 8px; }
+  #prodScreen .kpi { gap: 8px; }
+  #prodScreen .kpi-ico { width: 28px; height: 28px; flex-basis: 28px; }
+  #prodScreen .kpi-ico .material-symbols-outlined { font-size: 16px; }
+  #prodScreen .ps-reason { grid-template-columns: 1fr 3em 3em; }
+}
+@container (max-width: 1010px) {
+  #prodScreen .ps-kpi-row { grid-template-columns: 1fr; }
+  #prodScreen .filter-bar { flex-direction: row; align-items: center; justify-content: flex-start; gap: 12px; }
+  #prodScreen .filter-bar .field { flex-direction: row; align-items: center; gap: 12px; }
+  #prodScreen .chart-grid { grid-template-columns: 1fr 1fr; }
+  #prodScreen .ps-alerts { grid-column: 1/-1; }
+}
+@container (max-width: 760px) {
+  #prodScreen .chart-grid { grid-template-columns: minmax(0,1fr); }
+  #prodScreen .kpi-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #prodScreen .filter-bar { flex-wrap: wrap; }
+  #prodScreen .ps-conn { flex-basis: 100%; }
+}
+@container (max-width: 420px) {
+  #prodScreen .kpi-grid { grid-template-columns: 1fr; }
+  #prodScreen .ps-basis span:nth-of-type(n+3) { padding-left: 0; border: 0; }
 }
