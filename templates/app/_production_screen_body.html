@@ -70,11 +70,13 @@
       <div class="flow" x-show="flowNodes.length">
         <template x-for="n in flowNodes" :key="n.code">
           <button class="ps-node" type="button" :class="{'is-top':n.is_top}" @click="openDetails('node',n.name,n)">
-            <span class="ps-node-name"><b class="num" x-text="n.seq"></b><strong x-text="n.name"></strong></span>
+            <span class="ps-node-name">
+              <b class="num" x-text="n.seq"></b><strong x-text="n.name"></strong>
+              <span class="badge info" x-show="n.is_top">最长</span>
+              <span class="badge mute" x-show="n.is_manual">含人工</span>
+            </span>
             <span class="ps-queue num" x-text="n.q"></span>
             <span class="ps-note num" x-text="'在制 ' + n.wip"></span>
-            <span class="badge info" x-show="n.is_top">队列最长</span>
-            <span class="badge mute" x-show="n.is_manual">含人工工位</span>
           </button>
         </template>
       </div>

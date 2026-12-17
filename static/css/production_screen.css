@@ -84,8 +84,12 @@ html:not(.dark) #prodScreen.is-dark {
 #prodScreen .kpi-t { font-size: var(--ps-body); color: var(--text-2); margin: 0; }
 #prodScreen .kpi-v { font-size: var(--ps-number); overflow-wrap: anywhere; font-weight: 600; }
 #prodScreen .kpi-v small { font-size: var(--ps-head); }
-#prodScreen .err { --ps-tone: var(--danger); }
-#prodScreen .warn { --ps-tone: var(--warn); }
+#prodScreen .err {
+  --ps-tone: var(--danger);
+}
+#prodScreen .warn {
+  --ps-tone: var(--warn);
+}
 #prodScreen .kpi-ico { color: var(--ps-tone,var(--accent)); background: color-mix(in srgb,currentColor 10%,var(--panel)); }
 #prodScreen .kpi-v { color: var(--ps-tone,var(--text)); }
 #prodScreen .ps-next { position: absolute; right: 8px; top: 12px; color: var(--text-3); font-size: 16px; }
@@ -101,7 +105,9 @@ html:not(.dark) #prodScreen.is-dark {
   content: "→"; position: absolute; left: 100%; top: 50%; transform: translateY(-50%);
   text-align: center; width: 24px; font-size: var(--ps-head); color: var(--text-3); pointer-events: none;
 }
-#prodScreen .ps-node-name { display: flex; align-items: center; gap: 8px; font-size: var(--ps-head); }
+#prodScreen .ps-node-name { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: var(--ps-head); }
+#prodScreen .ps-node .badge { padding: 0 4px; }
+#prodScreen .ps-node .badge::before { display: none; }
 #prodScreen .ps-node-name b {
   display: grid; place-items: center; min-width: 1.6em; height: 1.6em; border-radius: 50%;
   font-size: var(--ps-label); color: var(--accent); background: color-mix(in srgb,var(--accent) 10%,var(--panel));
@@ -126,6 +132,7 @@ html:not(.dark) #prodScreen.is-dark {
 #prodScreen .tbl th { font-size: var(--ps-label); color: var(--text-2); }
 #prodScreen .tbl small { display: block; margin-top: 2px; }
 #prodScreen .ps-orders td strong { color: var(--text); }
+#prodScreen .ps-orders td { padding-block: 4px; }
 #prodScreen .seg-btn { font-size: var(--ps-label); }
 #prodScreen .seg-btn.is-on { color: var(--accent); }
 #prodScreen .ps-reasons { padding: var(--ps-vertical) var(--ps-inset); }
@@ -168,7 +175,7 @@ html.screen-standalone #prodScreen, #prodScreen:fullscreen {
 }
 @media (min-aspect-ratio: 2/1) and (min-width: 2200px) {
   #prodScreen .chart-grid { grid-template-columns: 1fr 2fr 1fr; }
-  #prodScreen .ps-orders .tbl td { padding-block: 12px; }
+  #prodScreen .ps-orders .tbl td { padding-block: 8px; }
   #prodScreen .ps-orders td small { display: inline; margin-left: 24px; }
 }
 @container (max-width: 1240px) {
