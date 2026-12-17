@@ -7348,10 +7348,13 @@ function routesApp() {
     ps.$refs = {flow:{scrollLeft:90}};
     const step = {id:11,seq:10,name:"初检",code:"R#10",queue_days_median:null,wip_qty:"40.000"};
     payload.toc.flow.routes = [
-      {id:1,steps:[step,{...step,id:12,seq:20,code:"R#20",name:"复检"}]},
-      {id:2,steps:[{...step,id:13,code:"B#10",name:"冲压"}]}
+      {id:1,product_code:"P",product_name:"产品",name:"工艺",version:"v1",code:"R",
+        steps:[step,{...step,id:12,seq:20,code:"R#20",name:"复检"}]},
+      {id:2,product_code:"P",product_name:"产品",name:"工艺",version:"v1",code:"B",
+        steps:[{...step,id:13,code:"B#10",name:"冲压"}]}
     ];
     ps.apply(payload);
+    ok(ps.routes[0].label !== ps.routes[1].label,"同物料同版本同名路线按编码区分");
     ps.selectRoute("1");
     eq(ps.flowNodes[0].wip,"40","路线按真实工序在制量展示");
     ps.toggleStep(ps.flowNodes[0].key);

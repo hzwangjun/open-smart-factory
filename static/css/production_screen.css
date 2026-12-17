@@ -102,6 +102,7 @@ html:not(.dark) #prodScreen.is-dark {
   display: flex; align-items: center; gap: 8px;
 }
 #prodScreen .ps-route { min-width: 0; max-width: 100%; }
+#prodScreen.is-dark .ps-process { --accent: var(--color-primary-300); }
 #prodScreen .ps-route .ps-note { white-space: nowrap; }
 #prodScreen .ps-route select { width: 300px; min-width: 0; text-overflow: ellipsis; }
 #prodScreen .ps-steps {
@@ -109,6 +110,7 @@ html:not(.dark) #prodScreen.is-dark {
   flex-wrap: wrap; gap: 8px; background: var(--panel-2);
 }
 #prodScreen .ps-step { white-space: normal; height: auto; overflow-wrap: anywhere; }
+#prodScreen .ps-step:disabled { opacity: 1; border-style: dashed; }
 #prodScreen .ps-step[aria-pressed="true"] {
   color: var(--accent); background: color-mix(in srgb,var(--accent) 6%,var(--panel));
   border-color: color-mix(in srgb,var(--accent) 35%,var(--line));

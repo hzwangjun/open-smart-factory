@@ -238,11 +238,16 @@
           localStorage.setItem(preferenceKey, JSON.stringify({routeId:this.routeId, hidden:this.hiddenSteps}));
         } catch (_) {}
       },
-      routeLabel: function (r) {
-        var name = r.name.startsWith(r.product_name) ? r.name : r.product_name + " · " + r.name;
-        return name + " " + r.version + " · " + r.product_code
-          + (this.routes.some(other => other.id !== r.id && other.product_code === r.product_code
-            && other.version === r.version) ? " / " + r.code : "");
+      routeOptions: function (routes) {
+        var counts = new Map();
+        var key = r => JSON.stringify([r.product_code, r.version]);
+        routes.forEach(r => counts.set(key(r), (counts.get(key(r)) || 0) + 1));
+        return routes.map(r => {
+          var name = r.name.startsWith(r.product_name) ? r.name : r.product_name + " · " + r.name;
+          var label = name + " " + r.version + " · " + r.product_code;
+          if (counts.get(key(r)) > 1) label += " / " + r.code;
+          return { ...r, label:label };
+        });
       },
       selectRoute: function (id) {
         this.routeId = id;
@@ -318,7 +323,7 @@
         var max = Math.max(0,...this.rankRows.map(r => num(r.queue_days_median)));
         this.rankRows.forEach(r => { r.percent = max > 0 ? num(r.queue_days_median) / max * 100 : 0; });
         this.flowBasis = toc.basis === "workshop" ? "按车间" : "按工序";
-        this.routes = flow.routes || [];
+        this.routes = this.routeOptions(flow.routes || []);
         this.summaryNodes = flow.nodes || [];
         this.updateFlow();
         this.manualRows = (flow.manual_stations || []).map(m => ({
