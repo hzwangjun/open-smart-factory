@@ -66,15 +66,15 @@
              @keydown.escape="choosingSteps = false; $refs.choose.focus()">
       <div class="panel-hd">
         <h3>工序队列</h3>
-        <label class="ps-route">
-          <span class="ps-note">物料 / 工艺路线</span>
-          <select class="inp" autocomplete="off" aria-label="物料 / 工艺路线" @change="selectRoute($event.target.value)">
+        <div class="ps-route">
+          <label class="ps-note" for="psRoute">物料 / 工艺路线</label>
+          <select id="psRoute" class="inp" autocomplete="off" @change="selectRoute($event.target.value)">
             <option value="" :selected="!routeId" x-text="'全部路线 · ' + flowBasis + '汇总'"></option>
             <template x-for="r in routes" :key="r.id">
               <option :value="r.id" :selected="routeId === String(r.id)" x-text="routeLabel(r)"></option>
             </template>
           </select>
-        </label>
+        </div>
         <button type="button" class="btn" x-ref="choose" @click="choosingSteps = !choosingSteps"
                 aria-controls="psSteps" :aria-expanded="choosingSteps" :disabled="!flowChoices.length">
           <span class="material-symbols-outlined" aria-hidden="true">filter_list</span>
@@ -85,11 +85,11 @@
       <div class="ps-steps ps-note" role="status" x-show="routeNotice" x-text="routeNotice"></div>
       <div id="psSteps" class="ps-steps" x-show="choosingSteps && flowChoices.length" role="group" aria-label="队列显示项">
         <template x-for="n in flowChoices" :key="n.key">
-          <label>
-            <input type="checkbox" autocomplete="off" :checked="n.visible" @change="toggleStep(n.key)"
-                   :disabled="n.visible && flowNodes.length === 1">
+          <button type="button" class="btn ps-step" @click="toggleStep(n.key)"
+                  :aria-pressed="n.visible ? 'true' : 'false'" :disabled="n.visible && flowNodes.length === 1">
+            <span class="material-symbols-outlined" aria-hidden="true" x-text="n.visible ? 'check_box' : 'check_box_outline_blank'"></span>
             <span x-text="(routeId ? n.seq + '. ' : '') + n.name"></span>
-          </label>
+          </button>
         </template>
         <button type="button" class="lnk" @click="showAllSteps()" x-show="flowNodes.length < flowChoices.length">全选</button>
         <span class="tools ps-note">仅影响工序队列，至少保留一项</span>

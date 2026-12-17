@@ -240,7 +240,9 @@
       },
       routeLabel: function (r) {
         var name = r.name.startsWith(r.product_name) ? r.name : r.product_name + " · " + r.name;
-        return name + " " + r.version + " · " + r.product_code + " / " + r.code;
+        return name + " " + r.version + " · " + r.product_code
+          + (this.routes.some(other => other.id !== r.id && other.product_code === r.product_code
+            && other.version === r.version) ? " / " + r.code : "");
       },
       selectRoute: function (id) {
         this.routeId = id;
