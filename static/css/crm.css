@@ -72,3 +72,22 @@
 .modal-box.is-drawer[data-crm-drawer] .crm-form>.btn{grid-column:1/-1;justify-self:start}
 .modal-box.is-drawer[data-crm-drawer] .crm-form>.crm-two{grid-column:1/-1;grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
 @media(max-width:1000px){.crm-workspace .crm-body.has-detail{grid-template-columns:1fr}.crm-workspace .crm-detail{position:static;max-height:none}.crm-workspace .crm-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:650px){.crm-workspace .crm-charts{grid-template-columns:1fr}.crm-workspace .crm-filter label{flex-wrap:wrap}}
+/* 漏斗各阶段独立呈现，固定标签与数值列，整行可下钻。 */
+.crm-workspace .crm-chart-panel:has(#crmFunnel) {
+ display:grid;grid-template-columns:1fr auto;grid-template-rows:auto 1fr;align-items:center;gap:12px;
+}
+.crm-workspace .crm-chart-panel:has(#crmFunnel) h3 {margin:0}
+.crm-workspace #crmFunnel {
+ grid-column:1/-1;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 16px;
+ height:auto;min-height:240px;
+}
+.crm-workspace #crmFunnel .crm-empty {grid-column:1/-1;align-self:center;padding:0}
+.crm-workspace .crm-stage {
+ display:grid;grid-template-columns:subgrid;grid-column:1/-1;align-items:center;
+ border:0;border-radius:6px;background:transparent;color:var(--text-2);font:inherit;
+ font-size:13px;cursor:pointer;text-align:left;padding:4px 8px;
+}
+.crm-workspace .crm-stage:hover,.crm-workspace .crm-stage:focus-visible {background:var(--panel-hover)}
+.crm-workspace .crm-stage strong {text-align:right;font-weight:600;font-variant-numeric:tabular-nums;color:var(--text)}
+.crm-workspace .crm-stage-track {height:20px;background:var(--panel-2);border-radius:4px}
+.crm-workspace .crm-stage-track span {display:block;height:100%;border-radius:4px;background:var(--accent);margin:auto}
