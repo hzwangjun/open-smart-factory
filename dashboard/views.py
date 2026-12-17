@@ -504,6 +504,7 @@ def wms_screen_page(request):
     return render(request, "app/wms_screen.html")
 
 
+@never_cache
 def production_screen_page(request):
     """生产大屏（独立页，投屏/大屏机直接打开）。
 
@@ -513,7 +514,7 @@ def production_screen_page(request):
     """
     if not request.user.is_authenticated:
         return redirect(f"/login/?next={request.path}")
-    return render(request, "app/production_screen.html")
+    return render(request, "app/production_screen.html", {"me": roles.user_profile(request.user)})
 
 
 def toc_buffer_page(request):

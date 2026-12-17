@@ -170,6 +170,20 @@ class K5BottleneckTests(ScreenFixture):
 class ScreenContractTests(ScreenFixture):
     """KP-T10 / T11 / T12 + 参数校验。"""
 
+    def test_warnings_use_shop_floor_language(self):
+        self._wo()
+        warnings = self._screen()["warnings"]
+        self.assertIn("orders_without_plan_end", {w["code"] for w in warnings})
+        for warning in warnings:
+            self.assertNotRegex(warning["message"] + warning["action"],
+                                r"\b(?:K\d+|FPY|WIP|plan_end)\b|周窗口")
+
+    def test_display_has_same_menu_scope_as_workspace(self):
+        page = self.client.get("/app/production-screen/")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("no-store", page["Cache-Control"])
+        self.assertEqual(page.context["me"]["menus"], self.client.get("/app/").context["me"]["menus"])
+
     def test_workshop_not_visible_returns_403(self):
         """传了看不见的车间 → 403（**不能返回空**：空和"没数据"长得一样）。"""
         user = User.objects.create_user("qa_screen_worker", password="x")

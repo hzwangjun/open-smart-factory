@@ -1208,22 +1208,22 @@ def build_payload(request, workshop_filter=None):
         warnings.append({
             "code": "sample_insufficient", "severity": "warn",
             "category": "diagnostic",
-            "action": "等报工积累后复看，或改用周窗口",
-            "message": f"近 {WINDOW_HOURS}h 报工 {len(reports)} 条，K1/K9 结论不可用",
+            "action": "请核对报工记录，样本充足后再评估末道产出和投料节奏。",
+            "message": f"近 {WINDOW_HOURS} 小时报工 {len(reports)} 条，样本不足",
         })
     if k2["excluded_no_plan_end"]:
         warnings.append({
             "code": "orders_without_plan_end", "severity": "warn",
             "category": "missing_data",
             "action": "给这些工单补计划结束时间",
-            "message": f"{k2['excluded_no_plan_end']} 张未完工工单没有 plan_end，延期数不完整",
+            "message": f"{k2['excluded_no_plan_end']} 张工单缺少计划结束时间，暂未计入超期统计",
         })
     if k8.pop("_has_unclassified", False):
         warnings.append({
             "code": "wip_unclassified", "severity": "warn",
             "category": "missing_data",
             "action": "给这些派工单补上对应工序",
-            "message": "存在未挂工序的派工单，WIP 有未归类部分",
+            "message": "部分派工单未关联工序，在制数量无法归类",
         })
     missing_units = k9.pop("_missing_units", [])
     no_input_units = k9.pop("_no_input_units", [])
@@ -1239,25 +1239,25 @@ def build_payload(request, workshop_filter=None):
             "code": "bottleneck_unit_no_input",
             "severity": "info",
             "category": "diagnostic",
-            "message": (f"瓶颈在「{bn['process_name']}（{bn['unit_display']}）」，"
-                        f"但该单位首道工序近 {WINDOW_HOURS}h 无报工，绳比算不出"
-                        + (f"（涉及单位：{no_input_units}）" if no_input_units else "")),
-            "action": "先确认首道（制布/淋膜）是否停线或未报工",
+            "message": (f"「{bn['process_name']}（{bn['unit_display']}）」缺少同单位的"
+                        f"首道工序近 {WINDOW_HOURS}h 产出，暂不能比较投料节奏"),
+            "action": "请确认首道工序是否停线或漏报。",
         })
 
     if missing_units:
         warnings.append({
             "code": "bottleneck_missing", "severity": "warn",
             "category": "diagnostic",
-            "action": "先让这些单位有报工，才有瓶颈可算",
-            "message": f"以下单位没有瓶颈候选，K9 不出行：{missing_units}",
+            "action": "请核对各工序的报工记录和计量单位。",
+            "message": "以下单位缺少可比较的工序产出：" + "、".join(
+                unit_labels.get(unit, unit) for unit in missing_units),
         })
     if not k10.pop("_any_scrap", True):
         warnings.append({
             "code": "scrap_never_recorded", "severity": "warn",
             "category": "missing_data",
-            "action": "要求报工时填写报废数（哪怕是 0 也要显式填）",
-            "message": "窗口内无任何报废记录，FPY 不可信",
+            "action": "请核实报工中的报废数量，无报废时填写 0。",
+            "message": "近 24 小时未见报废数量，一次合格率需核实",
         })
 
     return {
