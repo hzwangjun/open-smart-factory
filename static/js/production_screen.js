@@ -263,7 +263,7 @@
             tone:overdue.value > 0 ? "err" : "", s:"其中未开工 " + qty(overdue.not_started_overdue) + " 张" },
           { key:"freshness", t:this.workshop ? "距上次报工（全部可见）" : "距上次报工", icon:"schedule", v:elapsed(min),
             tone:rank.state === "interrupted" ? "warn" : "",
-          s:fresh.last_report_at ? "最近报工 " + hhmm(fresh.last_report_at) : "暂无报工记录" }
+            s:fresh.last_report_at ? "最近报工 " + hhmm(fresh.last_report_at) : "暂无报工记录" }
         ];
         // 三项声明完整且后端标记 is_top 才展示最长队列，不能从候选自行推断。
         if (this.notes.every(Boolean)) this.kpis.push({
@@ -291,7 +291,7 @@
           if (row.dispatch_count != null) fields.push(["派工单数",qty(row.dispatch_count)]);
           if (row.single_machine_note) fields.push(["说明", row.single_machine_note]);
         }
-        this.drawer = { open:true, title:title, kind:kind, fields:fields };
+        this.drawer = { open:true, title:title, kind:kind, fields:fields, updated:this.updated };
         this.$nextTick(() => this.$refs.close.focus());
       },
       closeDrawer: function () {

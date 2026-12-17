@@ -225,6 +225,7 @@
         </button>
       </div>
       <div class="modal-bd">
+        <p class="ps-note" x-show="drawer.fields.length" x-text="'数据时间 ' + drawer.updated"></p>
         <dl class="desc-list" x-show="drawer.fields.length">
           <template x-for="f in drawer.fields" :key="f[0]">
             <div><dt x-text="f[0]"></dt><dd x-text="f[1]"></dd></div>

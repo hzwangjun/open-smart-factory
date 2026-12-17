@@ -43,7 +43,6 @@ html:not(.dark) #prodScreen.is-dark {
   min-height: 100%; display: flex; flex-direction: column;
   padding: var(--ps-pad); gap: var(--ps-gap);
 }
-#prodScreen .ps-process .ps-basis, #prodScreen .ps-process .panel-hd { row-gap: 4px; }
 #prodScreen .ps-wrap > * { min-width: 0; flex-shrink: 0; }
 #prodScreen .page-hd { margin: 0; align-items: center; flex-wrap: wrap; gap: 12px; }
 #prodScreen .page-hd h1 { display: flex; align-items: center; gap: 12px; font-size: var(--ps-title); }
@@ -215,6 +214,14 @@ html.screen-standalone #prodScreen .ps-dot, #prodScreen:fullscreen .ps-dot { wid
   #prodScreen .kpi-ico { width: 28px; height: 28px; flex-basis: 28px; }
   #prodScreen .kpi-ico .material-symbols-outlined { font-size: 16px; }
   #prodScreen .ps-reason { grid-template-columns: 1fr 3em 3em; }
+}
+/* 工位屏另有侧栏、顶部标签与页脚，减少纵向留白，保持字号。 */
+@media (min-width: 1280px) and (max-height: 960px) {
+  #root #prodScreen:not(:fullscreen) .ps-wrap { --ps-gap: 8px; --ps-vertical: 8px; }
+  #root #prodScreen:not(:fullscreen) .panel-hd { padding-block: 4px; min-height: 36px; }
+  #root #prodScreen:not(:fullscreen) .ps-node { padding-block: 4px; }
+  #root #prodScreen:not(:fullscreen) .page-hd > div:first-child { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
+  #root #prodScreen:not(:fullscreen) .page-hd-sub { margin: 0; }
 }
 @container (max-width: 1010px) {
   #prodScreen .ps-kpi-row { grid-template-columns: 1fr; }
