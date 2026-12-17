@@ -174,7 +174,6 @@
         } catch (_) { this.fullError = "无法切换全屏，请检查浏览器的全屏权限。"; }
       },
       switchWorkshop: function (code) {
-        if (code === this.workshop) return;
         this.workshop = code;
         this.closeDrawer();
         this.ready = false;

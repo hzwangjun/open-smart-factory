@@ -34,7 +34,7 @@
       <div class="filter-bar">
         <label class="field">
           <span>车间范围</span>
-          <select class="inp" autocomplete="off" aria-label="车间" :value="workshop" @change="switchWorkshop($event.target.value)">
+          <select class="inp" autocomplete="off" aria-label="车间" x-model="workshop" @change="switchWorkshop($event.target.value)">
             <option value="" x-text="scope || '全部可见车间'"></option>
             <template x-for="w in workshopOptions" :key="w.code">
               <option :value="w.code" x-text="w.name"></option>
