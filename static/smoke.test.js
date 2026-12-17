@@ -16677,6 +16677,36 @@ function routesApp() {
        "TAB-27 打印时页签栏跟着外壳一起隐藏（它是导航，不是内容）");
   }
 
+  section("销售漏斗 · 阶段独立缩放与下钻");
+  {
+    const source = fs.readFileSync(path.join(__dirname, "js", "crm.js"), "utf8");
+    const state = {funnelMode:"count", owner:"12"};
+    const mode = {}, host = {rows:[], replaceChildren(){this.rows=[];}, appendChild(row){this.rows.push(row);}};
+    const root = {querySelector:s=>s==="#crmFunnel"?host:mode};
+    const doc = {createElement:()=>({track:{style:{}},querySelector(){return this.track;}})};
+    const renderer = source.slice(source.indexOf("function renderFunnel("),source.indexOf("async function overview("));
+    const query = source.slice(source.indexOf("function workspaceQuery("),source.indexOf("async function workspace("));
+    let params;
+    const render = new Function("root","document","state","esc","money","workspace",
+      renderer + "\nreturn renderFunnel;")(root,doc,state,String,String,()=>{
+        params = new Function("state",query+"\nreturn workspaceQuery();")(state);
+        return Promise.resolve();
+      });
+    const rows = [1,0,0,0,1].map((count,i)=>({stage:"s"+i,name:"阶段"+i,count,amount:count*(i+4)}));
+    const widths = ()=>host.rows.map(row=>row.track.style.width).join(",");
+    render(rows);
+    eq(widths(),"100%,0%,0%,0%,100%","中间零值不借用相邻商机，首尾同宽");
+    mode.value="amount";
+    mode.onchange();
+    eq(widths(),"50%,0%,0%,0%,100%","金额使用相同尺度，零值仍可下钻");
+    host.rows[2].onclick();
+    eq(params.get("stage"),"s2","空阶段仍按该阶段查询");
+    eq(params.get("owner"),"12","下钻沿用总览的负责人");
+    render(rows.map(r=>({...r,amount:0})));
+    eq(widths(),"0%,0%,0%,0%,0%","有商机但金额全零时保留全部阶段");
+    render(rows.map(r=>({...r,count:0,amount:0})));
+    ok(!host.rows.length && host.innerHTML.includes("暂无进行中的商机"),"无在途商机时显示空态");
+  }
   section("B11 客户详情抽屉（销售管理 → 客户管理）");
   {
     const crmSrc = fs.readFileSync(path.join(__dirname, "js", "crm.js"), "utf8");
