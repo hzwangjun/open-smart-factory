@@ -18,12 +18,14 @@
 
 from datetime import timedelta
 from decimal import Decimal
+from pathlib import Path
 
 from django.contrib.auth.models import User
 from django.test import TestCase
 from django.utils import timezone
 
 from common.enums import Workshop
+from common.models import UserWorkshop
 from dashboard import production_screen as ps
 from mdm.models import (Machine, Operation, ProcessRoute, ProcessStep, Product,
                         ProductCategory, ProductType, WorkCenter)
@@ -432,6 +434,50 @@ class FlowOrderTests(TocFixture):
                             "夹具要能区分「按流程」与「按排队降序」，否则上条断言假绿")
         self.assertTrue(next(n for n in nodes if n["code"] == "bag")["is_top"],
                         "is_top 仍是排队天数最大的节点，不随流程排序挪到首道")
+
+
+class RouteFlowTests(TocFixture):
+    def test_route_steps_keep_identity_order_and_own_metrics(self):
+        ProcessStep.objects.filter(pk__in=[s.pk for s in self.steps[:2]]).update(operation=self.qc_op)
+        other = ProcessRoute.objects.create(code="QA-V2", product=self.product, name="新版", version="v2")
+        last = ProcessStep.objects.create(route=other, seq=30, name="复检", operation=self.qc_op)
+        first = ProcessStep.objects.create(route=other, seq=10, name="初检")
+        self._report(self._dispatch(self._wo(), self.steps[0], plan="40"))
+        routes = {r["id"]: r for r in self._toc()["flow"]["routes"]}
+        self.assertEqual([s["id"] for s in routes[other.pk]["steps"]], [first.pk, last.pk])
+        self.assertEqual(routes[other.pk]["steps"][0]["operation_name"], "")
+        self.assertEqual(routes[other.pk]["version"], "v2")
+        route = routes[self.route.pk]
+        self.assertEqual(route["product_code"], self.product.code)
+        one, two = route["steps"][:2]
+        self.assertEqual(one["operation_name"], self.qc_op.name)
+        self.assertTrue(one["is_manual"])
+        self.assertEqual(one["queue_days_median"], 4)
+        self.assertEqual(one["wip_by_unit"][0]["wip_qty"], "40.000")
+        for idle in (two, routes[other.pk]["steps"][1]):
+            self.assertIsNone(idle["queue_days_median"])
+            self.assertEqual(idle["wip_qty"], "0.000")
+            self.assertEqual(idle["dispatch_count"], 0)
+        doc = (Path(__file__).resolve().parents[1] / "docs/toc_flow_contract.md").read_text(encoding="utf8")
+        self.assertTrue(doc.startswith("# TOC 工序队列接口 v1.0"))
+        for key in {"toc.flow.routes", *route, *one, *one["wip_by_unit"][0]}:
+            self.assertTrue(f"`{key}`" in doc, f"工序队列契约漏记 {key}")
+
+    def test_only_active_routes_for_visible_products(self):
+        user = User.objects.create_user("qa_toc_bag")
+        UserWorkshop.objects.create(user=user, workshop=Workshop.BAG)
+        self.client.force_login(user)
+
+        def choices():
+            return {r["id"] for r in self._toc()["flow"]["routes"]}
+
+        self.assertIn(self.route.pk, choices())
+        Product.objects.filter(pk=self.product.pk).update(workshop=Workshop.FLEXO)
+        self.assertNotIn(self.route.pk, choices())
+        Product.objects.filter(pk=self.product.pk).update(workshop="")
+        self.assertIn(self.route.pk, choices())
+        ProcessRoute.objects.filter(pk=self.route.pk).update(is_active=False)
+        self.assertNotIn(self.route.pk, choices())
 
 
 class BasisAndImprovementsTests(TocFixture):

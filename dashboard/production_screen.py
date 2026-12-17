@@ -182,7 +182,8 @@ def _load(now, start, day7_start, workshop_filter):
     10 条预算里记账**，所以下面每个注释都标了序号。
     """
     from mes.models import DispatchList, QualityRecord, ReportRecord, WorkOrder
-    from mdm.models import ProcessStep
+    from django.db.models import Exists, OuterRef
+    from mdm.models import ProcessRoute, ProcessStep
     from common.scope import scoped
 
     from mes.scoping import scope_by_work_order, visible_work_orders
@@ -191,8 +192,13 @@ def _load(now, start, day7_start, workshop_filter):
     #    TOC 段要的 std_rate / operation / work_center / route.code **顺带取**：
     #    values() 里多写几个字段不增加 SQL 条数（契约 §5 的 10 条预算按条数计）。
     #    ⚠ 不在这里做"operation 为空就回填"之类的事 —— 迁移不猜，补数是独立任务。
-    steps = list(ProcessStep.objects.values(
+    # 既有工单可能引用停用路线，保留统计所需步骤，只限制可选路线。
+    selectable = scoped(ProcessRoute, "product__workshop").filter(
+        pk=OuterRef("route_id"), is_active=True)
+    steps = list(ProcessStep.objects.annotate(selectable=Exists(selectable)).values(
         "id", "route_id", "route__code", "seq", "name", "workshop",
+        "selectable", "route__name", "route__version",
+        "route__product__code", "route__product__name",
         "std_rate", "operation_id", "operation__code", "operation__name",
         "work_center_id", "work_center__code", "work_center__name"))
     step_map = {s["id"]: s for s in steps}
@@ -806,13 +812,14 @@ def _toc(data, now, unit_labels, data_mode_ops):
         per_day = daily.setdefault((sid, unit), {})
         per_day[row["day"]] = per_day.get(row["day"], Decimal("0")) + _dec(row["good"])
 
-    wip_by_key, dispatch_by_step = {}, {}
+    wip_by_step, dispatch_by_step = {}, {}
     for row in data["wip_rows"]:
         sid = row["step_id"]
         if not sid or sid not in step_map:
             continue
         unit = row["work_order__product__unit"] or ""
-        wip_by_key[(sid, unit)] = wip_by_key.get((sid, unit), Decimal("0")) + _dec(row["wip"])
+        units = wip_by_step.setdefault(sid, {})
+        units[unit] = units.get(unit, Decimal("0")) + _dec(row["wip"])
         dispatch_by_step[sid] = dispatch_by_step.get(sid, 0) + (row["n"] or 0)
 
     candidates = {}
@@ -820,7 +827,7 @@ def _toc(data, now, unit_labels, data_mode_ops):
         rate = _median(list(per_day.values()))
         if not rate:      # 零产出不当 ∞（JSON 里没有 ∞，且它会霸占榜首）
             continue
-        wip = wip_by_key.get((sid, unit), Decimal("0"))
+        wip = wip_by_step.get(sid, {}).get(unit, Decimal("0"))
         candidates.setdefault(sid, []).append({
             "unit": unit,
             "unit_display": unit_labels.get(unit, unit),
@@ -839,8 +846,11 @@ def _toc(data, now, unit_labels, data_mode_ops):
         从 candidates 取 WIP 会让"没产出"的工序在流程条上显示成 0 件，
         而真相是它堆着东西（那恰恰是排队最长的那种）。
         """
-        return {unit: qty for (sid, unit), qty in wip_by_key.items()
-                if sid == step["id"]}
+        return wip_by_step.get(step["id"], {})
+
+    def _unit_rows(units):
+        return [{"unit": u, "unit_display": unit_labels.get(u, u), "wip_qty": _q(q)}
+                for u, q in sorted(units.items())]
 
     def _wip_str(step):
         """工序级 WIP 展示值。
@@ -868,11 +878,28 @@ def _toc(data, now, unit_labels, data_mode_ops):
 
     # ---- 逐工序过白名单，收集排名行 / 未纳入原因 ----
     rows, manual_rows = [], []
+    routes = {}
     excluded = {key: [] for key, _, _ in TOC_EXCLUDED_GROUPS}
     for step in steps:
         code, name = _step_code(step), step["name"]
         q_days = _queue_of(step)
         wip_qty = _wip_str(step)
+        # docs/toc_flow_contract.md：在按工序类型汇总前保留原路线和每一步独立读数。
+        if step["selectable"]:
+            route = routes.setdefault(step["route_id"], {
+                "id": step["route_id"], "code": step["route__code"],
+                "name": step["route__name"], "version": step["route__version"],
+                "product_code": step["route__product__code"],
+                "product_name": step["route__product__name"], "steps": [],
+            })
+            route["steps"].append({
+                "id": step["id"], "code": code, "seq": step["seq"], "name": name,
+                "operation_name": step["operation__name"] or "",
+                "queue_days_median": q_days, "wip_qty": wip_qty,
+                "wip_by_unit": _unit_rows(_step_wip(step)),
+                "dispatch_count": dispatch_by_step.get(step["id"], 0),
+                "is_manual": _is_manual(step),
+            })
         stat = report_stats.get(step["id"]) or {}
         n_reports = stat.get("n") or 0
         with_machine = stat.get("with_machine") or 0
@@ -1017,9 +1044,7 @@ def _toc(data, now, unit_labels, data_mode_ops):
             "wip_qty": (_q(next(iter(units.values()))) if len(units) == 1
                         else (None if len(units) > 1 else _q(Decimal("0")))),
             # `wip_qty` 为 null 时前端靠这一行知道"不是没在制，是单位不可合并"
-            "wip_by_unit": [{"unit": u,
-                             "unit_display": unit_labels.get(u, u),
-                             "wip_qty": _q(q)} for u, q in sorted(units.items())],
+            "wip_by_unit": _unit_rows(units),
             "dispatch_count": node["dispatch_count"],
             "is_top": False,
             "is_manual": node["has_manual"],
@@ -1054,7 +1079,8 @@ def _toc(data, now, unit_labels, data_mode_ops):
         "metric_note": TOC_METRIC_NOTE,
         "switch_note": TOC_SWITCH_NOTE,
         "usage_note": TOC_USAGE_NOTE,
-        "flow": {"nodes": nodes, "manual_stations": manual_rows},
+        "flow": {"nodes": nodes, "manual_stations": manual_rows,
+                 "routes": sorted(routes.values(), key=lambda r: (r["product_code"], r["code"]))},
         "queue_rank": {
             "state": state,
             "label": TOC_STATE_LABELS[state],
