@@ -1,5 +1,7 @@
 /* 作业台继承系统主题。独立投屏共用语义色，仅显式切换大屏明暗时局部覆盖。 */
 html.screen-standalone > body { background: var(--bg); overflow: hidden; }
+/* 作业台在 .content 和视图之间还包着加载状态容器。让大屏吃满可用高度。 */
+.content > div:has(> #prodScreen) { height: 100%; min-width: 0; }
 #prodScreen {
   --ps-gap: 16px;
   --ps-body: 13px;
@@ -41,6 +43,7 @@ html:not(.dark) #prodScreen.is-dark {
   min-height: 100%; display: flex; flex-direction: column;
   padding: var(--ps-pad); gap: var(--ps-gap);
 }
+#prodScreen .ps-process .ps-basis, #prodScreen .ps-process .panel-hd { row-gap: 4px; }
 #prodScreen .ps-wrap > * { min-width: 0; flex-shrink: 0; }
 #prodScreen .page-hd { margin: 0; align-items: center; flex-wrap: wrap; gap: 12px; }
 #prodScreen .page-hd h1 { display: flex; align-items: center; gap: 12px; font-size: var(--ps-title); }
@@ -173,6 +176,15 @@ html.screen-standalone #prodScreen, #prodScreen:fullscreen {
   --ps-number: clamp(28px, 2.1vw, 40px); --ps-head: clamp(16px, 1vw, 20px);
   --ps-body: clamp(14px, .84vw, 20px); --ps-label: clamp(13px, .75vw, 16px);
 }
+html.screen-standalone #prodScreen .ps-dot, #prodScreen:fullscreen .ps-dot { width: 16px; height: 16px; }
+@media (min-height: 1100px) and (min-width: 1800px) {
+  #prodScreen .ps-wrap { --ps-body: 16px; --ps-label: 14px; --ps-head: 16px; --ps-number: 28px; }
+  html.screen-standalone #prodScreen .ps-wrap, #prodScreen:fullscreen .ps-wrap {
+    --ps-body: 20px; --ps-label: 16px; --ps-head: 20px; --ps-number: 40px;
+  }
+  #prodScreen .ps-orders .tbl td { padding-block: 12px; }
+  #prodScreen .ps-reason, #prodScreen .ps-node { padding-block: 16px; }
+}
 @media (min-aspect-ratio: 2/1) and (min-width: 2200px) {
   #prodScreen .chart-grid { grid-template-columns: 1fr 2fr 1fr; }
   #prodScreen .ps-orders .tbl td { padding-block: 8px; }
@@ -190,6 +202,11 @@ html.screen-standalone #prodScreen, #prodScreen:fullscreen {
   #prodScreen .ps-node { padding-block: 4px; }
   #prodScreen .ps-orders .tbl td { padding-block: 2px; }
   #prodScreen .chart-grid .panel-hd { padding-block: 4px; min-height: 44px; }
+  #prodScreen .ps-wrap { --ps-gap: 8px; }
+  #prodScreen .ps-manual .panel-hd { padding-block: 4px; }
+  #prodScreen .ps-process .panel-hd { padding-block: 4px; }
+  #prodScreen .page-hd > div:first-child { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
+  #prodScreen .page-hd-sub { margin: 0; }
 }
 @container (max-width: 1240px) {
   #prodScreen .ps-wrap { --ps-gap: 12px; --ps-inset: 12px; --ps-vertical: 8px; }

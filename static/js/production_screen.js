@@ -80,7 +80,8 @@
     if (minutes === null) return "—";
     if (minutes < 60) return minutes + " 分钟";
     if (minutes < 1440) return (minutes / 60).toFixed(1) + " 小时";
-    return Math.floor(minutes / 1440) + " 天 " + Math.floor(minutes % 1440 / 60) + " 小时";
+    var hours = Math.floor(minutes % 1440 / 60);
+    return Math.floor(minutes / 1440) + " 天" + (hours ? " " + hours + " 小时" : "");
   }
   function get(url, signal) {
     return fetch(url, { signal: signal, credentials: "same-origin", headers: { Accept: "application/json" } })
@@ -260,9 +261,9 @@
         this.kpis = [
           { key:"overdue", t:"超期工单", icon:"event_busy", v:qty(overdue.value), unit:"张",
             tone:overdue.value > 0 ? "err" : "", s:"其中未开工 " + qty(overdue.not_started_overdue) + " 张" },
-          { key:"freshness", t:"距上次报工", icon:"schedule", v:elapsed(min),
+          { key:"freshness", t:this.workshop ? "距上次报工（全部可见）" : "距上次报工", icon:"schedule", v:elapsed(min),
             tone:rank.state === "interrupted" ? "warn" : "",
-            s:fresh.last_report_at ? "最近报工 " + hhmm(fresh.last_report_at) : "暂无报工记录" }
+          s:fresh.last_report_at ? "最近报工 " + hhmm(fresh.last_report_at) : "暂无报工记录" }
         ];
         // 三项声明完整且后端标记 is_top 才展示最长队列，不能从候选自行推断。
         if (this.notes.every(Boolean)) this.kpis.push({
