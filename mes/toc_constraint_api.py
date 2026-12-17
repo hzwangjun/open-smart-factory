@@ -65,6 +65,7 @@
 import logging
 
 from django.db import IntegrityError, transaction
+from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers, status, viewsets
@@ -387,14 +388,29 @@ class TocConstraintViewSet(viewsets.ReadOnlyModelViewSet):
             qs = qs.filter(object_type=object_type)
         if workshop:
             qs = qs.filter(workshop=workshop)
+        keyword = params.get("q", "").strip()
+        if keyword:
+            qs = qs.filter(Q(object_ref__icontains=keyword) | Q(rationale__icontains=keyword)
+                           | Q(remark__icontains=keyword))
+        if params.get("overdue") == "1":
+            qs = qs.filter(self._overdue())
         return qs.order_by("-id")
+
+    @staticmethod
+    def _overdue():
+        return Q(status=_ACTIVE, review_on__lt=timezone.localdate())
 
     def _scope_summary(self, shop=None):
         """当前可见范围（可按 ?workshop= 收窄）的主约束状态 —— 让「有生效却无主」看得见。"""
         qs = scoped(TocConstraint, "workshop", shared=False)
         if shop:
             qs = qs.filter(workshop=shop)
-        active_count = qs.filter(status=_ACTIVE).count()
+        counts = qs.aggregate(
+            total_count=Count("pk"), draft_count=Count("pk", filter=Q(status=_DRAFT)),
+            active_count=Count("pk", filter=Q(status=_ACTIVE)),
+            overdue_count=Count("pk", filter=self._overdue()),
+        )
+        active_count = counts["active_count"]
         # 主约束只能是 active（DB 约束 primary_only_active），存在即生效主约束。
         primary_obj = qs.filter(is_primary=True).order_by("pk").first()
         primary_present = primary_obj is not None
@@ -415,7 +431,7 @@ class TocConstraintViewSet(viewsets.ReadOnlyModelViewSet):
             note = (f"当前范围内有 {active_count} 条生效约束但没有主约束；"
                     "主约束须由管理层人工确认指定（系统不会自动提拔）。")
         return {
-            "active_count": active_count,
+            **counts,
             "primary_present": primary_present,
             "primary": primary,
             "pending_primary": pending_primary,

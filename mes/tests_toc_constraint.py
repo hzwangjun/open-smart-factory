@@ -576,7 +576,8 @@ class PrimaryStatusSummaryTests(TocConstraintBase):
     def test_pending_primary_visible_from_empty_to_closed_primary(self):
         summary, body = self._summary()
         self.assertEqual(body["count"], 0)
-        self.assertEqual(summary, {"active_count": 0, "primary_present": False,
+        self.assertEqual(summary, {"active_count": 0, "total_count": 0, "draft_count": 0,
+                                   "overdue_count": 0, "primary_present": False,
                                    "primary": None, "pending_primary": False,
                                    "note": None})
 
@@ -683,6 +684,28 @@ class PrimaryStatusSummaryTests(TocConstraintBase):
 
 
 class FilterTests(TocConstraintBase):
+    def test_search_and_review_scope(self):
+        from pathlib import Path
+        contract = (Path(__file__).resolve().parents[1] / "docs/toc_constraints_contract.md").read_text(encoding="utf8")
+        today = timezone.localdate()
+        past = (today - timedelta(days=1)).isoformat()
+        late = self._make_active(review_on=past, object_ref="Press-7", rationale="工序排队", remark="换型")
+        self._make_active(workshop=BAG, review_on=past, object_ref="Press-7")
+        self._create(review_on=past, object_ref="Press-7")
+        self._make_active(review_on=today.isoformat())
+        self.client.force_login(self.flexo_user)
+        for keyword in (" press-7 ", "排队", "换型"):
+            summary, body = self._summary({"q": keyword, "overdue": "1"})
+            self.assertEqual([row["id"] for row in body["results"]], [late["id"]])
+            self.assertTrue(body["results"][0]["review_overdue"])
+            self.assertEqual(body["count"], 1)
+            for key, count in dict(total_count=3, draft_count=1, active_count=2, overdue_count=1).items():
+                self.assertEqual(summary[key], count)
+                self.assertTrue(key in contract, f"约束档案契约缺少 {key}")
+        self.assertEqual(self._summary({"q": "不存在的对象"})[1]["count"], 0)
+        self.assertEqual(self._summary({"q": "  "})[1]["count"], 3)
+        self.assertEqual(self._summary({"status": "draft", "overdue": "1"})[1]["count"], 0)
+
     def test_filters_by_status_and_type(self):
         active_capacity = self._make_active(object_ref="M1", constraint_type="capacity")
         draft_feeding = self._create(object_ref="M2", constraint_type="feeding")
