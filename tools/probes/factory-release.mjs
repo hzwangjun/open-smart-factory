@@ -128,6 +128,47 @@ try{
   assert.equal((await draft()).document.process.elements.edges.length,4);
   await shot('connections');
   await click('#seFlowClose');
+  // Edit a saved model without replacing it. Earlier rooms may gain devices
+  // without changing the identity or links of later rooms.
+  const original=(await draft()).document;
+  const edit=async()=>{
+    await click('#seReconfigure');
+    await page.waitForSelector('#seLayoutNotice:visible');
+    const details=page.locator('#seRoomNumbers').locator('..');
+    if(!await page.locator('#seRoomNumbers').isVisible())await details.locator('summary').click();
+  };
+  await edit();
+  assert.equal(await page.inputValue('#seRoomCount1'),'4');
+  await page.fill('#seWorkshopCount','3');
+  await page.fill('#seRoomName0','示例装配');
+  await page.fill('#seRoomCount0','5');
+  await page.fill('#seOutlets','2');
+  await shot('adjust');
+  await Promise.all([update(),click('#seFactoryCreate')]);
+  await page.waitForSelector('#seFactoryDialog',{state:'hidden'});
+  assert.equal(await page.inputValue('#seProject'),asset);
+  const updated=(await draft()).document;
+  for(const n of nodes)assert.ok(updated.nodes.some(other=>other.id===n.id),'保留已有设备、车间与出入口');
+  assert.equal(updated.nodes.find(n=>n.id===rooms[0].id).name,'示例装配');
+  assert.equal(updated.nodes.filter(n=>n.parent_id===rooms[0].id).length,5);
+  assert.equal(updated.nodes.filter(n=>n.kind==='asrs_gate').length,3);
+  assert.deepEqual(updated.process.elements.edges.map(e=>e.id),original.process.elements.edges.map(e=>e.id));
+  await edit();
+  assert.equal(await page.inputValue('#seOutlets'),'2');
+  assert.equal(await page.inputValue('#seRoomName0'),'示例装配');
+  await page.fill('#seRoomCount1','1');
+  const dialog=page.waitForEvent('dialog').then(async d=>{
+    const message=d.message();await d.dismiss();assert.match(message,/3 条工序连线/);
+  });
+  await Promise.all([dialog,click('#seFactoryCreate')]);
+  await click('#seFactoryCancel');
+  assert.deepEqual((await draft()).document,updated);
+  await Promise.all([update(),click('#seUndo')]);
+  assert.deepEqual((await draft()).document,original);
+  await Promise.all([update(),click('#seRedo')]);
+  assert.deepEqual((await draft()).document,updated);
+  await Promise.all([update(),click('#seUndo')]);
+  assert.deepEqual((await draft()).document,original);
   await click('#seCompile');
   await page.waitForSelector('#releaseNow:enabled',{timeout:45000});
   await click('#releaseTarget [data-choice="both"]');
