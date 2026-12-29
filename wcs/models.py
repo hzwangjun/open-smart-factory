@@ -189,6 +189,26 @@ class EquipmentLatestPosition(models.Model):
     timestamp = models.FloatField(db_index=True)
 
 
+class EquipmentPositionSample(models.Model):
+    """设备有界轨迹。设备编号可变，历史只跟随该设备的主键。"""
+    equipment = models.ForeignKey("WcsEquipment", on_delete=models.CASCADE,
+                                  related_name="position_samples", db_index=False)
+    source = models.CharField(max_length=64)
+    timestamp = models.FloatField()
+    x = models.FloatField()
+    y = models.FloatField()
+    z = models.FloatField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["equipment", "source", "timestamp"],
+                                    name="wcs_position_source_time"),
+        ]
+        indexes = [
+            models.Index(fields=["equipment", "timestamp", "id"], name="wcs_position_prune"),
+        ]
+
+
 class LibraryKind(models.TextChoices):
     """所属库区。
 
