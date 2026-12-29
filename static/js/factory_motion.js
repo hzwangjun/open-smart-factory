@@ -22,13 +22,17 @@ function routeFor(devices, edges) {
 // workshop. Measure in that same frame even for rotated or imported machines.
 function footprint(object) {
  const bounds = new THREE.Box3();
- const inverse = object.parent.matrixWorld.clone().invert();
- object.traverseVisible(child => {
-  if (!child.isMesh) return;
-  if (!child.geometry.boundingBox) child.geometry.computeBoundingBox();
-  const matrix = new THREE.Matrix4().multiplyMatrices(inverse, child.matrixWorld);
-  bounds.union(child.geometry.boundingBox.clone().applyMatrix4(matrix));
- });
+ // Accumulating local transforms also avoids round-off from large site origins.
+ function visit(child, parentTransform) {
+  if (!child.visible) return;
+  const matrix = new THREE.Matrix4().multiplyMatrices(parentTransform, child.matrix);
+  if (child.isMesh) {
+   if (!child.geometry.boundingBox) child.geometry.computeBoundingBox();
+   bounds.union(child.geometry.boundingBox.clone().applyMatrix4(matrix));
+  }
+  for (const nested of child.children) visit(nested, matrix);
+ }
+ visit(object, new THREE.Matrix4());
  return bounds;
 }
 
@@ -44,7 +48,15 @@ function stationsFor(route, obstacles, room) {
    const free = ([a,b]) => Math.abs(a)+pad < width/2 && Math.abs(b)+pad < depth/2 &&
     !obstacles.some(o => a>o.min.x-pad && a<o.max.x+pad && b>o.min.z-pad && b<o.max.z+pad) &&
     !stations.some(s => Math.abs(s.x-a)<size+.06 && Math.abs(s.z-b)<size+.06);
-   const spot = [[x,max.z+pad],[x,min.z-pad],[max.x+pad,z],[min.x-pad,z]].find(free);
+   // Two facing rows may share one narrow aisle. Stagger their docks.
+   const options = [[x,max.z+pad],[x,min.z-pad],[max.x+pad,z],[min.x-pad,z]];
+   if (max.x-min.x > 3*size+.4) {
+    for (const side of [-1,1]) {
+     const offset = x+side*(size+.12);
+     options.push([offset,max.z+pad],[offset,min.z-pad]);
+    }
+   }
+   const spot=options.find(free);
    if (!spot) break;
    stations.push({x:spot[0],z:spot[1],name:device.name});
   }
@@ -106,7 +118,7 @@ export function createFactoryMotion({anchor,documentData}) {
  const work = new THREE.Group();
  work.name = '演示工件';
  group.add(work);
- part(work,steel,0,.055,0,.84,.11,.84);
+ part(work,steel,0,.055,0,.84,.11,.84,drum);
  part(work,0x49becf,0,.255,0,.7,.29,.7,drum);
  part(work,edge,0,.44,0,.75,.08,.75,drum);
  part(work,gold,0,.25,.35,.15,.26,.055);
