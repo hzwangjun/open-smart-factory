@@ -85,6 +85,7 @@ export function reconcileLayout(doc,base,generated){
   const delta=fresh.position.map((v,i)=>v-(prior||old).position[i]);
   node.position=old.position.map((v,i)=>Number((v+delta[i]).toFixed(5)));
   shifts.set(node.id,delta);
+  if(key.startsWith('room/'))node.name=fresh.name;
   if(key==='site'){
    node.name=generated.name;node.scale=fresh.scale||[1,1,1];
   }
