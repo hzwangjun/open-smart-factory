@@ -265,17 +265,15 @@ def point_payload(device, point, now=None):
     "根本不该显示数值"的情形。
     """
     now = now or timezone.now()
-    dev_q = device_quality(device, now=now)
-    age = (now - point.collected_at).total_seconds()
-    # 设备级 BAD 会覆盖单点判断（网关都断了，点上的时间戳再新也是假的）
-    quality = BAD if dev_q["quality"] == BAD else (
-        GOOD if age <= dev_q["ttl_sec"] else STALE)
+    # 只看这个点的时间，不为每个点再查一次设备上最新的点。
+    collected = point.collected_at if point else None
+    result = quality_of(device, last_at=collected, now=now)
     return {
-        "value": point.num_value if point.num_value is not None else point.value,
-        "collected_at": point.collected_at.isoformat(),
-        "quality": quality,
-        "quality_reason": dev_q["reason"] if quality == BAD else "",
-        "source": "api://" + point.source.code if point.source_id else "",
-        "age_sec": int(age),
-        "stale": quality != GOOD,      # 兼容旧前端
+        "value": (point.num_value if point.num_value is not None else point.value) if point else None,
+        "collected_at": collected.isoformat() if collected else None,
+        "quality": result["quality"],
+        "quality_reason": result["reason"],
+        "source": "api://" + point.source.code if point and point.source_id else "",
+        "age_sec": int((now - collected).total_seconds()) if collected else None,
+        "stale": result["quality"] != GOOD,
     }

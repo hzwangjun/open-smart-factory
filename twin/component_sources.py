@@ -1,11 +1,13 @@
 """Scoped, read-only business data shared by both model screens."""
-from django.db.models import Sum
+from django.db.models import Prefetch, Sum
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 from common.scope import scoped, visible_workshops
 from mdm.models import Machine
 from wms.models import Location, Inventory
 from openplatform.views import scoped_devices
+from openplatform.models import DataPoint, DataType, Gateway, ThingProperty
+from openplatform.quality import fastest_source_subquery, point_payload
 from wcs.models import WcsEquipment, heartbeat_state
 
 BUSINESS_FIELDS = {
@@ -98,6 +100,34 @@ def resolve_business(data):
     return (obj,None,None) if ref['kind']=='machine' else (None,obj,None) if ref['kind']=='location' else (None,None,obj)
 
 
+class PointContext:
+    """One scoped snapshot for model nodes, machine links and placed devices."""
+
+    def __init__(self, device_ids):
+        self.now = timezone.now()
+        gateways = Gateway.objects.annotate(min_interval=fastest_source_subquery(by_gateway=True))
+        devices = (scoped_devices().filter(pk__in=device_ids).select_related(None)
+                   .annotate(min_interval=fastest_source_subquery())
+                   .prefetch_related(Prefetch('gateway', queryset=gateways)))
+        self.devices = {d.pk: d for d in devices}
+        model_ids = {d.thing_model_id for d in self.devices.values()}
+        props = ThingProperty.objects.filter(thing_model_id__in=model_ids).exclude(data_type=DataType.STRUCT)
+        self.props = {(p.thing_model_id, p.identifier): p for p in props}
+        points = DataPoint.objects.filter(device_id__in=self.devices).select_related('source')
+        self.points = {(p.device_id, p.identifier): p for p in points}
+
+    def read(self, device, source):
+        point = self.points.get((device.pk, source))
+        result = point_payload(device, point, now=self.now)
+        result['source_id'] = point.source_id if point else None
+        prop = self.props.get((device.thing_model_id, source))
+        if prop:
+            result.update(label=prop.name, unit=prop.unit, data_type=prop.data_type)
+            if point and prop.data_type == DataType.BOOL:
+                result['value'] = point.value == 'true'
+        return result
+
+
 class BusinessContext:
     """Bulk lookup avoids a database query per component on wall screens."""
     def __init__(self, bindings):
@@ -106,17 +136,16 @@ class BusinessContext:
         equipment_ids={b.equipment_id for b in bindings if b.equipment_id}
         self.machines = {o.pk: o for o in objects('machine').filter(pk__in=machine_ids)}
         from .models import TwinPointBinding
-        from openplatform.models import DataPoint
-        from openplatform.quality import point_payload
         point_bindings = list(TwinPointBinding.objects.filter(machine_id__in=self.machines))
-        devices = {o.pk: o for o in scoped_devices().filter(pk__in=[b.device_id for b in point_bindings])}
-        points = {(p.device_id, p.identifier): p for p in DataPoint.objects.filter(device_id__in=devices).select_related('source')}
+        device_ids = {b.device_id for b in bindings if b.device_id}
+        device_ids.update(b.device_id for b in point_bindings)
+        self.telemetry = PointContext(device_ids)
         self.iot_values = {}
         for binding in point_bindings:
-            device = devices.get(binding.device_id)
-            point = points.get((binding.device_id, binding.point))
-            if device and point:
-                self.iot_values[binding.machine_id] = {'iot.' + binding.point: point_payload(device, point)}
+            device = self.telemetry.devices.get(binding.device_id)
+            if device and (device.pk, binding.point) in self.telemetry.points:
+                self.iot_values[binding.machine_id] = {
+                    'iot.' + binding.point: self.telemetry.read(device, binding.point)}
         self.locations = {o.pk: o for o in objects('location').filter(pk__in=location_ids)}
         self.equipment={o.pk:o for o in objects('equipment').filter(pk__in=equipment_ids)}
         # Occupancy uses the same physical stock rule as WMS, never used/free flags.

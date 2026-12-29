@@ -1,5 +1,4 @@
 from django.shortcuts import get_object_or_404
-from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import ValidationError
@@ -15,28 +14,16 @@ def component_in_scope(pk):
                             pk=pk,asset_version__asset__in=assets_in_scope())
 
 
-def state(component,binding=None,points=None,visible_ids=None,business_context=None):
+def state(component, binding=None, business_context=None):
     if binding is None:
-        binding=TwinComponentBinding.objects.filter(component=component).select_related('device').first()
-    values={}
-    permitted = binding and binding.device_id and (binding.device_id in visible_ids if visible_ids is not None else scoped_devices().filter(pk=binding.device_id).exists())
-    device=binding.device if permitted else None
+        binding = TwinComponentBinding.objects.filter(component=component).first()
+    context = (business_context or BusinessContext([binding])) if binding else None
+    device = context.telemetry.devices.get(binding.device_id) if binding else None
+    values = {}
     if device:
-        points=points if points is not None else {p.identifier:p for p in device.datapoints.all()}
-        definitions={p.identifier:p for p in device.thing_model.leaf_properties()}
-        for target,source in binding.mappings.items():
-            point=points.get(source)
-            if point:
-                value=point.num_value if point.num_value is not None else point.value
-                if source in definitions and definitions[source].data_type=='bool':value=point.value=='true'
-                values[target]={'value':value,
-                    'source_id':point.source_id,
-                    'collected_at':point.collected_at.isoformat(),'stale':(timezone.now()-point.collected_at).total_seconds()>120}
-            else:
-                values[target]={'value':None,'collected_at':None,'stale':True}
-            if source in definitions:
-                values[target].update({'unit':definitions[source].unit,'data_type':definitions[source].data_type})
-    context=(business_context or BusinessContext([binding])) if binding else None
+        for target, source in binding.mappings.items():
+            if not source.startswith('business.'):
+                values[target] = context.telemetry.read(device, source)
     business, business_values = context.read(binding) if binding else (None, {})
     if binding and business:
         for key, value in context.point_values(binding).items():
@@ -45,7 +32,7 @@ def state(component,binding=None,points=None,visible_ids=None,business_context=N
         for target, source in binding.mappings.items():
             if source.startswith('business.'):
                 key=source.removeprefix('business.')
-                values[target]={'value':business_values.get(key),'collected_at':(business_context.as_of if business_context else timezone.now().isoformat()) if business else None,'stale':not bool(business)}
+                values[target]={'value':business_values.get(key),'collected_at':context.as_of if business else None,'stale':not bool(business)}
     return {'id':component.id,'comp_id':component.comp_id,'name':component.name,'parent_id':component.parent_id,
         'node_index':component.node_index,'path':component.path,
         'device_code':device.code if device else '', 'business':business,
@@ -98,14 +85,12 @@ def warehouse_runtime(request,target='warehouse'):
 def runtime_payload(version,root_component_id=None):
     # The manifest is stable; only configured components require data reads.
     rows=list(version.components.all())
-    bindings={b.component_id:b for b in TwinComponentBinding.objects.filter(component__asset_version=version).select_related('device__thing_model').prefetch_related('device__datapoints','device__thing_model__properties')}
-    visible_ids=set(scoped_devices().values_list('id',flat=True))
+    bindings = {b.component_id: b for b in TwinComponentBinding.objects.filter(component__asset_version=version)}
     business_context=BusinessContext(list(bindings.values()))
     from .placement_views import published_layout,placement_states
     layout=published_layout(version)
     return {'layout_revision':layout['layout_revision'],'root_component_id':root_component_id,'version':{'id':version.pk,'version_no':version.version_no,
-        'render_url':f'/api/v1/twin/versions/{version.pk}/render/'},'components':[state(c,bindings[c.id],
-        {p.identifier:p for p in bindings[c.id].device.datapoints.all()} if bindings[c.id].device_id else {},visible_ids,business_context)
+        'render_url':f'/api/v1/twin/versions/{version.pk}/render/'},'components':[state(c, bindings[c.id], business_context)
         for c in rows if c.id in bindings]+placement_states(version,layout)}
 
 

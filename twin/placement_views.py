@@ -148,23 +148,16 @@ def publish_layout(request,pk):
 
 
 def placement_states(version,layout):
-    from openplatform.models import DataPoint
-    devices={d.pk:d for d in scoped_devices().filter(pk__in=[p['device_id'] for p in layout['placements']]).select_related('thing_model').prefetch_related('thing_model__properties')}
-    points={}
-    for p in DataPoint.objects.filter(device_id__in=devices):points.setdefault(p.device_id,{})[p.identifier]=p
-    states=[]
+    from .component_sources import PointContext
+    telemetry = PointContext({p['device_id'] for p in layout['placements']})
+    states = []
     for item in layout['placements']:
-        device=devices.get(item['device_id'])
-        if not device:continue
-        values={}
-        props={p.identifier:p for p in device.thing_model.leaf_properties()}
-        for target,source in item['mappings'].items():
-            point=points.get(device.pk,{}).get(source);prop=props.get(source)
-            if not prop:continue
-            val=(point.num_value if point.num_value is not None else point.value) if point else None
-            if point and prop.data_type=='bool':val=point.value=='true'
-            values[target]={'value':val,'collected_at':point.collected_at.isoformat() if point else None,
-                'stale':not point or (timezone.now()-point.collected_at).total_seconds()>120,'unit':prop.unit,'data_type':prop.data_type,'source_id':point.source_id if point else None}
+        device = telemetry.devices.get(item['device_id'])
+        if not device:
+            continue
+        values = {target: telemetry.read(device, source)
+                  for target, source in item['mappings'].items()
+                  if (device.thing_model_id, source) in telemetry.props}
         states.append({'id':'placement:'+item['id'],'instance_key':item['id'],'name':item['name'],'node_index':None,'parent_id':item['parent_component_id'],
             'navigation':{'role':'device','label':item['name']},'detail_version_id':item['model_version_id'],'device_code':device.code,
             'properties':item['properties'],'behaviors':item['behaviors'],'mappings':item['mappings'],'values':values,'business':None})
