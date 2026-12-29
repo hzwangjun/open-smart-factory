@@ -108,10 +108,14 @@ export async function mapCanvas(host,options={}){
    if(!a||!b)continue;
    const dx=b[0]-a[0],dy=b[1]-a[1],length=Math.hypot(dx,dy);
    if(length<48)continue;
-   const trim=Math.min(length*.35,Math.abs(dx)>Math.abs(dy)?46:22);
+   const vertical=Math.abs(dx)<Math.abs(dy);
+   const gap=Math.min(length*.33,vertical?18:46);
+   // Device labels sit above their footprints. Leave extra space on that side.
+   const extra=vertical?Math.min(24,length-2*gap-14):0;
+   const start=gap+(dy<0?extra:0),end=length-gap-(dy>0?extra:0);
    ctx.save();ctx.translate(...a);ctx.rotate(Math.atan2(dy,dx));
-   ctx.beginPath();ctx.moveTo(trim,0);ctx.lineTo(length-trim,0);
-   ctx.lineTo(length-trim-7,-5);ctx.moveTo(length-trim,0);ctx.lineTo(length-trim-7,5);
+   ctx.beginPath();ctx.moveTo(start,0);ctx.lineTo(end,0);
+   ctx.lineTo(end-7,-5);ctx.moveTo(end,0);ctx.lineTo(end-7,5);
    ctx.lineCap='round';ctx.lineJoin='round';
    ctx.lineWidth=5;ctx.strokeStyle='rgba(255,255,255,.9)';ctx.stroke();
    ctx.lineWidth=2.5;ctx.strokeStyle='#006a80';ctx.stroke();ctx.restore();

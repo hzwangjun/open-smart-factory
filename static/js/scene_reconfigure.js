@@ -34,7 +34,7 @@ export function readLayout(doc){
  const racks=nodes.filter(n=>n.parent_id===site.id&&n.kind==='asrs'&&n.asrs_rack_id);
  const rack=racks.find(n=>nodes.some(c=>c.parent_id===n.id&&c.kind==='asrs_gate'))||racks[0];
  if(!buildings.length&&!rack)return null;
- if(rooms.some(n=>n.zone_ref)&&rooms.some(n=>n.kind!=='floor'||n.params.width!==24))return null;
+ if(rooms.some(n=>n.kind!=='floor')||buildings.some(n=>n.kind!=='building'))return null;
  let dock;
  if(rack){
   const peripherals=nodes.filter(n=>n.parent_id===rack.id);
@@ -51,7 +51,7 @@ export function readLayout(doc){
     slots.set('rack/'+rack.asrs_rack_id+'/'+n.kind,n);
    }
   }
-  if(first&&!(ports.inlets+ports.outlets))return null;
+  if(peripherals.some(n=>['asrs_gate','conveyor'].includes(n.kind)&&![...slots.values()].includes(n)))return null;
   dock={...ports,length:line?.params.length||0,side:first&&first.position[2]<rack.position[2]?-1:1,
    forklift:peripherals.some(n=>n.kind==='forklift'&&n.name.startsWith('示例'))};
  }

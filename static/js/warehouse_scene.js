@@ -206,10 +206,10 @@ export function mount(root,options={}){
    asrsInfo.replaceChildren(rackInfo,rackLink);
   }finally{if(request===asrsPending)asrsPending=null;}
  }
- function componentInfo(){showAsrs();const isAsrs=!!data?.version?.asrs_snapshots?.[selectedObject?.userData?.canvas_id],c=component(selectedObject),state=lastStates.find(s=>s.id===c?.id);showEquipmentPosition(state?.business);equipmentTasks(state?.business);controlPanel.select(state?.device_code||'');const labels={running:'运行中',fault:'故障',online:'在线',occupied:'有库存',available:'可入库',locked:'锁定',estop:'急停',status:'状态',utilization_rate:'利用率'};const lines=[title(selectedObject),roles[state?.navigation?.role||selectedObject?.userData.twinNavigation?.role]||'模型组件'];if(state){if(state.business)lines.push('关联：'+(state.business.name||state.business.code));else if(state.device_code)lines.push('IoT设备：'+state.device_code);const ops=state.business?.operations;
+ function componentInfo(){showAsrs();const isAsrs=!!data?.version?.asrs_snapshots?.[selectedObject?.userData?.canvas_id],c=component(selectedObject),state=lastStates.find(s=>s.id===c?.id);showEquipmentPosition(state?.business);equipmentTasks(state?.business);controlPanel.select(state?.device_code||'');const labels={running:'运行状态',fault:'故障',online:'在线',occupied:'有库存',available:'可入库',locked:'锁定',estop:'急停',status:'状态',utilization_rate:'利用率'};const lines=[title(selectedObject),roles[state?.navigation?.role||selectedObject?.userData.twinNavigation?.role]||'模型组件'];if(state){if(state.business)lines.push('关联：'+(state.business.name||state.business.code));else if(state.device_code)lines.push('IoT设备：'+state.device_code);const ops=state.business?.operations;
    if(ops){
     if(ops.summary)lines.push(ops.summary);
-    for(const order of ops.orders||[]){
+    for(const order of (ops.orders||[]).slice(1)){
      lines.push([order.wo_no,order.dispatch_no,order.step_name,order.status_label].filter(Boolean).join(' · '),
       '已完工 '+order.done_qty+' / '+order.plan_qty+(order.progress_pct==null?'':' · '+order.progress_pct+'%'));
     }

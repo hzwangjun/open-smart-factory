@@ -18,7 +18,8 @@ export function componentReading(point,key){
   if(key==='running'||key==='iot.running')return (value?'运行中':'未运行')+updated;
   return (value?'是':'否')+updated;
  }
- const text=key==='status'&&statusText.has(value)?statusText.get(value):String(value);
+ const numeric=typeof value==='number'&&!Number.isInteger(value)?Number(value.toPrecision(6)):value;
+ const text=key==='status'&&statusText.has(value)?statusText.get(value):String(numeric);
  return text+(point.unit?' '+point.unit:'')+updated;
 }
 
