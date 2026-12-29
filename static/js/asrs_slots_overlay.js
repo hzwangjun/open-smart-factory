@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-const SLOT_COLORS={free:'#a5bdca',used:'#3b82f6',locked:'#dc2626',damaged:'#dc2626',unregistered:'#87909c',absent:'#6b7280'};
+const SLOT_COLORS={free:'#66b8a3',used:'#3b82f6',locked:'#e5a530',damaged:'#dc2626',unregistered:'#87909c',absent:'#374151'};
 export function updateRackSlots(mesh,grid){
  const cells=(grid.layers||[]).flatMap(layer=>(layer.cells||[]).map(cell=>({...cell,layer:layer.layer})));const previous=mesh?.userData?.asrsSlots;
  if(!previous||cells.length!==previous.length||cells.some((c,i)=>['row','col','layer','depth'].some(k=>c[k]!==previous[i][k])))return false;
@@ -13,11 +13,12 @@ export function updateRackSlots(mesh,grid){
   setSlot(mesh,i,c.state,position,matrix);
   changed=true;
  });
- if(changed){mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();}
- mesh.userData.asrsSlots=cells;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;return true;
+ if(changed){mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true;mesh.computeBoundingSphere();}
+ mesh.userData.asrsSlots=cells;return true;
 }
 // The origin is the deck. Free slots remain pickable without appearing full.
 function slotShape(state,height){
+ if(state==='absent')return {lift:height*.01,scale:.018};
  const flat=['free','absent','unregistered'].includes(state);
  return {lift:height*(flat?.035:.33),scale:flat?.065:1};
 }
