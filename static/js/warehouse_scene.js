@@ -34,6 +34,9 @@ export function mount(root,options={}){
  apply.onclick=async()=>{if(!canManage||!picker.value)return;apply.disabled=true;try{const token=document.querySelector('meta[name="csrf-token"]')?.content;if(!token)throw Error('登录状态缺失，请刷新页面');await json(base+'publish/',{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':token},body:JSON.stringify({version_id:Number(picker.value),set_root:true,root_component_id:null})});history.length=0;await load(base);await refreshOptions();status.textContent+=' · 已设为默认场景';}catch(e){status.textContent='设置未完成：'+e.message;}finally{apply.disabled=!picker.value;}};
  const optionsTimer=setInterval(()=>{if(!document.hidden)refreshOptions();},15000);
  const info=document.createElement('pre');info.className='ws-component-data';
+ const closeTree=document.createElement('button');
+ closeTree.type='button';closeTree.textContent='关闭';
+ closeTree.onclick=()=>{tree.hidden=true;layers.focus();};
  const tasks=document.createElement('p');tasks.className='ws-component-data';tasks.hidden=true;
  let taskCode='',taskReadAt=0,taskSequence=0;
  async function equipmentTasks(business){
@@ -241,7 +244,7 @@ export function mount(root,options={}){
   entryObject=model;let restoredFocus=null;model.traverse(o=>{const c=byIndex.get(loaded.parser.associations.get(o)?.nodes);if(!o.userData.twinPlacement)o.userData.twinNavigation=c?.navigation||{};if(entryId!=null&&c?.id===entryId)entryObject=o;if(focusId!=null&&(c?.id===focusId||('placement:'+o.userData.twinPlacement?.id)===focusId))restoredFocus=o;});
   if(entryId==null&&!runtimeOverride){const sites=[];model.traverse(o=>{if(o.userData.canvas_id&&o.userData.twinNavigation?.role==='site')sites.push(o);});if(sites.length===1)entryObject=sites[0];}
   zUp=['step','stp','iges','igs'].includes(data.version.job?.report?.source_format);behaviorEngine=componentBehaviors(model,loaded.parser.associations,draw,zUp);
-  gisDisplay.load(data.version);modelTree=hierarchy(tree,entryObject,draw,o=>{selectedObject=placementObject(o)||o;componentInfo();},entryObject!==model,!!entryObject.userData.canvas_id);tree.append(info,tasks,positionInfo,asrsInfo,controlHost);gisDisplay.layers();focus(restoredFocus||entryObject);
+  gisDisplay.load(data.version);modelTree=hierarchy(tree,entryObject,draw,o=>{selectedObject=placementObject(o)||o;componentInfo();},entryObject!==model,!!entryObject.userData.canvas_id);tree.querySelector('.hierarchy-tools').append(closeTree);tree.append(info,tasks,positionInfo,asrsInfo,controlHost);gisDisplay.layers();focus(restoredFocus||entryObject);
   runtimeEndpoint=runtimeOverride?runtimeOverride.endpoint:endpoint===base?base+'runtime/':'/api/v1/twin/versions/'+data.version.id+'/runtime/';if(endpoint===base&&[...picker.options].some(o=>o.value===String(data.version.id)))picker.value=String(data.version.id);toggle.hidden=false;layers.disabled=false;active(true);
   status.textContent=data.version.asset_name+' · '+data.version.version_no+' · 正在展示';runtime();
  }catch(error){if(!disposed&&request===sequence){status.textContent='模型未加载：'+error.message;if(!model)active(false);enter.disabled=!selectedObject;}throw error;}}

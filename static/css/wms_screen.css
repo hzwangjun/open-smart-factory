@@ -679,7 +679,7 @@ html.screen-standalone.screen-light > body { background: #eef2f8; }
 #wmsScreen #wsImportedScene{position:absolute;inset:0;z-index:1;touch-action:none}#wmsScreen #wsImportedScene[hidden],#wmsScreen #wsSceneTree[hidden],#wmsScreen .ws-scene-controls [hidden]{display:none!important}#wmsScreen #wsImportedScene canvas{width:100%;height:100%;display:block}
 #wmsScreen .ws-scene-controls{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);z-index:8;display:flex;align-items:center;gap:8px;max-width:90%;padding:7px 10px;background:var(--w-panel);border:1px solid var(--w-line);border-radius:6px;font-size:12px;color:var(--w-text)}
 #wmsScreen .ws-scene-controls button,#wmsScreen .ws-scene-tree button{background:var(--w-panel-2);color:var(--w-text);border:1px solid var(--w-line);border-radius:4px;cursor:pointer;padding:4px 8px;white-space:nowrap}
-#wmsScreen .ws-scene-tree{position:absolute;z-index:9;bottom:56px;left:50%;transform:translateX(-50%);width:360px;max-width:90%;max-height:55%;overflow:auto;background:var(--w-panel);color:var(--w-text);border:1px solid var(--w-line);border-radius:6px;padding:12px;font-size:12px}
+#wmsScreen .ws-scene-tree{position:absolute;z-index:9;top:.9rem;right:.9rem;bottom:92px;width:clamp(280px,21%,360px);max-width:90%;overflow:auto;background:var(--w-panel);color:var(--w-text);border:1px solid var(--w-line);border-radius:6px;padding:12px;font-size:12px}
 #wmsScreen .hierarchy-tools{display:flex;gap:6px;flex-wrap:wrap}#wmsScreen .hierarchy-tools input{width:100%;background:var(--w-panel-2);color:var(--w-text);border:1px solid var(--w-line);padding:6px}#wmsScreen .hierarchy-node{margin-left:10px}#wmsScreen .hierarchy-node summary{cursor:pointer;white-space:nowrap}#wmsScreen .hierarchy-node button{border:none;background:transparent;max-width:85%;overflow:hidden;text-overflow:ellipsis;text-align:left}#wmsScreen .hierarchy-node input{vertical-align:middle;margin-right:5px}#wmsScreen .hierarchy-node .is-selected{background:var(--w-panel-2)}
 
 #wmsScreen[data-imported-active="1"] #wsTwinLabel{display:none}
@@ -696,3 +696,8 @@ html.screen-standalone.screen-light > body { background: #eef2f8; }
 @media (max-width:900px){
   #wmsScreen .ws-scene-controls{max-height:25%;overflow:auto}
 }
+
+#wmsScreen .ws-scene-tree .hierarchy-tree{max-height:32%;overflow:auto;margin-top:8px}
+#wmsScreen .ws-scene-tree .ws-component-data{font-size:12px;margin:10px 0}
+#wmsScreen .ws-scene-tree input[type="search"]{width:100%;background:var(--w-panel-2);color:var(--w-text);border:1px solid var(--w-line);padding:7px;margin:8px 0}
+#wmsScreen .ws-scene-tree button+button{margin-left:4px}
