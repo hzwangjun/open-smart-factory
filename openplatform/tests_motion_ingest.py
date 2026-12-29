@@ -61,5 +61,5 @@ class MotionIngestTests(TestCase):
 
     def test_motion_contract(self):
         doc = (Path(__file__).resolve().parents[1] / 'docs/iot_motion.md').read_text('utf-8-sig')
-        for token in ['v1.0', '/api/v1/open/ingest/<code>/', 'iot', 'sim', *self.frame]:
+        for token in ['v1.1', '/api/v1/open/ingest/<code>/', 'iot', 'sim', *self.frame]:
             self.assertTrue(token in doc, '采集契约遗漏 ' + token)
