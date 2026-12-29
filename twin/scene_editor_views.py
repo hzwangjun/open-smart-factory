@@ -24,6 +24,10 @@ from .scene_editor_geometry import TEMPLATES, LABELS, recipe
 from .component_sources import objects, source_fields
 
 
+# Recompile old procedural geometry on demand. Published versions are immutable.
+GEOMETRY_VERSION = 2
+
+
 class RevisionConflict(APIException):
     status_code=409
     default_code='editor_revision_conflict'
@@ -521,7 +525,10 @@ def compile_draft(request,pk):
     def response(version,status=200):
         return Response({'version':version_row(version),'job':job_row(version.jobs.order_by('-id').first())},status=status)
     if draft.compiled_version_id and draft.compiled_revision==expected:
-        return response(draft.compiled_version)
+        last = draft.compiled_version.jobs.order_by('-id').first()
+        if (last and last.params.get('geometry_version') == GEOMETRY_VERSION
+                and last.params.get('asrs_snapshots', {}) == asrs_snapshots):
+            return response(draft.compiled_version)
     # Geometry generation must not hold a database read transaction. SQLite cannot
     # upgrade a stale reader while the conversion worker is writing another job.
     with tempfile.TemporaryDirectory() as folder:
@@ -543,7 +550,7 @@ def compile_draft(request,pk):
             while asset.versions.filter(version_no=f'v{number}').exists():number+=1
             with path.open('rb') as stream:
                 version,job=upload_model(asset,File(stream,name='canvas.glb'),f'v{number}',request.user,{'units':'m','model_scope':'scene','target_triangles':500000,'defer_import':True})
-            job.params={**job.params,'editor_document':document,'editor_revision':expected,'asrs_snapshots':asrs_snapshots};job.save(update_fields=['params','updated_at'])
+            job.params={**job.params,'geometry_version':GEOMETRY_VERSION,'editor_document':document,'editor_revision':expected,'asrs_snapshots':asrs_snapshots};job.save(update_fields=['params','updated_at'])
             version.map_images.set(draft.map_images.all())
             draft.compiled_revision=expected;draft.compiled_version=version;draft.save()
         return response(version,status=201)

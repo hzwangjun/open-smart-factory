@@ -149,6 +149,19 @@ class SceneEditorTests(TwinWorldMixin, TestCase):
         response=self.client.post('/api/v1/twin/editor/preview/',{'document':self.document},format='json')
         self.assertEqual(response.status_code,400)
 
+    def test_unchanged_draft_rebuilds_after_geometry_upgrade(self):
+        from unittest.mock import patch
+        from .scene_editor_views import build_glb
+        draft = self.create()
+        first = self.compile(draft)
+        with patch('twin.scene_editor_views.build_glb', wraps=build_glb) as rebuild:
+            self.compile(draft)
+            rebuild.assert_not_called()
+            with patch('twin.scene_editor_views.GEOMETRY_VERSION', 3):
+                again = self.compile(draft)
+                rebuild.assert_called_once()
+                self.assertEqual(again['version']['id'], first['version']['id'])
+
     def test_compile_is_idempotent_and_binding_changes_create_new_version(self):
         draft=self.create();first=self.compile(draft);second=self.compile(draft)
         self.assertEqual(first['version']['id'],second['version']['id'])
