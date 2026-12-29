@@ -165,19 +165,20 @@ def parts(node):
     elif kind == 'rack':
         b,l,w,d,g = p['bays'],p['layers'],p['bay_width'],p['depth'],p['layer_height']
         total=b*w; h=l*g+.2
+        # Share uninterrupted rails and decks across bays. A generated warehouse
+        # can contain 144 of these local storage racks in addition to its ASRS.
+        for side in (-1,1):
+            box(f'foot_{side}',[total+.18,.03,.18],[0,.015,side*d/2],'#5c6978')
+        box('cap',[total,.06,d],[0,h-.03,0],'#5a788d')
         for i in range(b+1):
             x=i*w-total/2
             for side in (-1,1):
                 box(f'post_{i}_{side}',[.07,h,.07],[x,h/2,side*d/2])
-                box(f'foot_{i}_{side}',[.18,.03,.18],[x,.015,side*d/2],'#5c6978')
-            box(f'tie_{i}',[.05,.05,d],[x,h-.1,0])
         for k in range(l):
             y=.15+k*g
             for side in (-1,1):
                 box(f'beam_{k}_{side}',[total,.08,.06],[0,y,side*d/2],'#df9f46')
-            for i in range(b):
-                x=(i+.5)*w-total/2
-                box(f'support_{i}_{k}',[w*.66,.035,d*.96],[x,y+.04,0],'#8a9aa6')
+            box(f'deck_{k}',[total,.035,d*.96],[0,y+.025,0],'#8a9aa6')
     elif kind == 'conveyor':
         length,width,height,spacing=p['length'],p['width'],p['height'],p['spacing']
         for side in (-1,1):box(f'rail_{side}',[length,.12,.06],[0,height-.08,side*width/2])
