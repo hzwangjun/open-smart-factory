@@ -20,3 +20,24 @@
 .twin-model-navigation .twin-constraint:not([hidden]){color:var(--warning,var(--text));border-color:currentColor;font-weight:600}
 .twin-model-navigation .twin-constraint[hidden]{display:none}
 #wsSceneTree .ws-component-data{white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* The simulation bar lives inside the published model, never over a live control panel. */
+.scene-motion:not([hidden]){
+ position:absolute;bottom:18px;left:50%;transform:translateX(-50%);z-index:5;
+ display:flex;flex-wrap:wrap;gap:8px;align-items:center;width:min(620px,94%);
+ padding:12px 14px;background:var(--panel,var(--w-panel));color:var(--text,var(--w-text));
+ border:1px solid var(--line,var(--w-line));border-radius:10px;font-size:13px;box-shadow:0 6px 24px #0003;
+}
+.scene-motion strong{color:var(--warn,#c78013)}
+.scene-motion .motion-phase{flex:1 1 200px;text-align:right;overflow-wrap:anywhere}
+.scene-motion button,.scene-motion select{
+ cursor:pointer;font:inherit;color:inherit;border-radius:6px;border:1px solid var(--line,var(--w-line));
+ background:var(--panel-2,var(--w-panel-2));padding:5px 9px;max-width:180px;
+}
+.scene-motion input{flex:1 1 50%;min-width:64px;cursor:pointer;accent-color:var(--accent,#20a2db)}
+.scene-motion button:hover{border-color:var(--accent,#20a2db)}
+@media(max-width:680px){
+ .scene-motion:not([hidden]){padding:8px;gap:6px;font-size:12px;bottom:8px}
+ .scene-motion .motion-phase{flex-basis:100%;text-align:left}
+ .scene-motion input{flex-basis:25%}
+}
