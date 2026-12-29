@@ -10,7 +10,7 @@ function studio(zUp) {
    const lon=2*Math.PI*((i+.5)/w-.5),x=Math.cos(lon)*Math.cos(lat);
    const y=zUp?Math.sin(lon)*Math.cos(lat):v,z=zUp?v:Math.sin(lon)*Math.cos(lat);
    const strip=y>-.08&&y<.72&&((x<-.75&&Math.abs(z)<.26)||(z>.7&&Math.abs(x-.3)<.18)||(z<-.65&&x>.24));
-   const sky=.13+.2*Math.max(0,y)+.09*Math.max(0,-y);
+   const sky=.12+.15*Math.max(0,y)+.09*Math.max(0,-y);
    const level=strip||y>.92?1:sky;
    pixels.set([222*level,239*level,255*level,255],4*(j*w+i));
   }
@@ -27,7 +27,7 @@ function studio(zUp) {
 function concrete(){
  const n=128,pixels=new Uint8Array(n*n*4);
  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
-  const c=x===0||y===0?187:233+((x*31^y*71^x*y)%17);
+  const c=x===0||y===0?116:184+((x*31^y*71^x*y)%17);
   pixels.set([c,c,c,255],(y*n+x)*4);
  }
  const map=new THREE.DataTexture(pixels,n,n);
@@ -50,7 +50,7 @@ function casing(source){
  if(source.attributes.position.count!==8||source.index?.count!==36)return source;
  if(!source.boundingBox)source.computeBoundingBox();
  const half=source.boundingBox.getSize(new THREE.Vector3()).multiplyScalar(.5);
- const r=Math.min(.038,half.x*.14,half.y*.14,half.z*.14);
+ const r=Math.min(.045,half.x*.14,half.y*.14,half.z*.14);
  if(r<.003)return source;
  const g=new THREE.BoxGeometry(2,2,2,3,3,3),{position,normal}=g.attributes;
  const q=new THREE.Vector3(),dir=new THREE.Vector3();
@@ -93,6 +93,9 @@ function dressModel(model){
   const major=kind==='asrs'?/^(cap|deck)_/.test(part):finish!=='floor'&&finish!=='ground';
   const mats=Array.isArray(o.material)?o.material:[o.material];
   if(mats.every(m=>m.transparent||m.isMeshBasicMaterial))return;
+  // GLB flat-shaded parts can omit normals. The vertex shadow bias still
+  // uses transformed normals, so leave flatShading on but provide its input.
+  if(!o.geometry.attributes.normal)o.geometry.computeVertexNormals();
   o.receiveShadow=true;
   if(major&&casters<320){o.castShadow=true;casters++;}
   if(!generated||mats.length!==1)return;
@@ -123,9 +126,9 @@ function dressModel(model){
 
 export function createFinish({renderer,scene}){
  const previous={enabled:renderer.shadowMap.enabled,type:renderer.shadowMap.type,environment:scene.environment};
- const sky=new THREE.HemisphereLight(0xdceeff,0xacb6c4,1.28);
+ const sky=new THREE.HemisphereLight(0xdceeff,0xacb6c4,1.02);
  const key=new THREE.DirectionalLight(0xfff1da,2.18);
- const rim=new THREE.DirectionalLight(0xb6dcff,1.28);
+ const rim=new THREE.DirectionalLight(0xb6dcff,1.08);
  const rig=new THREE.Group();
  rig.name='厂区环境光';rig.add(sky,key,key.target,rim,rim.target);scene.add(rig);
  const limit=renderer.capabilities.maxTextureSize;
