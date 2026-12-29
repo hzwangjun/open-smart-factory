@@ -1,0 +1,100 @@
+/* 厂区运行大屏。状态与异常常驻，其余信息按需展开。 */
+#twin .top{gap:8px;background:var(--panel);z-index:22}
+#twin .top::after,#twin .corners,#freshText>span,#lookupPanel label{display:none}
+.brand-scope{margin-left:12px;padding-left:12px;border-left:1px solid var(--line);color:var(--text-2);font-size:14px;font-weight:500}
+#twin .fresh,#twin .tbtn{background:none;border-color:transparent}
+#twin .fresh b{font-weight:500;color:var(--text-2)}
+#twin .tbtn{height:34px;font-size:13px;border-radius:7px}
+#twin .tbtn .ms{font-size:18px}
+#twin .tbtn:hover,#twin .tbtn.on,#twin .tbtn[aria-expanded=true],#screenTools[open] summary{
+  background:var(--panel-hover);color:var(--text);box-shadow:none
+}
+#twin .clockbox{margin-left:8px;border-left:1px solid var(--line);padding-left:16px}
+#screenTools,.lookup-host{position:relative}
+#screenTools summary,#stageWrap .twin-scene-options summary{list-style:none}
+#screenTools summary::-webkit-details-marker,#stageWrap .twin-scene-options summary::-webkit-details-marker{display:none}
+.tool-menu,#lookupPanel,#stageWrap .scene-popover{
+  position:absolute;top:calc(100% + 8px);right:0;padding:8px;background:var(--panel);
+  border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 36px #0003;z-index:4
+}
+.tool-menu{display:grid;width:176px}
+#lookupPanel{flex-wrap:nowrap;width:min(350px,94vw);padding:12px}
+#lookupPanel input{min-width:0;flex:auto}
+#lookupPanel .tbtn,#stageWrap #wsSceneApply{background:var(--accent);color:var(--accent-ink,#fff)}
+#lookupPanel[hidden],#operationsRail[hidden],#operationsRail [hidden]{display:none!important}
+#twin .body{padding:12px;gap:12px}
+#operationsRail{flex-basis:clamp(298px,22vw,368px);gap:12px}
+#operationsRail .card{background:var(--panel);box-shadow:none;backdrop-filter:none}
+#operationsRail .card-hd{background:none;padding:12px 16px;font-size:14px;letter-spacing:0}
+#operationsRail .hintline,#operationsRail .tag{font-size:12px}
+#operationsRail .tag{padding:1px 5px;border:0}
+#operationsRail .tag.cnt{color:var(--text-2);padding:0}
+#operationsRail .gauge .card-hd{border:0;padding-bottom:6px}
+#operationsRail .gauge-kv{flex-direction:row;padding:8px 16px 14px;gap:16px}
+#operationsRail .gauge-kv div{flex:auto;flex-direction:column}
+#operationsRail .gauge-kv div+div{padding-left:16px;border-left:1px solid var(--line)}
+#operationsRail .gauge-kv span{font-size:13px;color:var(--text-2)}
+#operationsRail .gauge-kv b{font-size:26px;text-shadow:none}
+.machine-split{height:5px;border-radius:5px;display:flex;overflow:hidden;margin:0 16px 16px;background:var(--line)}
+.machine-split i{background:var(--st-run)}
+.machine-split i+i{background:var(--st-idle)}
+.machine-split i:last-child{background:var(--st-fault)}
+#alarmBox{padding:4px 8px;scrollbar-width:thin}
+#alarmBox .alarm{padding:11px 8px;gap:10px}
+#alarmBox .alarm .sev{height:8px;width:8px;flex-basis:8px;border-radius:50%;margin-top:5px;box-shadow:none}
+#alarmBox .alarm-t{font-size:13px;overflow-wrap:anywhere}
+#alarmBox .alarm-d{font-size:12px;line-height:1.5;margin-top:3px;color:var(--text-2)}
+.rail-details{flex:0 0 clamp(184px,29%,310px)}
+.rail-tabs{display:flex;justify-content:space-around;border-bottom:1px solid var(--line)}
+.rail-tabs button{padding:12px 4px;background:none;color:var(--text-2);border:0;border-bottom:2px solid transparent;font:inherit;font-size:13px;cursor:pointer}
+.rail-tabs button:hover,.rail-tabs button[aria-pressed=true]{color:var(--text);border-color:var(--accent);font-weight:600}
+#kpis{overflow:auto;display:grid;grid-template-columns:1fr 1fr;padding:8px;gap:6px;flex:auto}
+#kpis .kpi{background:var(--panel-2);box-shadow:none;border:0;font-size:12px;color:var(--text-2);padding:8px 12px;display:block}
+#kpis .kpi::before,#kpis .kpi::after{display:none}
+#kpis .kpi span{display:block;margin-bottom:5px}
+#kpis .kpi b{font-size:20px;color:var(--text)}
+#stageWrap #wsImportedScene{
+  background:radial-gradient(ellipse at center,color-mix(in srgb,var(--accent) 10%,transparent),var(--panel) 85%),
+    linear-gradient(var(--line) 1px,transparent 1px) center/48px 48px,
+    linear-gradient(90deg,var(--line) 1px,transparent 1px) center/48px 48px,var(--panel-2)
+}
+#twin #stageWrap .twin-scene-controls{background:none;border:0;gap:8px;padding:4px;pointer-events:none;font-size:13px}
+#stageWrap .twin-scene-controls>*{pointer-events:auto}
+#stageWrap .twin-scene-options{order:-1;margin-right:auto}
+#stageWrap .twin-scene-options summary,#stageWrap .twin-scene-controls button,#stageWrap .gis-view-switch{
+  background:var(--panel);border:1px solid var(--line);border-radius:8px;color:var(--text-2);padding:7px 12px
+}
+#stageWrap .twin-scene-options summary{font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:min(35vw,340px)}
+#stageWrap .twin-scene-options summary::after{content:"⌄";margin-left:8px;color:var(--text-3)}
+#stageWrap .twin-scene-options summary:hover,#stageWrap .twin-scene-controls button:hover{background:var(--panel-hover);color:var(--text)}
+#stageWrap .scene-popover{left:0;right:auto;display:grid;width:min(310px,83vw);gap:10px;padding:14px}
+#stageWrap .scene-popover #wsSceneVersion{background:var(--panel-2);border-color:var(--line);color:var(--text);width:100%;max-width:100%;min-width:0;padding:8px}
+#wsSceneStatus{line-height:1.6;overflow-wrap:anywhere;color:var(--text-2)}
+#stageWrap[data-imported-active="0"] .scene-popover{bottom:calc(100% + 8px);top:auto}
+#stageWrap[data-imported-active="0"] #wsSceneLayers{display:none}
+#stageWrap .gis-view-switch{display:flex;padding:3px;gap:2px}
+#stageWrap .gis-view-switch button{background:none;border:0;padding:5px 10px;border-radius:5px}
+#stageWrap .gis-view-switch button[aria-pressed=true]{background:color-mix(in srgb,var(--accent) 24%,var(--panel));color:var(--text);font-weight:600}
+#stageWrap .twin-model-navigation{pointer-events:none}
+#stageWrap .twin-model-navigation>*{pointer-events:auto}
+#twin #stageWrap #wsSceneTree{top:62px}
+@media(max-width:920px){
+  #twin .top{gap:4px;padding:0 8px}
+  #twin .body{padding:6px}
+  #operationsRail{position:absolute;right:6px;top:60px;bottom:6px;width:min(340px,96vw);z-index:18;box-shadow:0 10px 28px #0004;gap:6px;background:var(--bg);overflow:auto}
+  #twin .clockbox,.brand-scope{display:none}
+  #lookupPanel{position:fixed;top:54px;right:3vw}
+}
+@media(max-height:610px){
+  #operationsRail{overflow:auto}
+  #operationsRail .alarms{flex-basis:190px;flex-shrink:0}
+}
+@media(max-width:650px){
+  #twin .tbtn{padding:0 6px}
+  #openLookup span+span,#btnTopology span+span,#twin .brand .logo{display:none}
+  #twin .fresh{padding:0 4px}
+  #stageWrap .twin-scene-options summary,#stageWrap .twin-scene-controls button{padding:6px}
+  #stageWrap .gis-view-switch button{padding:3px 5px}
+  #twin #stageWrap .twin-scene-controls{gap:4px;font-size:12px;left:3px;right:3px}
+  #stageWrap .twin-scene-options summary{max-width:32vw}
+}
