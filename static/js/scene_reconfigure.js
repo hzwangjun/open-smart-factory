@@ -34,7 +34,7 @@ export function readLayout(doc){
  const racks=nodes.filter(n=>n.parent_id===site.id&&n.kind==='asrs'&&n.asrs_rack_id);
  const rack=racks.find(n=>nodes.some(c=>c.parent_id===n.id&&c.kind==='asrs_gate'))||racks[0];
  if(!buildings.length&&!rack)return null;
- if([...slots.values()].some(n=>n.zone_ref||n.floor_ref||n.building_ref))return null;
+ if(rooms.some(n=>n.zone_ref)&&rooms.some(n=>n.kind!=='floor'||n.params.width!==24))return null;
  let dock;
  if(rack){
   const peripherals=nodes.filter(n=>n.parent_id===rack.id);
@@ -104,7 +104,10 @@ export function reconcileLayout(doc,base,generated){
  const drop=new Set(removed.map(n=>n.id));
  result.nodes=generated.nodes.map(fresh=>{
   const node=original.get(remap.get(fresh.id))||fresh;
-  node.parent_id=remap.get(fresh.parent_id)||fresh.parent_id;
+  const parent=remap.get(fresh.parent_id)||fresh.parent_id;
+  if((node.zone_ref||node.floor_ref)&&node.parent_id!==parent)
+   throw Error('实际空间已关联，请保留原楼层和车间归属，或先解除对应的空间关联。');
+  node.parent_id=parent;
   return node;
  });
  for(const node of original.values()){

@@ -12,7 +12,7 @@ export async function mapCanvas(host,options={}){
   const room=n.kind==='floor'&&n.navigation?.role==='workshop';
   if(!resolution||(!room&&!yard&&!['building','device','cnc','conveyor','bag_machine','laminator','forklift','stacker'].includes(n.kind)))return [];
   const w=n.kind==='conveyor'?p.length:p.width,d=n.kind==='conveyor'?p.width:p.depth;
-  if(!w||!d||Math.max(w,d)*(n.scale?.[0]||1)<resolution*48)return [];
+  if(!w||!d||Math.max(w,d)*(n.scale?.[0]||1)<resolution*19)return [];
   const line=(x1,y1,x2,y2,dest=lines)=>dest.push([[x1*w,y1*d],[x2*w,y2*d]].map(q=>{
    const [x,y]=worldPoint(n,q);return [x,-y];
   }));
@@ -63,6 +63,12 @@ export async function mapCanvas(host,options={}){
  }
  const styleFor=(feature,resolution)=>{const n=feature.get('node'),l=layerFor(documentData,n.layer_id),visual=ruleVisual(n,states.get(n.id));if(l?.visible===false||!visual.visible)return [];const footprint=options.editable&&selected===n.id?planFootprint(n):null,scale=n.scale||[1,1,1],size=footprint?`\n占地 ${Number((footprint.x*scale[0]).toFixed(2))} × ${Number((footprint.z*scale[2]).toFixed(2))} 米`:'',color=visual.color||'#6387d8',alpha=Math.round((l?.opacity??1)*255).toString(16).padStart(2,'0'),z=Math.max(0,documentData.nodes.findIndex(item=>item.id===n.id))*2;const outline=new ol.style.Style({fill:new ol.style.Fill({color:color+alpha}),stroke:new ol.style.Stroke({color:selected===n.id?'#ffb020':color,width:selected===n.id?3:1.5}),image:new ol.style.Circle({radius:selected===n.id?7:5,fill:new ol.style.Fill({color:color+alpha}),stroke:new ol.style.Stroke({color:'#fff',width:1})}),text:new ol.style.Text({text:n.name+size,offsetY:n.kind==='model'?-35:n.kind==='asrs'?-Math.min(85,Math.abs(feature.getGeometry().getExtent()[3]-feature.getGeometry().getExtent()[1])/(2*resolution)+18):0,font:'12px sans-serif',fill:new ol.style.Fill({color:'#243746'}),stroke:new ol.style.Stroke({color:'#ffffff',width:3}),overflow:!!size}),zIndex:z});const thumb=n.kind==='model'&&options.thumbnail?.(n.model_version_id);if(!thumb||!resolution){
    const details=planDetails(n,resolution,z,l?.opacity??1);
+   const text=outline.getText(),extent=feature.getGeometry().getExtent();
+   const height=Math.abs(extent[3]-extent[1])/resolution;
+   if(n.navigation?.role==='workshop'&&height>56)text.setOffsetY(21-height/2);
+   if(n.navigation?.role==='device'&&height>15){
+    text.setOffsetY(-height/2-11);text.setOverflow(true);
+   }
    if(!details.length)return outline;
    const label=outline.getText();outline.setText(null);
    return [outline,...details,new ol.style.Style({text:label,zIndex:z+1})];

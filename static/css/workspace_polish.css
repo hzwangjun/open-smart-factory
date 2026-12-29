@@ -85,7 +85,7 @@
 .scene-editor .se-map-tools button{display:flex;align-items:center;gap:4px}
 .scene-editor .se-map-tools .material-symbols-outlined{font-size:18px}
 .scene-editor .se-gis-map .ol-scale-line,.scene-editor .se-hint{display:none}
-.scene-editor .se-level-bar{position:absolute;top:58px;left:14px;z-index:4;min-height:0;max-width:calc(100% - 28px);border:1px solid var(--line);border-radius:6px;box-shadow:0 3px 12px #07142314}
+.scene-editor .se-level-bar{position:absolute;top:58px;left:112px;z-index:4;min-height:0;max-width:calc(100% - 126px);border:1px solid var(--line);border-radius:6px;box-shadow:0 3px 12px #07142314}
 .scene-editor .se-level-bar:has(#seLevelBack:disabled){display:none}
 .scene-editor .se-canvas-welcome{border-radius:12px;box-shadow:0 8px 32px #0714230d;padding:24px;max-width:350px}
 .scene-editor .se-canvas-welcome strong{font-size:16px}.scene-editor .se-canvas-welcome p{font-size:12px;line-height:1.8;margin:10px 0 14px}
