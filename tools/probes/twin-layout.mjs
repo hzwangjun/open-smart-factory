@@ -151,6 +151,8 @@ async function playback() {
     return false;
   }
   await reachable('#startMotion');
+  const selectedView = () => find('.gis-view-switch [aria-pressed=true]').getAttribute('data-gis-view');
+  const originalView = await selectedView();
   await find('#startMotion').click();
   const slider = find('.scene-motion input[type=range]');
   await visible('.scene-motion input[type=range]:enabled');
@@ -167,6 +169,7 @@ async function playback() {
   await page.waitForFunction(() => Number(document.querySelector('.scene-motion input[type=range]').value) > .1);
   await page.keyboard.press('Escape');
   await visible('.scene-motion', false);
+  assert.equal(await selectedView(), originalView, 'Playback changed the original view');
   await reachable(canvas);
   return true;
 }

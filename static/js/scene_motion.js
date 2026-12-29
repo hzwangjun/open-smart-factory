@@ -109,7 +109,7 @@ export function sceneMotion({host,menu,tree,controls,focus,current,prepare,rende
  document.addEventListener('visibilitychange',()=>{if(active)run(playing);},{signal});
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!bar.hidden)stop();},{signal});
  controls.addEventListener('click',e=>{
-  if(e.target.closest('[data-gis-view]'))priorView=null;
+  if(!bar.hidden&&e.target.closest('[data-gis-view]'))priorView=null;
   if(e.target.closest('[data-gis-view],#wsSceneLayers,#wsSceneToggle'))stop();
  },{signal,capture:true});
  document.getElementById('btnTopology')?.addEventListener('click',()=>stop(),{signal});
