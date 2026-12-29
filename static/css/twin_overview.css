@@ -37,9 +37,9 @@
 #operationsRail .gauge-kv span{font-size:13px;color:var(--text-2)}
 #operationsRail .gauge-kv b{font-size:28px;text-shadow:none}
 .machine-split{height:5px;border-radius:5px;display:flex;overflow:hidden;margin:0 16px 16px;background:var(--line)}
-.machine-split i{background:var(--st-run)}
-.machine-split i+i{background:var(--st-idle)}
-.machine-split i:last-child{background:var(--st-fault)}
+.machine-split i{background:var(--st-run,var(--ok))}
+.machine-split i+i{background:var(--st-idle,var(--warn))}
+.machine-split i:last-child{background:var(--st-fault,var(--danger))}
 #alarmBox{padding:4px 8px;scrollbar-width:thin}
 #alarmBox .alarm{padding:11px 8px;gap:10px}
 #alarmBox .alarm .sev{height:8px;width:8px;flex-basis:8px;border-radius:50%;margin-top:5px;box-shadow:none}
@@ -71,7 +71,9 @@
 #stageWrap .scene-popover{left:0;right:auto;display:grid;width:min(310px,83vw);gap:10px;padding:14px}
 #stageWrap .scene-popover #wsSceneVersion{background:var(--panel-2);border-color:var(--line);color:var(--text);width:100%;max-width:100%;min-width:0;padding:8px}
 #wsSceneStatus{line-height:1.6;overflow-wrap:anywhere;color:var(--text-2)}
-#stageWrap[data-imported-active="0"] .scene-popover{bottom:calc(100% + 8px);top:auto}
+#twin #stageWrap[data-imported-active="0"] .twin-scene-controls{top:8px;bottom:auto;left:auto}
+#stageWrap[data-imported-active="0"] .scene-popover{right:0;left:auto}
+#stageWrap[data-imported-active="0"] .gis-view-switch{display:none}
 #stageWrap[data-imported-active="0"] #wsSceneLayers{display:none}
 #stageWrap .gis-view-switch{display:flex;padding:3px;gap:2px}
 #stageWrap .gis-view-switch button{background:none;border:0;padding:5px 10px;border-radius:5px}
