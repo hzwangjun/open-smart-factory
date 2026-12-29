@@ -1,5 +1,6 @@
 from io import StringIO
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from django.contrib.auth.models import User
 from django.core.management import CommandError, call_command
@@ -52,6 +53,15 @@ class FourwayDemoTests(TestCase):
         self.assertEqual(summarize_rack_slots(self.rack)["matched"], 2)
         self.assertEqual(list(Location.objects.order_by("col").values_list("col", flat=True)), [1, 3])
 
+    def test_full_size_rack_preview_and_repeated_apply(self):
+        self.rack.cols, self.rack.rows, self.rack.levels, self.rack.depths = 68, 4, 12, 2
+        self.rack.save()
+        self.assertIn("缺少 6528", run_command("twin_demo_run", "--fourway"))
+        self.assertFalse(Location.objects.exists())
+        self.assertIn("新增 6528 个", run_command("twin_demo_run", "--fourway", "--apply"))
+        self.assertIn("新增 0 个", run_command("twin_demo_run", "--fourway", "--apply"))
+        self.assertEqual(summarize_rack_slots(self.rack)["matched"], 6528)
+
     def test_no_implicit_reassignment_or_partial_inserts(self):
         old = self.location("")
         for library in ("", "stacker_a", "multishuttle"):
@@ -97,10 +107,32 @@ class LiveFactoryTests(TestCase):
         self.assertEqual(self.seed().compiled_version_id, scene.version_id)
         self.assertEqual(TwinScreenPublish.objects.count(), 1)
 
+    @patch("twin.management.commands.twin_demo_run.sleep")
+    def test_pause_fault_and_recovery_continue_after_restart(self, sleep):
+        self.seed()
+        machine = Machine.objects.get(code="DEMO-TWIN-M4")
+        device = machine.iot_devices.get()
+        self.assertEqual(machine.status, "standby")
+        run_command("twin_demo_run", "--ticks", "5", "--interval", "1")
+        self.assertEqual(sleep.call_count, 4)
+        machine.refresh_from_db()
+        self.assertEqual(machine.status, "fault")
+        self.assertEqual(device.datapoints.get(identifier="alarm").num_value, 1)
+        self.assertEqual(device.datapoints.get(identifier="count").num_value, 0)
+        run_command("twin_demo_run", "--ticks", "4")
+        machine.refresh_from_db()
+        self.assertEqual(machine.status, "running")
+        self.assertEqual(device.datapoints.get(identifier="alarm").num_value, 0)
+        self.assertGreater(device.datapoints.get(identifier="count").num_value, 0)
+
     def test_preserve_user_publish_and_edits(self):
         draft = self.seed("--no-publish")
         self.assertFalse(TwinScreenScene.objects.exists())
         original = TwinScreenScene.objects.create(target="twin", version=draft.compiled_version)
+        self.seed()
+        with self.assertRaises(CommandError):
+            self.seed("--force")
+        self.assertFalse(TwinScreenPublish.objects.exists())
         draft.document["name"] = "用户编辑的场景"
         draft.revision += 1
         draft.save()
