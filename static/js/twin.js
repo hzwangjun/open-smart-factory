@@ -1238,7 +1238,7 @@
     }
     if (!m) return;
     closeLookup();
-    document.dispatchEvent(new CustomEvent('twin:locate-machine', {detail:{code:code}}));
+    if(S.selectedMachine!==code)document.dispatchEvent(new CustomEvent('twin:locate-machine', {detail:{code:code}}));
     S.selectedMachine = code;
     renderFloor();
 

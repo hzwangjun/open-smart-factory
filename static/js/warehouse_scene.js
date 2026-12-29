@@ -26,6 +26,32 @@ export function mount(root,options={}){
  back.type=home.type=enter.type='button';back.textContent='返回上一级';home.textContent='回到入口';enter.textContent='进入选中对象';crumb.setAttribute('aria-label','模型浏览路径');nav.append(back,home,enter,crumb);controls.append(nav);
 
  const picker=document.createElement('select'),apply=document.createElement('button'),sceneOptions=document.createElement('details'),sceneOptionsTitle=document.createElement('summary');sceneOptions.className='twin-scene-options';sceneOptionsTitle.textContent='场景设置';sceneOptions.append(sceneOptionsTitle,picker,apply);controls.insertBefore(sceneOptions,status);picker.id='wsSceneVersion';picker.setAttribute('aria-label','已发布场景模型');picker.title='选择已发布模型进行预览';apply.id='wsSceneApply';apply.textContent='设为大屏默认';apply.type='button';apply.hidden=true;
+ const compact=target==='twin';
+ function sceneTitle(){
+  if(!compact)return;
+  const v=data?.version;
+  sceneOptionsTitle.textContent=v&&!host.hidden?v.asset_name+' · '+v.version_no+(manifestEndpoint!==base&&!history.length?' · 预览':''):'场景设置';
+  sceneOptionsTitle.title='切换场景与设置默认模型';
+ }
+ if(compact){
+  const panel=document.createElement('div');
+  panel.className='scene-popover';
+  panel.append(picker,apply,toggle,status);
+  sceneOptions.append(panel);
+  document.addEventListener('click',e=>{if(!sceneOptions.contains(e.target))sceneOptions.open=false;},{signal:abort.signal});
+  document.addEventListener('keydown',e=>{
+   if(e.key==='Escape'&&sceneOptions.open){sceneOptions.open=false;sceneOptionsTitle.focus();}
+  },{signal:abort.signal});
+  document.addEventListener('twin:locate-machine',e=>{
+   if(host.hidden||!entryObject)return;
+   const code=e.detail?.code;
+   const state=code&&lastStates.find(s=>s.business?.kind==='machine'&&s.business.code===code);
+   if(!state)return;
+   let found;
+   entryObject.traverse(o=>{if(!found&&component(o)?.id===state.id)found=o;});
+   if(found)focus(found);
+  },{signal:abort.signal});
+ }
  let optionsBusy=false,canManage=false;
  async function json(endpoint,options={}){const response=await fetch(endpoint,{signal:abort.signal,credentials:'same-origin',cache:'no-store',...options});const raw=await response.json();if(!response.ok)throw Error(raw.message||raw.detail||'场景请求失败');return raw.data??raw;}
  async function refreshOptions(){if(disposed||optionsBusy)return;optionsBusy=true;try{const payload=await json(base+'options/');if(disposed)return;const value=picker.value||String(data?.version?.id||payload.current_version_id||'');picker.replaceChildren(new Option('选择已发布的场景模型',''));for(const row of payload.items)picker.add(new Option(row.name+' · '+row.version_no,row.id));if([...picker.options].some(o=>o.value===value))picker.value=value;canManage=payload.can_manage;apply.hidden=!canManage;apply.disabled=!picker.value;picker.disabled=!payload.items.length;if(!payload.items.length)picker.options[0].textContent='暂无已发布场景，请先在画布生成并发布';}catch(e){status.textContent='场景列表读取失败：'+e.message;}finally{optionsBusy=false;}}
@@ -78,7 +104,7 @@ export function mount(root,options={}){
   tree.hidden=false;focus(object);modelTree.select(object);
  };
  const positionInfo=document.createElement('p');positionInfo.className='ws-component-data';positionInfo.setAttribute('role','status');positionInfo.hidden=true;
- const simulationBadge=document.createElement('span');simulationBadge.className='twin-simulation-badge';simulationBadge.textContent='模拟设备位置';simulationBadge.setAttribute('role','status');simulationBadge.hidden=true;controls.insertBefore(simulationBadge,status);
+ const simulationBadge=document.createElement('span');simulationBadge.className='twin-simulation-badge';simulationBadge.textContent='模拟设备位置';simulationBadge.setAttribute('role','status');simulationBadge.hidden=true;controls.insertBefore(simulationBadge,layers);
  let positionSequence=0,positionCode='',positionPending=false,positionLast=0;
  let motionBusy=false,motionFrame=0,motionSequence=0;const motionEntries=new Map();
  function restoreMotion(){motionSequence++;cancelAnimationFrame(motionFrame);motionFrame=0;for(const [o,e] of motionEntries)if(o.parent)o.position.copy(e.original);motionEntries.clear();simulationBadge.hidden=true;if(renderer)draw();}
@@ -166,7 +192,7 @@ export function mount(root,options={}){
 
  function release(object){object?.traverse(o=>{o.geometry?.dispose();for(const m of(o.material?(Array.isArray(o.material)?o.material:[o.material]):[])){for(const v of Object.values(m))if(v?.isTexture)v.dispose();m.dispose();}});}
  function draw(){if(!renderer||disposed)return;gisDisplay.apply();model?.traverse(o=>{if(o.userData.navigationHidden)o.visible=false;});const a=distance*Math.cos(pitch)*Math.sin(angle),b=distance*Math.sin(pitch),c=distance*Math.cos(pitch)*Math.cos(angle);camera.up.set(0,zUp?0:1,zUp?1:0);camera.position.set(center.x+a,center.y+(zUp?c:b),center.z+(zUp?b:c));camera.lookAt(center);renderer.render(scene,camera);}
- function active(show){root.dataset.importedActive=show?'1':'0';host.hidden=!show;tree.hidden=true;nav.hidden=!show;toggle.textContent=show?'切回'+fallback:'查看发布场景';toggle.setAttribute('aria-pressed',String(show));if(show)root.dispatchEvent(new Event('wsimportedscene'));else if(target==='warehouse')window.WmsScreen?.mount();}
+ function active(show){root.dataset.importedActive=show?'1':'0';host.hidden=!show;sceneTitle();if(compact)sceneOptions.open=false;tree.hidden=true;nav.hidden=!show;toggle.textContent=show?'切回'+fallback:'查看发布场景';toggle.setAttribute('aria-pressed',String(show));if(show)root.dispatchEvent(new Event('wsimportedscene'));else if(target==='warehouse')window.WmsScreen?.mount();}
  function index(object){for(let o=object;o&&o!==scene;o=o.parent){const i=loadedModel?.parser.associations.get(o)?.nodes;if(i!==undefined)return i;}return null;}
  function component(object){const placement=placementObject(object);if(placement){const p=placement.userData.twinPlacement;return {id:'placement:'+p.id,instance_key:p.id,name:p.name,node_index:null,detail_version_id:p.model_version_id};}const i=index(object);return data?.version.components.find(c=>c.node_index===i);}
  function title(object){return object?.userData.twinNavigation?.label||object?.userData.cad_name||object?.name||data?.version.asset_name||'整体模型';}
@@ -217,28 +243,56 @@ export function mount(root,options={}){
       '已完工 '+order.done_qty+' / '+order.plan_qty+(order.progress_pct==null?'':' · '+order.progress_pct+'%'));
     }
    }
-   const values=Object.entries(state.values||{});for(const [key,point]of values)lines.push((labels[key]||point.label||key)+'：'+componentReading(point,key));if(!isAsrs&&!state.business&&!state.device_code)lines.push((state.navigation?.role||selectedObject?.userData.twinNavigation?.role)==='location'?'尚未关联 WMS 库位，请在模型资产中配置':'尚未关联实时设备');}else if(!isAsrs)lines.push('尚未配置实时数据');info.textContent=selectedObject?lines.join('\n'):'选择设备查看属性与实时数据';enter.disabled=!selectedObject;enter.textContent=detailId(selectedObject)?'进入精细模型':'进入选中对象';}
+   const values=Object.entries(state.values||{});for(const [key,point]of values)lines.push((labels[key]||point.label||key)+'：'+componentReading(point,key));if(!isAsrs&&!state.business&&!state.device_code)lines.push((state.navigation?.role||selectedObject?.userData.twinNavigation?.role)==='location'?'尚未关联 WMS 库位，请在模型资产中配置':'尚未关联实时设备');}else if(!isAsrs)lines.push('尚未配置实时数据');info.textContent=selectedObject?lines.join('\n'):'选择设备查看属性与实时数据';enter.disabled=!selectedObject;if(compact)enter.hidden=!selectedObject||(selectedObject===focusObject&&!detailId(selectedObject));enter.textContent=detailId(selectedObject)?'进入精细模型':'进入选中对象';}
  function path(object){const result=[];for(let p=object;p&&p!==scene;p=p.parent){result.unshift(p);if(p===entryObject)break;}return result;}
- function breadcrumbs(){crumb.replaceChildren();const chain=path(focusObject);for(const object of chain){const button=document.createElement('button');button.type='button';const role=roles[object.userData.twinNavigation?.role];button.textContent=(role?role+' · ':'')+title(object);button.onclick=()=>focus(object);crumb.append(button);}back.disabled=focusObject===entryObject&&!history.length;const building=chain.find(o=>o.userData.twinNavigation?.role==='building'),floor=chain.find(o=>o.userData.twinNavigation?.role==='floor'),parent=building||entryObject,children=parent.children.filter(o=>building?o.userData.twinNavigation?.role==='floor':o.userData.twinNavigation?.role==='building');levelRail.update(children.map(o=>({id:o.uuid,name:title(o),elevation:building?o.userData.canvas_elevation:null})),floor?.uuid||(!building?'':focusObject.uuid));}
+ function breadcrumbs(){crumb.replaceChildren();const chain=path(focusObject);for(const object of chain){const button=document.createElement('button');button.type='button';const role=roles[object.userData.twinNavigation?.role];button.textContent=(role?role+' · ':'')+title(object);button.onclick=()=>focus(object);crumb.append(button);}back.disabled=focusObject===entryObject&&!history.length;if(compact){back.hidden=crumb.hidden=back.disabled;home.hidden=chain.length<3&&!history.length;sceneTitle();}const building=chain.find(o=>o.userData.twinNavigation?.role==='building'),floor=chain.find(o=>o.userData.twinNavigation?.role==='floor'),parent=building||entryObject,children=parent.children.filter(o=>building?o.userData.twinNavigation?.role==='floor':o.userData.twinNavigation?.role==='building');levelRail.update(children.map(o=>({id:o.uuid,name:title(o),elevation:building?o.userData.canvas_elevation:null})),floor?.uuid||(!building?'':focusObject.uuid));}
  function focus(object){if(!object)return;let inside=false;for(let p=object;p;p=p.parent)if(p===entryObject){inside=true;break;}if(!inside)return;focusObject=object;selectedObject=object;const keep=new Set();object.traverse(o=>keep.add(o));for(let p=object;p;p=p.parent)keep.add(p);model.traverse(o=>{o.userData.navigationHidden=!keep.has(o);o.visible=keep.has(o)&&!o.userData.userHidden;});
   // A canvas level shows its immediate children. Entering a building hides its
   // shell, keeping the workshop and device view unobstructed.
   if(object.userData.canvas_id&&object.children.some(c=>c.userData.canvas_id)){for(const child of object.children){if(child.userData.canvas_id){for(const nested of child.children)if(nested.userData.canvas_id&&child.userData.canvas_kind!=='asrs'){nested.userData.navigationHidden=true;nested.visible=false;}}else if(!['floor','asrs'].includes(object.userData.canvas_kind)){child.userData.navigationHidden=true;child.visible=false;}}}
-  const box=new THREE.Box3().setFromObject(object);if(!box.isEmpty()){box.getCenter(center);const size=box.getSize(new THREE.Vector3());
-    const ratio=(host.clientWidth||host.parentElement.clientWidth)/(host.clientHeight||host.parentElement.clientHeight||1);
-    const width=size.x*Math.abs(Math.cos(angle))+size.z*Math.abs(Math.sin(angle));
-    const depth=size.x*Math.abs(Math.sin(angle))+size.z*Math.abs(Math.cos(angle));
-    const height=size.y*Math.cos(pitch)+depth*Math.abs(Math.sin(pitch));
-    distance=Math.max(.1,Math.max(width/Math.max(.4,ratio),height)*1.4+depth*.34);
-    if(target==='twin'&&!zUp)center.y+=height*.08;}breadcrumbs();componentInfo();gisDisplay.scope(true);draw();}
- async function runtime(){if(disposed||runtimeLoading||document.hidden||host.hidden||!runtimeEndpoint)return;runtimeLoading=true;const request=sequence,endpoint=runtimeEndpoint;try{const response=await fetch(endpoint,{signal:abort.signal,credentials:'same-origin'});if(!response.ok)throw Error('绑定数据读取失败');const rawState=await response.json();const state=rawState.data??rawState;if(disposed||request!==sequence)return;if((!runtimeOverride&&(state.version?.id!==data.version.id||(manifestEndpoint===base&&state.root_component_id!==data.root_component_id)||state.layout_revision!==data.version.layout_revision))||(runtimeOverride&&(state.version?.id!==runtimeOverride.versionId||state.layout_revision!==runtimeOverride.layoutRevision))){behaviorEngine.update([]);lastStates=[];showConstraints();componentInfo();if(manifestEndpoint===base){await load(base);}else{status.textContent='场景版本已更新，请重新选择模型';}return;}lastStates=runtimeOverride?(state.components||[]).filter(s=>s.instance_key===runtimeOverride.item.id):(state.components||[]);updateMotion();showConstraints();behaviorEngine.update(lastStates);gisDisplay.values(lastStates);componentInfo();status.textContent=data.version.asset_name+' · '+data.version.version_no+' · '+lastStates.length+'个组件已配置'+(manifestEndpoint!==base&&!history.length?' · 预览中':'');}catch(error){if(!disposed&&request===sequence){behaviorEngine?.update([]);restoreMotion();lastStates=[];showConstraints();componentInfo();status.textContent='实时数据暂不可用，保留场景模型';}}finally{runtimeLoading=false;}}
+  breadcrumbs();componentInfo();gisDisplay.scope(true);fitView(object);draw();}
+ // Frame visible geometry in camera space. Hidden floors and entry shells must
+ // not pull the camera away from the selected machines.
+ let automaticFit=true;
+ function fitView(object){
+  automaticFit=true;
+  object.updateWorldMatrix(true,true);
+  const bounds=new THREE.Box3(),points=[],box=new THREE.Box3();
+  object.traverseVisible(o=>{
+   if(!o.isMesh||o.userData.navigationHidden)return;
+   const source=o.isInstancedMesh?o:o.geometry;
+   if(!source.boundingBox)source.computeBoundingBox();
+   if(!source.boundingBox||source.boundingBox.isEmpty())return;
+   box.copy(source.boundingBox).applyMatrix4(o.matrixWorld);
+   bounds.union(box);
+   for(const x of [box.min.x,box.max.x])for(const y of [box.min.y,box.max.y])for(const z of [box.min.z,box.max.z])points.push(new THREE.Vector3(x,y,z));
+  });
+  if(!points.length)return;
+  bounds.getCenter(center);
+  const up=new THREE.Vector3(0,zUp?0:1,zUp?1:0);
+  const view=new THREE.Vector3(Math.sin(angle)*Math.cos(pitch),Math.sin(pitch),Math.cos(angle)*Math.cos(pitch));
+  if(zUp)view.set(view.x,view.z,view.y);
+  const right=view.clone().cross(up).negate().normalize(),vertical=view.clone().cross(right);
+  const aspect=(host.clientWidth||host.parentElement.clientWidth||1)/(host.clientHeight||host.parentElement.clientHeight||1);
+  const ty=Math.tan(camera.fov*Math.PI/360)*.80,tx=ty*aspect;
+  let left=-Infinity,rightEdge=-Infinity,top=-Infinity,bottom=-Infinity;
+  for(const point of points){
+   point.sub(center);
+   const x=point.dot(right),y=point.dot(vertical),z=point.dot(view);
+   left=Math.max(left,z-x/tx);rightEdge=Math.max(rightEdge,z+x/tx);
+   top=Math.max(top,z+y/ty);bottom=Math.max(bottom,z-y/ty);
+  }
+  distance=Math.max(.2,(left+rightEdge)/2,(top+bottom)/2);
+  center.addScaledVector(right,(rightEdge-left)*tx/2).addScaledVector(vertical,(top-bottom)*ty/2);
+ }
+ async function runtime(){if(disposed||runtimeLoading||document.hidden||host.hidden||!runtimeEndpoint)return;runtimeLoading=true;const request=sequence,endpoint=runtimeEndpoint;try{const response=await fetch(endpoint,{signal:abort.signal,credentials:'same-origin'});if(!response.ok)throw Error('绑定数据读取失败');const rawState=await response.json();const state=rawState.data??rawState;if(disposed||request!==sequence)return;if((!runtimeOverride&&(state.version?.id!==data.version.id||(manifestEndpoint===base&&state.root_component_id!==data.root_component_id)||state.layout_revision!==data.version.layout_revision))||(runtimeOverride&&(state.version?.id!==runtimeOverride.versionId||state.layout_revision!==runtimeOverride.layoutRevision))){behaviorEngine.update([]);lastStates=[];showConstraints();componentInfo();if(manifestEndpoint===base){await load(base);}else{status.textContent='场景版本已更新，请重新选择模型';}return;}lastStates=runtimeOverride?(state.components||[]).filter(s=>s.instance_key===runtimeOverride.item.id):(state.components||[]);updateMotion();showConstraints();behaviorEngine.update(lastStates);gisDisplay.values(lastStates);componentInfo();sceneTitle();status.textContent=data.version.asset_name+' · '+data.version.version_no+' · '+lastStates.length+'个组件已配置'+(manifestEndpoint!==base&&!history.length?' · 预览中':'');}catch(error){if(!disposed&&request===sequence){behaviorEngine?.update([]);restoreMotion();lastStates=[];showConstraints();componentInfo();status.textContent='实时数据暂不可用，保留场景模型';if(compact)sceneOptionsTitle.textContent='数据暂不可用 · '+data.version.asset_name;}}finally{runtimeLoading=false;}}
  async function load(endpoint=base,restore=null){const request=++sequence;status.textContent='正在加载模型…';enter.disabled=true;try{
   const response=await fetch(endpoint,{signal:abort.signal,credentials:'same-origin'});if(!response.ok)throw Error('场景配置读取失败');const rawNext=await response.json();const next=rawNext.data??rawNext;if(disposed||request!==sequence)return;
   if(!next.version){active(false);status.textContent='当前为'+fallback+' · 可在场景画布发布整场景';toggle.hidden=true;layers.disabled=true;nav.hidden=true;return;}
   const file=await fetch(next.version.render_url,{signal:abort.signal,credentials:'same-origin'});if(!file.ok)throw Error('模型文件不可用');const loaded=await loader.parseAsync(await file.arrayBuffer(),location.origin+'/');
   if(disposed||request!==sequence){release(loaded.scene);return;}
   await addPlacements(loaded.scene,loaded.parser.associations,next.version.components,restore?.runtimeOverride?[]:(next.version.placements||[]),['step','stp','iges','igs'].includes(next.version.job?.report?.source_format));if(disposed||request!==sequence){release(loaded.scene);return;}const previous=model;
-  if(!renderer){renderer=new THREE.WebGLRenderer({alpha:true,antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));host.append(renderer.domElement);scene.add(new THREE.HemisphereLight(0xf4faff,0x708098,1.65));const light=new THREE.DirectionalLight(0xfff8ef,2.15);light.position.set(10,20,10);scene.add(light);resize=new ResizeObserver(()=>{const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();draw();});resize.observe(host);bindPointer();}
+  if(!renderer){renderer=new THREE.WebGLRenderer({alpha:true,antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));host.append(renderer.domElement);scene.add(new THREE.HemisphereLight(0xf4faff,0x708098,1.65));const light=new THREE.DirectionalLight(0xfff8ef,2.15);light.position.set(10,20,10);scene.add(light);resize=new ResizeObserver(()=>{const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();if(automaticFit&&focusObject)fitView(focusObject);draw();});resize.observe(host);bindPointer();}
   restoreMotion();behaviorEngine?.dispose();clearRackOverlay();if(previous){scene.remove(previous);release(previous);}loadedModel=loaded;model=loaded.scene;data=next;manifestEndpoint=endpoint;runtimeOverride=restore?.runtimeOverride||null;lastStates=[];showConstraints();if(runtimeOverride){model.userData.twinPlacement=runtimeOverride.item;model.userData.twinNavigation={role:'device',label:runtimeOverride.item.name};}scene.add(model);selectedObject=null;
   const byIndex=new Map(data.version.components.map(c=>[c.node_index,c]));let entryId=restore?.entryId??data.root_component_id,focusId=restore?.focusId;
   entryObject=model;let restoredFocus=null;model.traverse(o=>{const c=byIndex.get(loaded.parser.associations.get(o)?.nodes);if(!o.userData.twinPlacement)o.userData.twinNavigation=c?.navigation||{};if(entryId!=null&&c?.id===entryId)entryObject=o;if(focusId!=null&&(c?.id===focusId||('placement:'+o.userData.twinPlacement?.id)===focusId))restoredFocus=o;});
@@ -247,11 +301,11 @@ export function mount(root,options={}){
   gisDisplay.load(data.version);modelTree=hierarchy(tree,entryObject,draw,o=>{selectedObject=placementObject(o)||o;componentInfo();},entryObject!==model,!!entryObject.userData.canvas_id);tree.querySelector('.hierarchy-tools').append(closeTree);tree.append(info,tasks,positionInfo,asrsInfo,controlHost);gisDisplay.layers();focus(restoredFocus||entryObject);
   runtimeEndpoint=runtimeOverride?runtimeOverride.endpoint:endpoint===base?base+'runtime/':'/api/v1/twin/versions/'+data.version.id+'/runtime/';if(endpoint===base&&[...picker.options].some(o=>o.value===String(data.version.id)))picker.value=String(data.version.id);toggle.hidden=false;layers.disabled=false;active(true);
   status.textContent=data.version.asset_name+' · '+data.version.version_no+' · 正在展示';runtime();
- }catch(error){if(!disposed&&request===sequence){status.textContent='模型未加载：'+error.message;if(!model)active(false);enter.disabled=!selectedObject;}throw error;}}
+ }catch(error){if(!disposed&&request===sequence){status.textContent='模型未加载：'+error.message;if(!model)active(false);if(compact)sceneOptions.open=true;enter.disabled=!selectedObject;}throw error;}}
  async function enterSelected(){if(!selectedObject||transitioning)return;const detail=detailId(selectedObject);if(detail){transitioning=true;const frame={endpoint:manifestEndpoint,entryId:component(entryObject)?.id,focusId:component(focusObject)?.id,runtimeOverride};const p=placementObject(selectedObject);const override=p?{endpoint:runtimeEndpoint,versionId:runtimeOverride?.versionId||data.version.id,layoutRevision:runtimeOverride?.layoutRevision??data.version.layout_revision,item:p.userData.twinPlacement}:null;try{await load('/api/v1/twin/versions/'+detail+'/scene/',override?{runtimeOverride:override}:null);history.push(frame);breadcrumbs();}catch{/* Current scene is retained on a failed detail load. */}finally{transitioning=false;}}else focus(selectedObject);}
- function bindPointer(){renderer.domElement.onpointerdown=e=>{pointer={x:e.clientX,y:e.clientY,ox:e.clientX,oy:e.clientY};renderer.domElement.setPointerCapture(e.pointerId);};renderer.domElement.onpointermove=e=>{if(!pointer)return;angle-=(e.clientX-pointer.x)*.006;pitch=Math.max(-1.4,Math.min(1.4,pitch+(e.clientY-pointer.y)*.006));pointer.x=e.clientX;pointer.y=e.clientY;draw();};
+ function bindPointer(){renderer.domElement.onpointerdown=e=>{pointer={x:e.clientX,y:e.clientY,ox:e.clientX,oy:e.clientY};renderer.domElement.setPointerCapture(e.pointerId);};renderer.domElement.onpointermove=e=>{if(!pointer)return;automaticFit=false;angle-=(e.clientX-pointer.x)*.006;pitch=Math.max(-1.4,Math.min(1.4,pitch+(e.clientY-pointer.y)*.006));pointer.x=e.clientX;pointer.y=e.clientY;draw();};
   renderer.domElement.onpointerup=e=>{if(pointer&&Math.hypot(e.clientX-pointer.ox,e.clientY-pointer.oy)<5){const box=renderer.domElement.getBoundingClientRect(),ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2((e.clientX-box.left)/box.width*2-1,-(e.clientY-box.top)/box.height*2+1),camera);const hit=ray.intersectObject(model,true).find(h=>{for(let o=h.object;o&&o!==scene;o=o.parent)if(!o.visible)return false;return true;});if(hit?.object?.userData?.asrsSlots&&Number.isInteger(hit.instanceId)){const cell=hit.object.userData.asrsSlots[hit.instanceId];if(cell){tree.hidden=false;slotInput.value=cell.code;showSlot();}pointer=null;return;}if(hit){let picked=hit.object;for(let o=picked;o&&o!==model;o=o.parent)if(o.userData.canvas_id){picked=o;break;}tree.hidden=false;modelTree.select(picked);}}pointer=null;};renderer.domElement.onpointercancel=()=>pointer=null;
-  renderer.domElement.ondblclick=()=>enterSelected();renderer.domElement.addEventListener('wheel',e=>{e.preventDefault();distance=Math.max(.01,Math.min(100000,distance*Math.exp(e.deltaY*.001)));draw();},{passive:false});}
+  renderer.domElement.ondblclick=()=>enterSelected();renderer.domElement.addEventListener('wheel',e=>{e.preventDefault();automaticFit=false;distance=Math.max(.01,Math.min(100000,distance*Math.exp(e.deltaY*.001)));draw();},{passive:false});}
  back.onclick=async()=>{if(transitioning)return;if(focusObject!==entryObject&&focusObject.parent){focus(focusObject.parent);return;}if(history.length){transitioning=true;const frame=history[history.length-1];try{await load(frame.endpoint,frame);history.pop();breadcrumbs();}catch{}finally{transitioning=false;}}};
  home.onclick=async()=>{if(transitioning)return;transitioning=true;try{if(manifestEndpoint!==base)await load(base);else focus(entryObject);history.length=0;breadcrumbs();}catch{}finally{transitioning=false;}};enter.onclick=enterSelected;
  toggle.onclick=()=>{if(model){active(host.hidden);if(data?.version)status.textContent=data.version.asset_name+' · '+data.version.version_no+(host.hidden?'（点「查看发布场景」切换）':' · 正在展示');}};layers.onclick=()=>{if(model&&!host.hidden)tree.hidden=!tree.hidden;};
