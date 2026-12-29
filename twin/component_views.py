@@ -14,10 +14,10 @@ def component_in_scope(pk):
                             pk=pk,asset_version__asset__in=assets_in_scope())
 
 
-def state(component, binding=None, business_context=None):
+def state(component, binding=None, business_context=None, *, runtime=False):
     if binding is None:
         binding = TwinComponentBinding.objects.filter(component=component).first()
-    context = (business_context or BusinessContext([binding])) if binding else None
+    context = (business_context or BusinessContext([binding], runtime=runtime)) if binding else None
     device = context.telemetry.devices.get(binding.device_id) if binding else None
     values = {}
     if device:
@@ -69,7 +69,7 @@ def binding_detail(request,pk):
 def component_state(request,pk):
     component=component_in_scope(pk)
     if component.asset_version.status!='published':raise ValidationError('组件所属模型版本尚未发布')
-    return Response(state(component))
+    return Response(state(component, runtime=True))
 
 
 @never_cache
@@ -86,7 +86,7 @@ def runtime_payload(version,root_component_id=None):
     # The manifest is stable; only configured components require data reads.
     rows=list(version.components.all())
     bindings = {b.component_id: b for b in TwinComponentBinding.objects.filter(component__asset_version=version)}
-    business_context=BusinessContext(list(bindings.values()))
+    business_context=BusinessContext(list(bindings.values()), runtime=True)
     from .placement_views import published_layout,placement_states
     layout=published_layout(version)
     return {'layout_revision':layout['layout_revision'],'root_component_id':root_component_id,'version':{'id':version.pk,'version_no':version.version_no,

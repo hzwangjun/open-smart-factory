@@ -130,7 +130,7 @@ class PointContext:
 
 class BusinessContext:
     """Bulk lookup avoids a database query per component on wall screens."""
-    def __init__(self, bindings):
+    def __init__(self, bindings, *, runtime=False):
         machine_ids = {b.machine_id for b in bindings if b.machine_id}
         location_ids = {b.location_id for b in bindings if b.location_id}
         equipment_ids={b.equipment_id for b in bindings if b.equipment_id}
@@ -140,6 +140,17 @@ class BusinessContext:
         device_ids = {b.device_id for b in bindings if b.device_id}
         device_ids.update(b.device_id for b in point_bindings)
         self.telemetry = PointContext(device_ids)
+        self.linked_machines = {}
+        self.operations = {}
+        if runtime:
+            # Only infer device → machine for a read-only screen. Configuration
+            # responses must never turn the inferred machine into a saved binding.
+            from .factory_operations import machine_operations
+            self.linked_machines = {d.pk: d.machine_id for d in self.telemetry.devices.values()
+                                    if d.machine_id}
+            linked = set(self.linked_machines.values()) - set(self.machines)
+            self.machines.update({m.pk: m for m in objects("machine").filter(pk__in=linked)})
+            self.operations = machine_operations(self.machines, self.telemetry.now)
         self.iot_values = {}
         for binding in point_bindings:
             device = self.telemetry.devices.get(binding.device_id)
@@ -162,9 +173,15 @@ class BusinessContext:
         if binding.equipment_id in self.equipment:
             obj=self.equipment[binding.equipment_id]
             return reference(obj,'equipment'),{'status':obj.status,'fault':obj.status=='fault','online':heartbeat_state(obj)=='ok','estop':obj.status=='estop'}
-        if binding.machine_id in self.machines:
-            obj = self.machines[binding.machine_id]
-            return reference(obj, 'machine'), {'status': obj.status, 'running':obj.status=='running', 'fault':obj.status=='fault', 'utilization_rate': obj.utilization_rate}
+        machine_id = binding.machine_id
+        if not (machine_id or binding.equipment_id or binding.location_id):
+            machine_id = self.linked_machines.get(binding.device_id)
+        if machine_id in self.machines:
+            obj = self.machines[machine_id]
+            ref = reference(obj, 'machine')
+            if machine_id in self.operations:
+                ref['operations'] = self.operations[machine_id]
+            return ref, {'status': obj.status, 'running':obj.status=='running', 'fault':obj.status=='fault', 'utilization_rate': obj.utilization_rate}
         if binding.location_id in self.locations:
             obj = self.locations[binding.location_id]
             occupied, locked = obj.pk in self.occupied, obj.status == 'locked'
