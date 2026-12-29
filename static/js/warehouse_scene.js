@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import {GLTFLoader} from '../vendor/three/addons/loaders/GLTFLoader.js';
 import {DRACOLoader} from '../vendor/three/addons/loaders/DRACOLoader.js';
 import {hierarchy} from './model_hierarchy.js';
-import {componentBehaviors} from './component_behaviors.js';
+import {readWarehouseGrid,rackSummary,slotStates} from './warehouse_mapping.js';
+import {componentBehaviors,componentReading} from './component_behaviors.js';
 import {levelNavigator} from './level_navigator.js';
 import {publishedGIS} from './scene_gis_runtime.js';
 import {deviceControlPanel} from './device_control_panel.js';
@@ -59,12 +60,63 @@ export function mount(root,options={}){
   }catch(e){if(!disposed&&request===positionSequence)positionInfo.textContent='设备位置暂不可用，模型保持原位。';}
   finally{if(request===positionSequence)positionPending=false;}
  }
- const asrsInfo=document.createElement('div');asrsInfo.className='ws-component-data';let asrsSelected='',asrsRequest=0,asrsReadAt=0,asrsPending='',activeRackAnchor=null;
- function clearRackOverlay(){const old=activeRackAnchor?.children.find(x=>x.userData.asrsSlots);if(old){activeRackAnchor.remove(old);old.geometry.dispose();old.material.dispose();draw();}activeRackAnchor=null;}
- const slotInput=document.createElement('input'),slotButton=document.createElement('button'),slotDetail=document.createElement('p');
- slotInput.type='search';slotInput.placeholder='输入库位编码';slotInput.setAttribute('aria-label','查询库位编码');slotInput.setAttribute('autocomplete','off');slotButton.type='button';slotButton.textContent='查询库位';slotDetail.setAttribute('role','status');let asrsCells=new Map();
- function showSlot(){const code=slotInput.value.trim();if(!code){slotDetail.textContent='请输入库位编码。';return;}const cell=asrsCells.get(code);if(!cell){slotDetail.textContent='没有找到该库位，请检查编码。';return;}const labels={free:'空闲',used:'占用',locked:'锁定',unregistered:'未建档'},stock=cell.stock;slotDetail.textContent=cell.code+' · '+(labels[cell.state]||'状态未知')+(stock?' · '+(stock.material_name||stock.material_code||'物料')+' · '+(stock.quantity??cell.qty??'')+' '+(stock.unit||'')+(stock.batch_no?' · 批次 '+stock.batch_no:'')+(stock.rows>1?' · 存在多条库存，请查看详情':''):'');}
- slotButton.onclick=showSlot;slotInput.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();showSlot();}};
+ const asrsInfo=document.createElement('div'), rackInfo=document.createElement('p'), rackLink=document.createElement('a');
+ asrsInfo.className='ws-component-data';
+ rackLink.target='_blank';rackLink.rel='noopener';rackLink.textContent='查看立库与库位详情';
+ let asrsSelected=null,asrsReadAt=0,asrsPending=null,activeRack=null,asrsCells=new Map(),slotOutline=null;
+ const slotInput=document.createElement('input'),slotButton=document.createElement('button'),slotDetail=document.createElement('p'),rackReset=document.createElement('button');
+ slotInput.type='search';slotInput.placeholder='输入库位编码';slotInput.setAttribute('aria-label','查询库位编码');slotInput.setAttribute('autocomplete','off');
+ slotButton.type=rackReset.type='button';slotButton.textContent='定位库位';rackReset.textContent='查看整架';slotDetail.setAttribute('role','status');
+
+ function clearRackOverlay(){
+  asrsCells.clear();
+  if(!activeRack)return;
+  activeRack.removeFromParent();
+  release(activeRack);
+  activeRack.dispose();
+  slotOutline=activeRack=null;
+  draw();
+ }
+ function showSlot(zoom=false){
+  const code=slotInput.value.trim(),entry=asrsCells.get(code);
+  if(!entry){
+   if(slotOutline){slotOutline.userData.userHidden=true;slotOutline.visible=false;draw();}
+   slotDetail.textContent=code?'没有找到该库位，请检查编码。':'请输入库位编码。';
+   return;
+  }
+  const {cell,layer,index}=entry,stock=cell.stock;
+  const lines=[code+' · '+slotStates[cell.state],cell.row+' 排 '+cell.col+' 列 '+layer+' 层 '+cell.depth+' 深'];
+  if(cell.damage_reason)lines.push('损坏原因 '+cell.damage_reason);
+  if(stock){
+   lines.push((stock.material_name||stock.material_code||'物料')+' · '+(stock.quantity??cell.qty??'')+' '+(stock.unit||''));
+   if(stock.batch_no)lines.push('批次 '+stock.batch_no);
+   if(stock.ref_no)lines.push('关联单据 '+stock.ref_no);
+   if(stock.rows>1)lines.push('仅显示主货物，全部库存请查看库位详情。');
+  }
+  slotDetail.textContent=lines.join('\n');
+  if(!slotOutline){
+   slotOutline=new THREE.Box3Helper(new THREE.Box3(),0xf97316);
+   slotOutline.material.depthTest=false;slotOutline.material.depthWrite=false;
+   slotOutline.renderOrder=10;slotOutline.raycast=()=>{};
+   activeRack.add(slotOutline);
+  }
+  const matrix=new THREE.Matrix4();
+  activeRack.getMatrixAt(index,matrix);
+  if(!activeRack.geometry.boundingBox)activeRack.geometry.computeBoundingBox();
+  const box=slotOutline.box.copy(activeRack.geometry.boundingBox).applyMatrix4(matrix);
+  slotOutline.userData.userHidden=false;slotOutline.visible=true;
+  if(zoom){
+   activeRack.updateWorldMatrix(true,false);
+   const world=box.clone().applyMatrix4(activeRack.matrixWorld);
+   world.getCenter(center);
+   distance=Math.max(.1,world.getSize(new THREE.Vector3()).length()*3.2);
+  }
+  draw();
+ }
+ slotInput.oninput=()=>{slotDetail.textContent='';if(slotOutline){slotOutline.userData.userHidden=true;slotOutline.visible=false;draw();}};
+ slotButton.onclick=()=>showSlot(true);
+ slotInput.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();showSlot(true);}};
+ rackReset.onclick=()=>{slotInput.value='';slotInput.oninput();focus(asrsSelected);};
 
  const controlHost=document.createElement('div'),controlPanel=deviceControlPanel(controlHost);
  const gisDisplay=publishedGIS({root,host,controls,tree,getModel:()=>model,getRenderer:()=>renderer,onSelect:id=>{let object;model?.traverse(o=>{if(o.userData.canvas_id===id)object=o;});if(object){selectedObject=object;tree.hidden=false;modelTree.select(object);componentInfo();}},onEnter:id=>{let object;model?.traverse(o=>{if(o.userData.canvas_id===id)object=o;});if(object)focus(object);},onView:mode=>{if(mode==='2.5d'){angle=.6;pitch=.55;}draw();},getFocus:()=>focusObject?.userData.canvas_id||null,getVisible:()=>{const ids=new Set();model?.traverse(o=>{if(!o.userData.canvas_id)return;if(focusObject?.userData.canvas_id){if(o!==focusObject&&o.parent!==focusObject)return;if(o===focusObject&&o.userData.canvas_kind!=='floor')return;}for(let p=o;p&&p!==scene;p=p.parent)if(!p.visible)return;ids.add(o.userData.canvas_id);});return ids;},getBounds:id=>{let object;model?.traverse(o=>{if(o.userData.canvas_id===id)object=o;});return object?new THREE.Box3().setFromObject(object):null;},render:draw});
@@ -76,8 +128,45 @@ export function mount(root,options={}){
  function component(object){const placement=placementObject(object);if(placement){const p=placement.userData.twinPlacement;return {id:'placement:'+p.id,instance_key:p.id,name:p.name,node_index:null,detail_version_id:p.model_version_id};}const i=index(object);return data?.version.components.find(c=>c.node_index===i);}
  function title(object){return object?.userData.twinNavigation?.label||object?.userData.cad_name||object?.name||data?.version.asset_name||'整体模型';}
  function detailId(object){const c=component(object);const id=lastStates.find(s=>s.id===c?.id)?.detail_version_id??c?.detail_version_id;return id===data?.version.id?null:id;}
- async function showAsrs(){const node=selectedObject?.userData?.canvas_id,snapshot=data?.version?.asrs_snapshots?.[node];if(!snapshot){asrsSelected='';asrsRequest++;clearRackOverlay();asrsInfo.replaceChildren();return;}if(asrsSelected===node&&(asrsPending===node||Date.now()-asrsReadAt<5000))return;const changed=asrsSelected!==node;if(changed)clearRackOverlay();asrsSelected=node;asrsReadAt=Date.now();const request=++asrsRequest;asrsPending=node;if(changed)asrsInfo.textContent='正在读取立库数据…';try{const dimensions=['cols','rows','levels','depths'].map(k=>Number(snapshot[k]));if(!dimensions.every(v=>Number.isSafeInteger(v)&&v>0))throw Error('已发布的立库结构参数无效，请重新发布。');const total=dimensions.reduce((a,b)=>a*b,1);if(!Number.isSafeInteger(total)||total>20000)throw Error('立库超过 20000 格，请分区查看。');const mapping=await json('/api/v1/wms/asrs/canvas-mapping/?library='+encodeURIComponent(snapshot.library));if(disposed||request!==asrsRequest||asrsSelected!==node)return;if(!Number.isSafeInteger(mapping.duplicates)||mapping.duplicates<0||!Number.isSafeInteger(mapping.revision)||!Number.isSafeInteger(mapping.expected))throw Error('库位映射数据无效，请刷新重试。');if(mapping.duplicates>0)throw Error('存在重复库位坐标，请先处理后重新发布。');if(mapping.revision!==Number(snapshot.revision)||mapping.expected!==total)throw Error('立库参数已变化，请重新载入参数并发布。');const grid=await json('/api/v1/wms/asrs/grid/?library='+encodeURIComponent(snapshot.library)+'&all=1');if(disposed||request!==asrsRequest||asrsSelected!==node)return;const verified=await json('/api/v1/wms/asrs/canvas-mapping/?library='+encodeURIComponent(snapshot.library));if(disposed||request!==asrsRequest||asrsSelected!==node)return;if(verified.revision!==mapping.revision||verified.expected!==mapping.expected||verified.duplicates!==0)throw Error('库位配置在读取期间发生变化，请刷新后重试。');const nodeSpec=data?.version?.scene_document?.nodes?.find(n=>n.id===node);let mismatch=!nodeSpec||!nodeSpec.params||Number(mapping.duplicates)>0||Number(mapping.revision)!==Number(snapshot.revision)||['cols','rows','levels','depths'].some(k=>Number(grid.library?.[k])!==Number(snapshot[k]))||['cols','rows','levels'].some(k=>Number(nodeSpec.params[k])!==Number(snapshot[k]));const anchor=selectedObject,previous=anchor?.children.find(x=>x.userData.asrsSlots);if(mismatch){if(previous){anchor.remove(previous);previous.geometry.dispose();previous.material.dispose();activeRackAnchor=null;draw();}}else if(previous&&updateRackSlots(previous,grid)){draw();}else{if(previous){anchor.remove(previous);previous.geometry.dispose();previous.material.dispose();}const overlay=makeRackSlots(nodeSpec,snapshot,grid);if(overlay){anchor.add(overlay);activeRackAnchor=anchor;draw();}else{mismatch=true;activeRackAnchor=null;draw();}}const stat=grid.stats||{};asrsCells=new Map();if(!mismatch)for(const layer of grid.layers||[])for(const cell of layer.cells||[])asrsCells.set(cell.code,cell);const text=document.createElement('p');text.textContent=mismatch?(Number(mapping.duplicates)>0?'存在重复库位坐标，请先处理后重新发布。':'立库参数已变化，请重新载入参数并发布。'):`库位 ${stat.total} · 占用 ${stat.used} · 锁定 ${stat.locked} · 未建档 ${stat.unregistered} · 货格位置为示意，未按现场校准`;const link=document.createElement('a');link.href='/app/asrs-3d/?library='+encodeURIComponent(snapshot.library);link.target='_blank';link.rel='noopener';link.textContent='查看立库与库位详情';if(changed||!asrsInfo.contains(slotInput)){slotInput.value='';slotDetail.textContent='';asrsInfo.replaceChildren(text,link);if(!mismatch)asrsInfo.append(slotInput,slotButton,slotDetail);}else{const old=asrsInfo.querySelector('p');if(old&&old!==slotDetail)old.textContent=text.textContent;if(mismatch){slotInput.remove();slotButton.remove();slotDetail.remove();}else if(slotInput.value.trim())showSlot();}}catch(e){if(!disposed&&request===asrsRequest){clearRackOverlay();asrsCells.clear();asrsInfo.textContent='立库数据读取失败：'+e.message;}}finally{if(request===asrsRequest)asrsPending='';}}
- function componentInfo(){showAsrs();const isAsrs=!!data?.version?.asrs_snapshots?.[selectedObject?.userData?.canvas_id],c=component(selectedObject),state=lastStates.find(s=>s.id===c?.id);showEquipmentPosition(state?.business);controlPanel.select(state?.device_code||'');const labels={running:'运行中',fault:'故障',online:'在线',occupied:'有库存',available:'可入库',locked:'锁定',estop:'急停',status:'状态',utilization_rate:'利用率'};const lines=[title(selectedObject),roles[state?.navigation?.role||selectedObject?.userData.twinNavigation?.role]||'模型组件'];if(state){if(state.business)lines.push('关联：'+(state.business.name||state.business.code));else if(state.device_code)lines.push('IoT设备：'+state.device_code);const values=Object.entries(state.values||{});for(const [key,point]of values)lines.push((labels[key]||key)+'：'+(point.stale?'数据过期':point.value==null?'暂无数据':typeof point.value==='boolean'?(point.value?'是':'否'):String(point.value))+(point.unit?' '+point.unit:''));if(!isAsrs&&!state.business&&!state.device_code)lines.push((state.navigation?.role||selectedObject?.userData.twinNavigation?.role)==='location'?'尚未关联 WMS 库位，请在模型资产中配置':'尚未关联实时设备');}else if(!isAsrs)lines.push('尚未配置实时数据');info.textContent=selectedObject?lines.join('\n'):'选择设备查看属性与实时数据';enter.disabled=!selectedObject;enter.textContent=detailId(selectedObject)?'进入精细模型':'进入选中对象';}
+ async function showAsrs(){
+  const anchor=selectedObject,node=anchor?.userData?.canvas_id,snapshot=data?.version?.asrs_snapshots?.[node];
+  if(asrsSelected!==anchor||!snapshot){
+   asrsPending?.abort();asrsPending=null;
+   asrsSelected=snapshot?anchor:null;asrsReadAt=0;
+   clearRackOverlay();asrsInfo.replaceChildren();
+   slotInput.value='';slotDetail.textContent='';
+   if(!snapshot)return;
+   rackLink.href='/app/asrs-3d/?library='+encodeURIComponent(snapshot.library);
+   rackInfo.textContent='正在读取立库数据…';
+   asrsInfo.append(rackInfo,rackLink);
+  }
+  // The runtime ticks every five seconds. Refresh larger slot grids every other tick.
+  if(asrsPending||Date.now()-asrsReadAt<9500)return;
+  asrsReadAt=Date.now();
+  const request=asrsPending=new AbortController();
+  try{
+   const spec=data.version.scene_document?.nodes?.find(n=>n.id===node);
+   const result=await readWarehouseGrid(snapshot,spec,path=>json(path,{signal:request.signal}));
+   if(disposed||request!==asrsPending)return;
+   if(!activeRack||!updateRackSlots(activeRack,result.grid)){
+    clearRackOverlay();
+    activeRack=makeRackSlots(spec,snapshot,result.grid);
+    if(!activeRack)throw Error('立库模型尺寸无效，请检查画布参数并发布。');
+    anchor.add(activeRack);
+   }
+   asrsCells=result.slots;
+   rackInfo.textContent=rackSummary(result);
+   if(!asrsInfo.contains(slotInput))asrsInfo.append(slotInput,slotButton,rackReset,slotDetail);
+   if(slotDetail.textContent&&slotInput.value.trim())showSlot();
+   else draw();
+  }catch(e){
+   if(disposed||request!==asrsPending)return;
+   clearRackOverlay();
+   rackInfo.textContent='立库数据读取失败：'+e.message;
+   asrsInfo.replaceChildren(rackInfo,rackLink);
+  }finally{if(request===asrsPending)asrsPending=null;}
+ }
+ function componentInfo(){showAsrs();const isAsrs=!!data?.version?.asrs_snapshots?.[selectedObject?.userData?.canvas_id],c=component(selectedObject),state=lastStates.find(s=>s.id===c?.id);showEquipmentPosition(state?.business);controlPanel.select(state?.device_code||'');const labels={running:'运行中',fault:'故障',online:'在线',occupied:'有库存',available:'可入库',locked:'锁定',estop:'急停',status:'状态',utilization_rate:'利用率'};const lines=[title(selectedObject),roles[state?.navigation?.role||selectedObject?.userData.twinNavigation?.role]||'模型组件'];if(state){if(state.business)lines.push('关联：'+(state.business.name||state.business.code));else if(state.device_code)lines.push('IoT设备：'+state.device_code);const values=Object.entries(state.values||{});for(const [key,point]of values)lines.push((labels[key]||point.label||key)+'：'+componentReading(point,key));if(!isAsrs&&!state.business&&!state.device_code)lines.push((state.navigation?.role||selectedObject?.userData.twinNavigation?.role)==='location'?'尚未关联 WMS 库位，请在模型资产中配置':'尚未关联实时设备');}else if(!isAsrs)lines.push('尚未配置实时数据');info.textContent=selectedObject?lines.join('\n'):'选择设备查看属性与实时数据';enter.disabled=!selectedObject;enter.textContent=detailId(selectedObject)?'进入精细模型':'进入选中对象';}
  function path(object){const result=[];for(let p=object;p&&p!==scene;p=p.parent){result.unshift(p);if(p===entryObject)break;}return result;}
  function breadcrumbs(){crumb.replaceChildren();const chain=path(focusObject);for(const object of chain){const button=document.createElement('button');button.type='button';const role=roles[object.userData.twinNavigation?.role];button.textContent=(role?role+' · ':'')+title(object);button.onclick=()=>focus(object);crumb.append(button);}back.disabled=focusObject===entryObject&&!history.length;const building=chain.find(o=>o.userData.twinNavigation?.role==='building'),floor=chain.find(o=>o.userData.twinNavigation?.role==='floor'),parent=building||entryObject,children=parent.children.filter(o=>building?o.userData.twinNavigation?.role==='floor':o.userData.twinNavigation?.role==='building');levelRail.update(children.map(o=>({id:o.uuid,name:title(o),elevation:building?o.userData.canvas_elevation:null})),floor?.uuid||(!building?'':focusObject.uuid));}
  function focus(object){if(!object)return;let inside=false;for(let p=object;p;p=p.parent)if(p===entryObject){inside=true;break;}if(!inside)return;focusObject=object;selectedObject=object;const keep=new Set();object.traverse(o=>keep.add(o));for(let p=object;p;p=p.parent)keep.add(p);model.traverse(o=>{o.userData.navigationHidden=!keep.has(o);o.visible=keep.has(o)&&!o.userData.userHidden;});
@@ -99,7 +188,7 @@ export function mount(root,options={}){
   if(disposed||request!==sequence){release(loaded.scene);return;}
   await addPlacements(loaded.scene,loaded.parser.associations,next.version.components,restore?.runtimeOverride?[]:(next.version.placements||[]),['step','stp','iges','igs'].includes(next.version.job?.report?.source_format));if(disposed||request!==sequence){release(loaded.scene);return;}const previous=model;
   if(!renderer){renderer=new THREE.WebGLRenderer({alpha:true,antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));host.append(renderer.domElement);scene.add(new THREE.HemisphereLight(0xf4faff,0x708098,1.65));const light=new THREE.DirectionalLight(0xfff8ef,2.15);light.position.set(10,20,10);scene.add(light);resize=new ResizeObserver(()=>{const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();draw();});resize.observe(host);bindPointer();}
-  restoreMotion();behaviorEngine?.dispose();if(previous){scene.remove(previous);release(previous);}loadedModel=loaded;model=loaded.scene;data=next;manifestEndpoint=endpoint;runtimeOverride=restore?.runtimeOverride||null;lastStates=[];if(runtimeOverride){model.userData.twinPlacement=runtimeOverride.item;model.userData.twinNavigation={role:'device',label:runtimeOverride.item.name};}scene.add(model);selectedObject=null;
+  restoreMotion();behaviorEngine?.dispose();clearRackOverlay();if(previous){scene.remove(previous);release(previous);}loadedModel=loaded;model=loaded.scene;data=next;manifestEndpoint=endpoint;runtimeOverride=restore?.runtimeOverride||null;lastStates=[];if(runtimeOverride){model.userData.twinPlacement=runtimeOverride.item;model.userData.twinNavigation={role:'device',label:runtimeOverride.item.name};}scene.add(model);selectedObject=null;
   const byIndex=new Map(data.version.components.map(c=>[c.node_index,c]));let entryId=restore?.entryId??data.root_component_id,focusId=restore?.focusId;
   entryObject=model;let restoredFocus=null;model.traverse(o=>{const c=byIndex.get(loaded.parser.associations.get(o)?.nodes);if(!o.userData.twinPlacement)o.userData.twinNavigation=c?.navigation||{};if(entryId!=null&&c?.id===entryId)entryObject=o;if(focusId!=null&&(c?.id===focusId||('placement:'+o.userData.twinPlacement?.id)===focusId))restoredFocus=o;});
   if(entryId==null&&!runtimeOverride){const sites=[];model.traverse(o=>{if(o.userData.canvas_id&&o.userData.twinNavigation?.role==='site')sites.push(o);});if(sites.length===1)entryObject=sites[0];}
@@ -116,5 +205,5 @@ export function mount(root,options={}){
  home.onclick=async()=>{if(transitioning)return;transitioning=true;try{if(manifestEndpoint!==base)await load(base);else focus(entryObject);history.length=0;breadcrumbs();}catch{}finally{transitioning=false;}};enter.onclick=enterSelected;
  toggle.onclick=()=>{if(model){active(host.hidden);if(data?.version)status.textContent=data.version.asset_name+' · '+data.version.version_no+(host.hidden?'（点「查看发布场景」切换）':' · 正在展示');}};layers.onclick=()=>{if(model&&!host.hidden)tree.hidden=!tree.hidden;};
  refreshOptions();load().catch(()=>{});timer=setInterval(runtime,5000);
- return()=>{restoreMotion();disposed=true;sequence++;controlPanel.dispose();gisDisplay.dispose();levelRail.dispose();clearInterval(timer);clearInterval(optionsTimer);abort.abort();draco.dispose();sceneOptions.remove();simulationBadge.remove();resize?.disconnect();behaviorEngine?.dispose();release(model);renderer?.dispose();host.replaceChildren();nav.remove();root.dataset.importedActive='0';};
+ return()=>{restoreMotion();disposed=true;asrsPending?.abort();clearRackOverlay();sequence++;controlPanel.dispose();gisDisplay.dispose();levelRail.dispose();clearInterval(timer);clearInterval(optionsTimer);abort.abort();draco.dispose();sceneOptions.remove();simulationBadge.remove();resize?.disconnect();behaviorEngine?.dispose();release(model);renderer?.dispose();host.replaceChildren();nav.remove();root.dataset.importedActive='0';};
 }
