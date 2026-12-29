@@ -41,3 +41,6 @@
  .scene-motion .motion-phase{flex-basis:100%;text-align:left}
  .scene-motion input{flex-basis:25%}
 }
+
+.twin-imported-container:has(.scene-motion:not([hidden])) :is(.twin-level-rail,.twin-model-navigation),
+#wmsScreen:has(.scene-motion:not([hidden])) :is(.twin-level-rail,.twin-model-navigation){display:none}

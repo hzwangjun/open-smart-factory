@@ -37,9 +37,9 @@
 #operationsRail .gauge-kv span{font-size:13px;color:var(--text-2)}
 #operationsRail .gauge-kv b{font-size:28px;text-shadow:none}
 .machine-split{height:5px;border-radius:5px;display:flex;overflow:hidden;margin:0 16px 16px;background:var(--line)}
-.machine-split i{background:var(--st-run,var(--ok))}
-.machine-split i+i{background:var(--st-idle,var(--warn))}
-.machine-split i:last-child{background:var(--st-fault,var(--danger))}
+.machine-split i{background:var(--ok)}
+.machine-split i+i{background:var(--warn)}
+.machine-split i:last-child{background:var(--danger)}
 #alarmBox{padding:4px 8px;scrollbar-width:thin}
 #alarmBox .alarm{padding:11px 8px;gap:10px}
 #alarmBox .alarm .sev{height:8px;width:8px;flex-basis:8px;border-radius:50%;margin-top:5px;box-shadow:none}
@@ -100,4 +100,12 @@
   #stageWrap .gis-view-switch button{padding:3px 5px}
   #twin #stageWrap .twin-scene-controls{gap:4px;font-size:12px;left:3px;right:3px}
   #stageWrap .twin-scene-options summary{max-width:32vw}
+}
+
+#stageWrap .twin-model-navigation nav button{padding:4px;background:none;border:0;color:var(--text-2)}
+#stageWrap .twin-model-navigation nav button:last-child{color:var(--text);pointer-events:none}
+@media(max-width:780px){
+ #stageWrap .twin-level-rail{left:8px;top:auto;bottom:8px;transform:none;flex-direction:row;max-width:93%;font-size:12px}
+ #stageWrap .twin-level-rail button{flex:none}
+ #stageWrap .twin-model-navigation nav button:not(:last-child){display:none}
 }

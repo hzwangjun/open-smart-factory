@@ -269,6 +269,11 @@ export function mount(root,options={}){
   const bounds=new THREE.Box3(),points=[],box=new THREE.Box3();
   object.traverseVisible(o=>{
    if(!o.isMesh||o.userData.navigationHidden)return;
+   if(demo.running&&object.userData.twinNavigation?.role==='workshop'){
+    let child=o;
+    while(child.parent&&child.parent!==object)child=child.parent;
+    if(child.name!=='演示工单'&&child.userData.twinNavigation?.role!=='device')return;
+   }
    const source=o.isInstancedMesh?o:o.geometry;
    if(!source.boundingBox)source.computeBoundingBox();
    if(!source.boundingBox||source.boundingBox.isEmpty())return;
