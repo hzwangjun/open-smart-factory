@@ -9,7 +9,8 @@ export async function mapCanvas(host,options={}){
  function planDetails(n,resolution,z,opacity){
   const p=n.params, lines=[], glass=[];
   const yard=n.kind==='floor'&&n.navigation?.role==='site'&&Math.min(p.width,p.depth)>=24;
-  if(!resolution||(!yard&&!['building','device','cnc','conveyor'].includes(n.kind)))return [];
+  const room=n.kind==='floor'&&n.navigation?.role==='workshop';
+  if(!resolution||(!room&&!yard&&!['building','device','cnc','conveyor','bag_machine','laminator','forklift','stacker'].includes(n.kind)))return [];
   const w=n.kind==='conveyor'?p.length:p.width,d=n.kind==='conveyor'?p.width:p.depth;
   if(!w||!d||Math.max(w,d)*(n.scale?.[0]||1)<resolution*48)return [];
   const line=(x1,y1,x2,y2,dest=lines)=>dest.push([[x1*w,y1*d],[x2*w,y2*d]].map(q=>{
@@ -29,7 +30,12 @@ export async function mapCanvas(host,options={}){
      lineDash:marking?[2*scale,3*scale]:undefined})
    }));
   }
-  if(n.kind==='building'){
+  if(room){
+   for(const side of [-1,1]){
+    line(-.48,.46*side,.48,.46*side);line(.48*side,-.46,.48*side,.46);
+    line(.44*side,-.4,.44*side,.4,glass);
+   }
+  }else if(n.kind==='building'){
    const count=Math.min(10,Math.max(2,Math.round(w/6)));
    for(let i=1;i<count;i++)line(i/count-.5,-.49,i/count-.5,.49);
    for(let i=0;i<count;i+=2){
@@ -39,8 +45,15 @@ export async function mapCanvas(host,options={}){
    for(const x of [-.24,0,.24])line(x-.08,.48,x+.08,.48,glass);
   }else if(n.kind==='conveyor'){
    for(let i=1;i<16;i++)line(i/16-.5,-.45,i/16-.5,.45);
+   for(const x of [-.3,.3]){
+    line(x-.04,-.25,x,0,glass);line(x,0,x-.04,.25,glass);
+   }
   }else{
-   line(-.32,-.25,-.32,.25,glass);line(.15,-.4,.15,.4);
+   for(const side of [-1,1]){
+    line(-.43,.38*side,.41,.38*side);line(.42*side,-.38,.42*side,.38);
+   }
+   for(const x of [-.33,-.25,-.17])line(x,-.26,x,.26,glass);
+   line(.15,-.4,.15,.4);line(.27,-.26,.27,-.02,glass);
   }
   return [lines,glass].filter(group=>group.length).map(group=>new ol.style.Style({
    geometry:new ol.geom.MultiLineString(group),zIndex:z,
@@ -55,6 +68,51 @@ export async function mapCanvas(host,options={}){
    return [outline,...details,new ol.style.Style({text:label,zIndex:z+1})];
   }const extent=feature.getGeometry().getExtent(),width=Math.min((extent[2]-extent[0])/resolution,(extent[3]-extent[1])/resolution)*.75;if(width<12)return outline;const icon=new ol.style.Style({geometry:new ol.geom.Point(ol.extent.getCenter(extent)),image:new ol.style.Icon({src:thumb,scale:Math.min(width,128)/192,opacity:l?.opacity??1}),zIndex:z+1});return [outline,icon];};const vector=new ol.layer.Vector({source,style:(f,r)=>!f.get('node').layer_id?styleFor(f,r):[]}),vectors=[vector];
  const map=new ol.Map({target:host,layers:[vector],view:new ol.View({projection,center:[0,0],resolution:.08,minResolution:.001,maxResolution:100}),controls:[new ol.control.ScaleLine({units:'metric'}),new ol.control.Zoom()],interactions:ol.interaction.defaults.defaults({doubleClickZoom:false})});
+ // Flow arrows are a non-interactive overlay. Only draw links whose two
+ // endpoints are visible on this level; do not change fit or hit testing.
+ const flow=document.createElement('canvas');
+ flow.className='se-plan-flow';flow.setAttribute('aria-hidden','true');
+ Object.assign(flow.style,{position:'absolute',inset:'0',pointerEvents:'none'});
+ map.getViewport().append(flow);
+ map.on('postrender',()=>{
+  const edges=documentData.process?.elements?.edges;
+  if(!edges?.length){flow.hidden=true;return;}
+  const [w,h]=map.getSize()||[];
+  if(!w||!h)return;
+  const ratio=Math.min(window.devicePixelRatio||1,2);
+  if(flow.width!==Math.round(w*ratio)||flow.height!==Math.round(h*ratio)){
+   flow.width=Math.round(w*ratio);flow.height=Math.round(h*ratio);
+   flow.style.width=w+'px';flow.style.height=h+'px';
+  }
+  const ctx=flow.getContext('2d');
+  ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,w,h);
+  const anchors=new Map();
+  function anchor(key){
+   if(!key.startsWith('canvas:'))return;
+   if(anchors.has(key))return anchors.get(key);
+   const f=source.getFeatureById(key.slice(7)),n=f?.get('node');
+   if(!n||!ruleVisual(n,states.get(n.id)).visible||layerFor(documentData,n.layer_id)?.opacity===0)return;
+   const p=map.getPixelFromCoordinate(ol.extent.getCenter(f.getGeometry().getExtent()));
+   anchors.set(key,p);return p;
+  }
+  let count=0;
+  for(const edge of edges){
+   if(edge.src!=='manual'||!edge.id.startsWith('canvas:'))continue;
+   const a=anchor(edge.source),b=anchor(edge.target);
+   if(!a||!b)continue;
+   const dx=b[0]-a[0],dy=b[1]-a[1],length=Math.hypot(dx,dy);
+   if(length<48)continue;
+   const trim=Math.min(length*.35,Math.abs(dx)>Math.abs(dy)?46:22);
+   ctx.save();ctx.translate(...a);ctx.rotate(Math.atan2(dy,dx));
+   ctx.beginPath();ctx.moveTo(trim,0);ctx.lineTo(length-trim,0);
+   ctx.lineTo(length-trim-7,-5);ctx.moveTo(length-trim,0);ctx.lineTo(length-trim-7,5);
+   ctx.lineCap='round';ctx.lineJoin='round';
+   ctx.lineWidth=5;ctx.strokeStyle='rgba(255,255,255,.9)';ctx.stroke();
+   ctx.lineWidth=2.5;ctx.strokeStyle='#006a80';ctx.stroke();ctx.restore();
+   count++;
+  }
+  flow.hidden=!count;
+ });
  // The node array is the drawing order within each layer; it is already saved with the scene.
  const handles=document.createElement('div');handles.className='se-map-handles';host.append(handles);
  const menu=document.createElement('div');menu.className='se-map-context';menu.hidden=true;menu.setAttribute('role','menu');host.append(menu);
