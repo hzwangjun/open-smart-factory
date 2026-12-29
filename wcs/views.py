@@ -13,7 +13,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from common.api import DenyReadonlyRoleWrites
-from common.scope import visible_workshops
+from common.scope import scoped, visible_workshops
 from wcs.models import ControlAccess, WcsEquipment, heartbeat_state
 from wcs.serializers import EquipmentAlarmSerializer, EquipmentSerializer
 from wcs.services import get_active_equipment, push_task_to_device
@@ -347,6 +347,14 @@ def alarm_report(request):
 # ============================================================
 # 设备实时位置（2026-10-31，P2）
 # ============================================================
+def _position_equipment():
+    """Workshop visibility plus shared conveyor lines that have no warehouse."""
+    qs = scoped(WcsEquipment, "warehouse__workshop")
+    if visible_workshops():
+        qs = qs | WcsEquipment.objects.filter(warehouse__isnull=True)
+    return qs
+
+
 @api_view(["POST"])
 @permission_classes([IsAuthenticated, DenyReadonlyRoleWrites])
 def equipment_position(request, code):
@@ -364,29 +372,20 @@ def equipment_position(request, code):
     位置为最新值，默认 TTL 120 秒（见 `wcs/positions.py`）；数据库模式供多进程共享。
     """
     from django.utils import timezone as _tz
-    import math
-
     from wcs import positions
 
-    values = [request.data.get('x'), request.data.get('y'), request.data.get('z', 0)]
-    if values[2] is None:
-        values[2] = 0
+    if not _position_equipment().filter(code=code).exists():
+        return Response({"detail": "设备不存在或不可见"}, status=404)
+    if not isinstance(request.data, dict):
+        return Response({"detail": "请提供设备位置及来源"}, status=400)
     try:
-        if any(isinstance(value, bool) for value in values):
-            raise ValueError
-        x, y, z = (float(value) for value in values)
-    except (TypeError, ValueError):
-        return Response({"detail": "位置坐标必须是数字"}, status=400)
-    if any(not math.isfinite(value) or abs(value) > 10000 for value in (x, y, z)):
-        return Response({"detail": "位置坐标须为 −10000 至 10000 米的有限数字"}, status=400)
-    source = request.data.get('source') or ''
-    if not isinstance(source, str) or len(source) > 64 or any(ord(ch) < 32 or ord(ch) == 127 for ch in source):
-        return Response({"detail": "上报来源格式无效"}, status=400)
-
-    if not WcsEquipment.objects.filter(code=code).exists():
-        return Response({"detail": f"设备不存在：{code}"}, status=404)
-
-    entry = positions.put(code, x, y, z, source=source)
+        source = positions.normalize_source(request.data.get("source", ""))
+        if source.casefold() == "iot":
+            raise ValueError("物联采集来源仅允许通过设备采集通道上报")
+        entry = positions.put(code, request.data.get("x"), request.data.get("y"),
+                              request.data.get("z", 0), source=source)
+    except ValueError as exc:
+        return Response({"detail": str(exc)}, status=400)
     return Response({
         "code": code,
         "x": entry["x"], "y": entry["y"], "z": entry["z"],
@@ -406,5 +405,51 @@ def equipment_positions(request):
     from wcs import positions
 
     rows = positions.snapshot()
+    if rows:
+        allowed = set(_position_equipment().filter(
+            code__in=[row["code"] for row in rows]).values_list("code", flat=True))
+        rows = [row for row in rows if row["code"] in allowed]
     return Response({"count": len(rows), "data": rows,
                      "ttl_seconds": positions.TTL_SECONDS})
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def equipment_trajectory(request, code):
+    """Replay a single source within an explicit historical window."""
+    from django.utils.dateparse import parse_datetime
+    from django.utils.timezone import is_naive
+    from wcs import positions
+
+    equipment = _position_equipment().filter(code=code).first()
+    if equipment is None:
+        return Response({"detail": "设备不存在或不可见"}, status=404)
+    if not positions._database_enabled():
+        return Response({"detail": "当前未启用轨迹存储，请联系管理员"}, status=503)
+
+    params = request.query_params
+    try:
+        source = positions.normalize_source(params.get("source", ""))
+        if not source:
+            raise ValueError("请选择位置来源")
+    except ValueError as exc:
+        return Response({"detail": str(exc)}, status=400)
+    try:
+        seconds = int(params.get("seconds", "3600"))
+        horizon = int(params.get("horizon", "5"))
+        if not (1 <= seconds <= 86400 and 1 <= horizon <= 10):
+            raise ValueError
+    except ValueError:
+        return Response({"detail": "查询时长须为 1 至 86400 秒，预测时长须为 1 至 10 秒的整数"},
+                        status=400)
+
+    end = None
+    if "end" in params:
+        try:
+            parsed = parse_datetime(params["end"])
+            if parsed is None or is_naive(parsed):
+                raise ValueError
+            end = parsed.timestamp()
+        except (ValueError, OverflowError, OSError):
+            return Response({"detail": "请选择包含时区的结束时间"}, status=400)
+    return Response({"data": positions.trajectory(equipment, source, seconds, end, horizon)})

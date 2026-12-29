@@ -17,6 +17,8 @@ urlpatterns = [
          name="wcs-equipment-positions"),
     path("equipments/<str:code>/position/", views.equipment_position,
          name="wcs-equipment-position"),
+    path("equipments/<str:code>/trajectory/", views.equipment_trajectory,
+         name="wcs-equipment-trajectory"),
     # ⚠ 具体路径必须放在 router 之前：router 的详情路由是
     # `^alarms/(?P<pk>[^/.]+)/$`，会把 "alarms/report/" 当成 pk="report"
     # 匹配过去（只允许 GET → POST 得到 405，看起来像"接口没实现"）。
