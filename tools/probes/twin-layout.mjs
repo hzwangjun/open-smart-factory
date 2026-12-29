@@ -143,6 +143,32 @@ async function topologyAndLookup() {
   await checkDrawer(code);
 }
 
+async function trajectoryExample() {
+  const selected = () => find('.gis-view-switch [aria-pressed=true]').getAttribute('data-gis-view');
+  const before = await selected();
+  await find('.twin-scene-options summary').click();
+  await find('#openTrajectory').click();
+  const bar = find('.trajectory-bar');
+  const slider = bar.getByRole('slider');
+  await slider.waitFor({state:'visible'});
+  assert.match(await bar.innerText(), /模拟示例/);
+  assert.match(await bar.innerText(), /一步回测误差/);
+  await bar.getByLabel('预测时长').selectOption('10');
+  await page.waitForFunction(() => document.querySelector('.trajectory-player input').max === '50');
+  await slider.press('Home');
+  await bar.getByRole('button',{name:'播放',exact:true}).click();
+  await page.waitForFunction(() => Number(document.querySelector('.trajectory-player input').value) > 0);
+  await bar.getByRole('button',{name:'暂停',exact:true}).click();
+  await slider.press('End');
+  assert.match(await bar.locator('output').innerText(), /预测/);
+  await reachable('.trajectory-player input');
+  assert.ok(await bar.evaluate(el=>el.scrollWidth<=el.clientWidth+1), 'Trajectory overflow');
+  await page.screenshot({path: args.out + '/trajectory-' + page.viewportSize().width + '.png'});
+  await page.keyboard.press('Escape');
+  await visible('.trajectory-bar',false);
+  assert.equal(await selected(),before);
+}
+
 async function playback() {
   const bar = find('.scene-motion');
   await find('.twin-scene-options summary').click();
@@ -257,6 +283,7 @@ try {
     await overview();
     await tools();
     await topologyAndLookup();
+    await trajectoryExample();
     await models();
   }
   assert.deepEqual(errors, []);

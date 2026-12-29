@@ -102,7 +102,7 @@ function routeGeometry(scene,data,choice){
   }
   return (gap?'采样中断':t>last.t?'预测 +'+(t-last.t).toFixed(1)+' 秒':stamp(start+t*1000));
  }
- return {group,gaps,start,observed:last.t,duration:all.at(-1).t,seek,dispose(){
+ return {group,asset,gaps,start,observed:last.t,duration:all.at(-1).t,seek,dispose(){
   if(asset){asset.position.copy(original);asset.visible=choice.visible;}
   scene.remove(group);
   group.traverse(o=>{o.geometry?.dispose();o.material?.dispose();if(o.isInstancedMesh)o.dispose();});
@@ -183,7 +183,7 @@ export function trajectoryView({host,menu,controls,scene,signal,choices,prepare,
    const f=data.forecast;
    const history=(example?'示例路线':localDate(route.start)+' · '+stamp(route.start)+' – '+stamp(route.start+route.observed*1000))+
     ' · '+(data.truncated?'最近 ':'')+data.points.length+' 点'+(route.gaps?' · '+route.gaps+' 处断采':'');
-   const estimation=f.available?f.motion+' · '+f.speed_mps+' 米/秒 · 一步回测误差 '+f.validation_mae_m+' 米':f.reason;
+   const estimation=f.available?'外推 · '+f.motion+' · '+f.speed_mps+' 米/秒 · 一步回测误差 '+f.validation_mae_m+' 米':f.reason;
    summary.replaceChildren();
    const measured=field('span','历史轨迹',summary),prediction=field('span','预测段',summary);
    measured.textContent=history;prediction.textContent=estimation;
@@ -214,10 +214,10 @@ export function trajectoryView({host,menu,controls,scene,signal,choices,prepare,
  document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();},{signal});
  document.addEventListener('keydown',e=>{if(e.key==='Escape')stop();},{signal});
  controls.addEventListener('click',e=>{
-  if(!bar.hidden&&e.target.closest('[data-gis-view]'))priorView=null;
+  if(!bar.hidden&&e.target.closest('[data-gis-view],#startMotion'))priorView=null;
   if(e.target.closest('[data-gis-view],#wsSceneLayers,#wsSceneToggle,#startMotion'))stop();
  },{capture:true,signal});
  document.getElementById('btnTopology')?.addEventListener('click',()=>stop(),{signal});
- return {stop,get open(){return !bar.hidden;},get group(){return route?.group;},get clearance(){return bar.offsetHeight+24;},
+ return {stop,get open(){return !bar.hidden;},get group(){return route?.group;},get asset(){return route?.asset;},get clearance(){return bar.offsetHeight+24;},
   dispose(){stop(false);launch.remove();bar.remove();}};
 }
