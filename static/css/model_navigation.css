@@ -17,3 +17,6 @@
 .twin-scene-options { display: inline-block; position: relative; }
 .twin-scene-options summary { cursor: pointer; padding: 4px 8px; }
 .twin-scene-options[open] { display: inline-flex; align-items: center; gap: 6px; }
+.twin-model-navigation .twin-constraint:not([hidden]){color:var(--warning,var(--text));border-color:currentColor;font-weight:600}
+.twin-model-navigation .twin-constraint[hidden]{display:none}
+#wsSceneTree .ws-component-data{white-space:pre-wrap;overflow-wrap:anywhere}

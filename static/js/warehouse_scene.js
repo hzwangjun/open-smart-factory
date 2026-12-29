@@ -34,6 +34,46 @@ export function mount(root,options={}){
  apply.onclick=async()=>{if(!canManage||!picker.value)return;apply.disabled=true;try{const token=document.querySelector('meta[name="csrf-token"]')?.content;if(!token)throw Error('登录状态缺失，请刷新页面');await json(base+'publish/',{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':token},body:JSON.stringify({version_id:Number(picker.value),set_root:true,root_component_id:null})});history.length=0;await load(base);await refreshOptions();status.textContent+=' · 已设为默认场景';}catch(e){status.textContent='设置未完成：'+e.message;}finally{apply.disabled=!picker.value;}};
  const optionsTimer=setInterval(()=>{if(!document.hidden)refreshOptions();},15000);
  const info=document.createElement('pre');info.className='ws-component-data';
+ const tasks=document.createElement('p');tasks.className='ws-component-data';tasks.hidden=true;
+ let taskCode='',taskReadAt=0,taskSequence=0;
+ async function equipmentTasks(business){
+  const code=business?.kind==='equipment'?business.code:'';
+  if(!code){taskSequence++;taskCode='';tasks.hidden=true;tasks.textContent='';return;}
+  if(taskCode===code&&Date.now()-taskReadAt<4500)return;
+  if(taskCode!==code)tasks.textContent='正在读取作业任务…';
+  tasks.hidden=false;taskCode=code;taskReadAt=Date.now();
+  const request=++taskSequence;
+  try{
+   const result=await json('/api/v1/wms/tasks/?status=running&executor='+encodeURIComponent('wcs:'+code));
+   if(disposed||request!==taskSequence)return;
+   const rows=Array.isArray(result)?result:result.results;
+   if(!Array.isArray(rows))throw Error();
+   tasks.textContent=rows.length?rows.slice(0,3).map(t=>[
+    t.task_type_display+' · '+t.task_no,t.source_no?'来源单号 '+t.source_no:'',
+    [t.material_code,t.batch_no,t.quantity,t.unit].filter(Boolean).join(' '),
+    t.from_location_code?'起点 '+t.from_location_code:'',t.to_location_code?'终点 '+t.to_location_code:''
+   ].filter(Boolean).join('\n')).join('\n\n'):'暂无执行中的仓储任务';
+  }catch{if(!disposed&&request===taskSequence)tasks.textContent='作业任务暂不可用，稍后自动重试。';}
+ }
+ const locate=document.createElement('button');
+ locate.type='button';locate.hidden=true;locate.className='twin-constraint';
+ nav.insertBefore(locate,crumb);
+ let constraints=[];
+ function showConstraints(){
+  const indices=new Set(lastStates.filter(s=>s.business?.operations?.bottleneck===true&&!s.instance_key)
+    .map(s=>s.node_index).filter(Number.isInteger));
+  constraints=[];
+  if(indices.size)entryObject.traverse(o=>{
+   if(indices.has(loadedModel.parser.associations.get(o)?.nodes))constraints.push(o);
+  });
+  locate.hidden=!constraints.length;
+  locate.textContent='定位瓶颈 · '+constraints.length;
+ }
+ locate.onclick=()=>{
+  if(!constraints.length)return;
+  const object=constraints[(constraints.indexOf(selectedObject)+1)%constraints.length];
+  tree.hidden=false;focus(object);modelTree.select(object);
+ };
  const positionInfo=document.createElement('p');positionInfo.className='ws-component-data';positionInfo.setAttribute('role','status');positionInfo.hidden=true;
  const simulationBadge=document.createElement('span');simulationBadge.className='twin-simulation-badge';simulationBadge.textContent='模拟设备位置';simulationBadge.setAttribute('role','status');simulationBadge.hidden=true;controls.insertBefore(simulationBadge,status);
  let positionSequence=0,positionCode='',positionPending=false,positionLast=0;
@@ -166,7 +206,15 @@ export function mount(root,options={}){
    asrsInfo.replaceChildren(rackInfo,rackLink);
   }finally{if(request===asrsPending)asrsPending=null;}
  }
- function componentInfo(){showAsrs();const isAsrs=!!data?.version?.asrs_snapshots?.[selectedObject?.userData?.canvas_id],c=component(selectedObject),state=lastStates.find(s=>s.id===c?.id);showEquipmentPosition(state?.business);controlPanel.select(state?.device_code||'');const labels={running:'运行中',fault:'故障',online:'在线',occupied:'有库存',available:'可入库',locked:'锁定',estop:'急停',status:'状态',utilization_rate:'利用率'};const lines=[title(selectedObject),roles[state?.navigation?.role||selectedObject?.userData.twinNavigation?.role]||'模型组件'];if(state){if(state.business)lines.push('关联：'+(state.business.name||state.business.code));else if(state.device_code)lines.push('IoT设备：'+state.device_code);const values=Object.entries(state.values||{});for(const [key,point]of values)lines.push((labels[key]||point.label||key)+'：'+componentReading(point,key));if(!isAsrs&&!state.business&&!state.device_code)lines.push((state.navigation?.role||selectedObject?.userData.twinNavigation?.role)==='location'?'尚未关联 WMS 库位，请在模型资产中配置':'尚未关联实时设备');}else if(!isAsrs)lines.push('尚未配置实时数据');info.textContent=selectedObject?lines.join('\n'):'选择设备查看属性与实时数据';enter.disabled=!selectedObject;enter.textContent=detailId(selectedObject)?'进入精细模型':'进入选中对象';}
+ function componentInfo(){showAsrs();const isAsrs=!!data?.version?.asrs_snapshots?.[selectedObject?.userData?.canvas_id],c=component(selectedObject),state=lastStates.find(s=>s.id===c?.id);showEquipmentPosition(state?.business);equipmentTasks(state?.business);controlPanel.select(state?.device_code||'');const labels={running:'运行中',fault:'故障',online:'在线',occupied:'有库存',available:'可入库',locked:'锁定',estop:'急停',status:'状态',utilization_rate:'利用率'};const lines=[title(selectedObject),roles[state?.navigation?.role||selectedObject?.userData.twinNavigation?.role]||'模型组件'];if(state){if(state.business)lines.push('关联：'+(state.business.name||state.business.code));else if(state.device_code)lines.push('IoT设备：'+state.device_code);const ops=state.business?.operations;
+   if(ops){
+    if(ops.summary)lines.push(ops.summary);
+    for(const order of ops.orders||[]){
+     lines.push([order.wo_no,order.dispatch_no,order.step_name,order.status_label].filter(Boolean).join(' · '),
+      '已完工 '+order.done_qty+' / '+order.plan_qty+(order.progress_pct==null?'':' · '+order.progress_pct+'%'));
+    }
+   }
+   const values=Object.entries(state.values||{});for(const [key,point]of values)lines.push((labels[key]||point.label||key)+'：'+componentReading(point,key));if(!isAsrs&&!state.business&&!state.device_code)lines.push((state.navigation?.role||selectedObject?.userData.twinNavigation?.role)==='location'?'尚未关联 WMS 库位，请在模型资产中配置':'尚未关联实时设备');}else if(!isAsrs)lines.push('尚未配置实时数据');info.textContent=selectedObject?lines.join('\n'):'选择设备查看属性与实时数据';enter.disabled=!selectedObject;enter.textContent=detailId(selectedObject)?'进入精细模型':'进入选中对象';}
  function path(object){const result=[];for(let p=object;p&&p!==scene;p=p.parent){result.unshift(p);if(p===entryObject)break;}return result;}
  function breadcrumbs(){crumb.replaceChildren();const chain=path(focusObject);for(const object of chain){const button=document.createElement('button');button.type='button';const role=roles[object.userData.twinNavigation?.role];button.textContent=(role?role+' · ':'')+title(object);button.onclick=()=>focus(object);crumb.append(button);}back.disabled=focusObject===entryObject&&!history.length;const building=chain.find(o=>o.userData.twinNavigation?.role==='building'),floor=chain.find(o=>o.userData.twinNavigation?.role==='floor'),parent=building||entryObject,children=parent.children.filter(o=>building?o.userData.twinNavigation?.role==='floor':o.userData.twinNavigation?.role==='building');levelRail.update(children.map(o=>({id:o.uuid,name:title(o),elevation:building?o.userData.canvas_elevation:null})),floor?.uuid||(!building?'':focusObject.uuid));}
  function focus(object){if(!object)return;let inside=false;for(let p=object;p;p=p.parent)if(p===entryObject){inside=true;break;}if(!inside)return;focusObject=object;selectedObject=object;const keep=new Set();object.traverse(o=>keep.add(o));for(let p=object;p;p=p.parent)keep.add(p);model.traverse(o=>{o.userData.navigationHidden=!keep.has(o);o.visible=keep.has(o)&&!o.userData.userHidden;});
@@ -180,7 +228,7 @@ export function mount(root,options={}){
     const height=size.y*Math.cos(pitch)+depth*Math.abs(Math.sin(pitch));
     distance=Math.max(.1,Math.max(width/Math.max(.4,ratio),height)*1.4+depth*.34);
     if(target==='twin'&&!zUp)center.y+=height*.08;}breadcrumbs();componentInfo();gisDisplay.scope(true);draw();}
- async function runtime(){if(disposed||runtimeLoading||document.hidden||host.hidden||!runtimeEndpoint)return;runtimeLoading=true;const request=sequence,endpoint=runtimeEndpoint;try{const response=await fetch(endpoint,{signal:abort.signal,credentials:'same-origin'});if(!response.ok)throw Error('绑定数据读取失败');const rawState=await response.json();const state=rawState.data??rawState;if(disposed||request!==sequence)return;if((!runtimeOverride&&(state.version?.id!==data.version.id||(manifestEndpoint===base&&state.root_component_id!==data.root_component_id)||state.layout_revision!==data.version.layout_revision))||(runtimeOverride&&(state.version?.id!==runtimeOverride.versionId||state.layout_revision!==runtimeOverride.layoutRevision))){behaviorEngine.update([]);lastStates=[];if(manifestEndpoint===base){await load(base);}else{status.textContent='场景版本已更新，请重新选择模型';}return;}lastStates=runtimeOverride?(state.components||[]).filter(s=>s.instance_key===runtimeOverride.item.id):(state.components||[]);updateMotion();behaviorEngine.update(lastStates);gisDisplay.values(lastStates);componentInfo();status.textContent=data.version.asset_name+' · '+data.version.version_no+' · '+lastStates.length+'个组件已配置'+(manifestEndpoint!==base&&!history.length?' · 预览中':'');}catch(error){if(!disposed&&request===sequence){behaviorEngine?.update([]);restoreMotion();lastStates=[];componentInfo();status.textContent='实时数据暂不可用，保留场景模型';}}finally{runtimeLoading=false;}}
+ async function runtime(){if(disposed||runtimeLoading||document.hidden||host.hidden||!runtimeEndpoint)return;runtimeLoading=true;const request=sequence,endpoint=runtimeEndpoint;try{const response=await fetch(endpoint,{signal:abort.signal,credentials:'same-origin'});if(!response.ok)throw Error('绑定数据读取失败');const rawState=await response.json();const state=rawState.data??rawState;if(disposed||request!==sequence)return;if((!runtimeOverride&&(state.version?.id!==data.version.id||(manifestEndpoint===base&&state.root_component_id!==data.root_component_id)||state.layout_revision!==data.version.layout_revision))||(runtimeOverride&&(state.version?.id!==runtimeOverride.versionId||state.layout_revision!==runtimeOverride.layoutRevision))){behaviorEngine.update([]);lastStates=[];showConstraints();componentInfo();if(manifestEndpoint===base){await load(base);}else{status.textContent='场景版本已更新，请重新选择模型';}return;}lastStates=runtimeOverride?(state.components||[]).filter(s=>s.instance_key===runtimeOverride.item.id):(state.components||[]);updateMotion();showConstraints();behaviorEngine.update(lastStates);gisDisplay.values(lastStates);componentInfo();status.textContent=data.version.asset_name+' · '+data.version.version_no+' · '+lastStates.length+'个组件已配置'+(manifestEndpoint!==base&&!history.length?' · 预览中':'');}catch(error){if(!disposed&&request===sequence){behaviorEngine?.update([]);restoreMotion();lastStates=[];showConstraints();componentInfo();status.textContent='实时数据暂不可用，保留场景模型';}}finally{runtimeLoading=false;}}
  async function load(endpoint=base,restore=null){const request=++sequence;status.textContent='正在加载模型…';enter.disabled=true;try{
   const response=await fetch(endpoint,{signal:abort.signal,credentials:'same-origin'});if(!response.ok)throw Error('场景配置读取失败');const rawNext=await response.json();const next=rawNext.data??rawNext;if(disposed||request!==sequence)return;
   if(!next.version){active(false);status.textContent='当前为'+fallback+' · 可在场景画布发布整场景';toggle.hidden=true;layers.disabled=true;nav.hidden=true;return;}
@@ -188,12 +236,12 @@ export function mount(root,options={}){
   if(disposed||request!==sequence){release(loaded.scene);return;}
   await addPlacements(loaded.scene,loaded.parser.associations,next.version.components,restore?.runtimeOverride?[]:(next.version.placements||[]),['step','stp','iges','igs'].includes(next.version.job?.report?.source_format));if(disposed||request!==sequence){release(loaded.scene);return;}const previous=model;
   if(!renderer){renderer=new THREE.WebGLRenderer({alpha:true,antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));host.append(renderer.domElement);scene.add(new THREE.HemisphereLight(0xf4faff,0x708098,1.65));const light=new THREE.DirectionalLight(0xfff8ef,2.15);light.position.set(10,20,10);scene.add(light);resize=new ResizeObserver(()=>{const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();draw();});resize.observe(host);bindPointer();}
-  restoreMotion();behaviorEngine?.dispose();clearRackOverlay();if(previous){scene.remove(previous);release(previous);}loadedModel=loaded;model=loaded.scene;data=next;manifestEndpoint=endpoint;runtimeOverride=restore?.runtimeOverride||null;lastStates=[];if(runtimeOverride){model.userData.twinPlacement=runtimeOverride.item;model.userData.twinNavigation={role:'device',label:runtimeOverride.item.name};}scene.add(model);selectedObject=null;
+  restoreMotion();behaviorEngine?.dispose();clearRackOverlay();if(previous){scene.remove(previous);release(previous);}loadedModel=loaded;model=loaded.scene;data=next;manifestEndpoint=endpoint;runtimeOverride=restore?.runtimeOverride||null;lastStates=[];showConstraints();if(runtimeOverride){model.userData.twinPlacement=runtimeOverride.item;model.userData.twinNavigation={role:'device',label:runtimeOverride.item.name};}scene.add(model);selectedObject=null;
   const byIndex=new Map(data.version.components.map(c=>[c.node_index,c]));let entryId=restore?.entryId??data.root_component_id,focusId=restore?.focusId;
   entryObject=model;let restoredFocus=null;model.traverse(o=>{const c=byIndex.get(loaded.parser.associations.get(o)?.nodes);if(!o.userData.twinPlacement)o.userData.twinNavigation=c?.navigation||{};if(entryId!=null&&c?.id===entryId)entryObject=o;if(focusId!=null&&(c?.id===focusId||('placement:'+o.userData.twinPlacement?.id)===focusId))restoredFocus=o;});
   if(entryId==null&&!runtimeOverride){const sites=[];model.traverse(o=>{if(o.userData.canvas_id&&o.userData.twinNavigation?.role==='site')sites.push(o);});if(sites.length===1)entryObject=sites[0];}
   zUp=['step','stp','iges','igs'].includes(data.version.job?.report?.source_format);behaviorEngine=componentBehaviors(model,loaded.parser.associations,draw,zUp);
-  gisDisplay.load(data.version);modelTree=hierarchy(tree,entryObject,draw,o=>{selectedObject=placementObject(o)||o;componentInfo();},entryObject!==model,!!entryObject.userData.canvas_id);tree.append(info,positionInfo,asrsInfo,controlHost);gisDisplay.layers();focus(restoredFocus||entryObject);
+  gisDisplay.load(data.version);modelTree=hierarchy(tree,entryObject,draw,o=>{selectedObject=placementObject(o)||o;componentInfo();},entryObject!==model,!!entryObject.userData.canvas_id);tree.append(info,tasks,positionInfo,asrsInfo,controlHost);gisDisplay.layers();focus(restoredFocus||entryObject);
   runtimeEndpoint=runtimeOverride?runtimeOverride.endpoint:endpoint===base?base+'runtime/':'/api/v1/twin/versions/'+data.version.id+'/runtime/';if(endpoint===base&&[...picker.options].some(o=>o.value===String(data.version.id)))picker.value=String(data.version.id);toggle.hidden=false;layers.disabled=false;active(true);
   status.textContent=data.version.asset_name+' · '+data.version.version_no+' · 正在展示';runtime();
  }catch(error){if(!disposed&&request===sequence){status.textContent='模型未加载：'+error.message;if(!model)active(false);enter.disabled=!selectedObject;}throw error;}}
