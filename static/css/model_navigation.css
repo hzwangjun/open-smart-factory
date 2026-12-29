@@ -57,7 +57,7 @@ html.dark #twin .trajectory-bar{background:color-mix(in srgb,var(--bg) 95%,var(-
  border:1px solid var(--line,var(--w-line));border-radius:6px;background:var(--panel-2,var(--w-panel-2));
  font:inherit;color:inherit;padding:5px 8px;max-width:188px;min-width:0;cursor:pointer;
 }
-.trajectory-bar select:first-of-type{flex:1;min-width:100px}
+.trajectory-bar>select:first-of-type{flex:1;min-width:100px}
 .trajectory-bar button:last-of-type{margin-left:auto}
 .trajectory-bar .trajectory-summary,.trajectory-player:not([hidden]){
  display:flex;align-items:center;gap:10px;justify-content:space-between;flex:1 0 100%;min-width:0;
@@ -65,8 +65,8 @@ html.dark #twin .trajectory-bar{background:color-mix(in srgb,var(--bg) 95%,var(-
 .trajectory-bar .trajectory-summary{flex-wrap:wrap;padding:3px 0;line-height:1.5}
 .trajectory-summary span::before{content:'';display:inline-block;width:22px;margin-right:6px;vertical-align:middle;border-top:3px solid #08cddd}
 .trajectory-summary span+span::before{border-top:3px dashed #ff9f23}
-.trajectory-player input{appearance:none;flex:auto;min-width:40px;height:6px;border-radius:4px;cursor:pointer;
- background:linear-gradient(90deg,#08cddd var(--observed),#ff9f23 var(--observed));accent-color:var(--accent,#1176de)}
+.trajectory-player input{--trajectory-observed:100%;appearance:none;flex:auto;min-width:40px;height:6px;border-radius:4px;cursor:pointer;
+ background:linear-gradient(90deg,#08cddd var(--trajectory-observed),#ff9f23 var(--trajectory-observed));accent-color:var(--accent,#1176de)}
 .trajectory-player output{font-variant-numeric:tabular-nums}
 :is(#stageWrap,#wmsScreen):has(.trajectory-bar:not([hidden])) :is(.twin-level-rail,.twin-model-navigation){display:none}
 @media(max-width:760px){

@@ -115,7 +115,7 @@ export function trajectoryView({host,menu,controls,scene,signal,choices,prepare,
  const bar=document.createElement('section');bar.hidden=true;bar.className='trajectory-bar';
  bar.setAttribute('aria-label','设备轨迹回放与预测');host.append(bar);
  const field=(type,label,parent=bar)=>{
-  const el=document.createElement(type);el.setAttribute('aria-label',label);parent.append(el);
+  const el=document.createElement(type);if(type!=='button')el.setAttribute('aria-label',label);parent.append(el);
   if(type==='input')el.setAttribute('autocomplete','off');
   if(type==='button'){el.type='button';el.textContent=label;}
   return el;
@@ -157,9 +157,10 @@ export function trajectoryView({host,menu,controls,scene,signal,choices,prepare,
   priorView=null;
  }
  async function query(){
-  clear();
+  clear();draw();
   const choice=list[device.selectedIndex];
-  if(!choice){badge.textContent='历史回放';summary.textContent='请先在画布绑定可见的设备并发布位置设置。';return;}
+  if(!choice){for(const el of [device,period,end,horizon,refresh])el.hidden=true;badge.textContent='历史回放';summary.textContent='请先在画布绑定可见的设备并发布位置设置。';return;}
+  device.hidden=horizon.hidden=false;
   const example=choice.example;
   for(const el of [end,period,refresh])el.hidden=!!example;
   badge.textContent=example?'模拟示例':choice.source==='sim'?'模拟记录':'历史回放';
@@ -188,7 +189,7 @@ export function trajectoryView({host,menu,controls,scene,signal,choices,prepare,
    measured.textContent=history;prediction.textContent=estimation;
    prediction.title='从最后观测点起推算，仅供仿真。回测样本 '+f.validation_samples+' 个。';
    player.hidden=false;slider.max=String(route.duration);play.disabled=slider.disabled=!route.duration;
-   slider.style.setProperty('--observed',(route.duration?100*route.observed/route.duration:100)+'%');
+   slider.style.setProperty('--trajectory-observed',(route.duration?100*route.observed/route.duration:100)+'%');
    seek(route.observed);fit(route.group);draw();
   }catch(e){
    if(!controller.signal.aborted){clear();summary.textContent=e.message.startsWith('请先进入')?e.message:'轨迹读取失败，请检查采集、权限与时间范围后重试。';draw();}
