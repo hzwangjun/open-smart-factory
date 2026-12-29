@@ -64,7 +64,7 @@ function routeGeometry(scene,data,choice){
    temp.quaternion.setFromUnitVectors(axis,dir.normalize());
    const count=dashed?Math.max(1,Math.min(10,Math.ceil(len/(radius*9)))):1;
    for(let j=0;j<count;j++){
-    temp.scale.set(radius,len/count*(dashed?.65:1),radius);
+    temp.scale.set(radius,len/count*(dashed ? .65 : 1),radius);
     temp.position.lerpVectors(a.v,b.v,(j+.5)/count);temp.position.y+=radius;
     temp.updateMatrix();parts.push(temp.matrix.clone());
    }
@@ -111,7 +111,7 @@ function routeGeometry(scene,data,choice){
 
 export function trajectoryView({host,menu,controls,scene,signal,choices,prepare,draw,fit,restore}){
  const launch=document.createElement('button');
- launch.id='openTrajectory';launch.type='button';launch.textContent='运动轨迹';menu.append(launch);
+ launch.id='openTrajectory';launch.type='button';launch.hidden=true;launch.textContent='运动轨迹';menu.append(launch);
  const bar=document.createElement('section');bar.hidden=true;bar.className='trajectory-bar';
  bar.setAttribute('aria-label','设备轨迹回放与预测');host.append(bar);
  const field=(type,label,parent=bar)=>{
@@ -159,7 +159,7 @@ export function trajectoryView({host,menu,controls,scene,signal,choices,prepare,
  async function query(){
   clear();
   const choice=list[device.selectedIndex];
-  if(!choice){summary.textContent='请先在画布绑定可见的设备并发布位置设置。';return;}
+  if(!choice){badge.textContent='历史回放';summary.textContent='请先在画布绑定可见的设备并发布位置设置。';return;}
   const example=choice.example;
   for(const el of [end,period,refresh])el.hidden=!!example;
   badge.textContent=example?'模拟示例':choice.source==='sim'?'模拟记录':'历史回放';
@@ -191,7 +191,7 @@ export function trajectoryView({host,menu,controls,scene,signal,choices,prepare,
    slider.style.setProperty('--observed',(route.duration?100*route.observed/route.duration:100)+'%');
    seek(route.observed);fit(route.group);draw();
   }catch(e){
-   if(!controller.signal.aborted){clear();summary.textContent='轨迹读取失败，请检查采集、权限与时间范围后重试。';}
+   if(!controller.signal.aborted){clear();summary.textContent=e.message.startsWith('请先进入')?e.message:'轨迹读取失败，请检查采集、权限与时间范围后重试。';draw();}
   }
  }
  launch.onclick=()=>{
@@ -213,7 +213,7 @@ export function trajectoryView({host,menu,controls,scene,signal,choices,prepare,
  document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();},{signal});
  document.addEventListener('keydown',e=>{if(e.key==='Escape')stop();},{signal});
  controls.addEventListener('click',e=>{
-  if(e.target.closest('[data-gis-view]'))priorView=null;
+  if(!bar.hidden&&e.target.closest('[data-gis-view]'))priorView=null;
   if(e.target.closest('[data-gis-view],#wsSceneLayers,#wsSceneToggle,#startMotion'))stop();
  },{capture:true,signal});
  document.getElementById('btnTopology')?.addEventListener('click',()=>stop(),{signal});

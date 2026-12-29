@@ -44,3 +44,33 @@
 
 .twin-imported-container:has(.scene-motion:not([hidden])) :is(.twin-level-rail,.twin-model-navigation),
 #wmsScreen:has(.scene-motion:not([hidden])) :is(.twin-level-rail,.twin-model-navigation){display:none}
+
+.trajectory-bar:not([hidden]){
+ position:absolute;z-index:6;bottom:12px;left:50%;transform:translateX(-50%);
+ width:min(810px,94%);box-sizing:border-box;display:flex;flex-wrap:wrap;align-items:center;
+ gap:8px;padding:12px 16px;border-radius:12px;border:1px solid var(--line,var(--w-line));
+ color:var(--text,var(--w-text));background:var(--panel,var(--w-panel));box-shadow:0 8px 32px #0003;font-size:13px;
+}
+html.dark #twin .trajectory-bar{background:color-mix(in srgb,var(--bg) 95%,var(--text));color-scheme:dark}
+.trajectory-bar strong{color:var(--warn,#c78013)}
+.trajectory-bar :is(button,select,input[type=datetime-local]){
+ border:1px solid var(--line,var(--w-line));border-radius:6px;background:var(--panel-2,var(--w-panel-2));
+ font:inherit;color:inherit;padding:5px 8px;max-width:188px;min-width:0;cursor:pointer;
+}
+.trajectory-bar select:first-of-type{flex:1;min-width:100px}
+.trajectory-bar button:last-of-type{margin-left:auto}
+.trajectory-bar .trajectory-summary,.trajectory-player:not([hidden]){
+ display:flex;align-items:center;gap:10px;justify-content:space-between;flex:1 0 100%;min-width:0;
+}
+.trajectory-bar .trajectory-summary{flex-wrap:wrap;padding:3px 0;line-height:1.5}
+.trajectory-summary span::before{content:'';display:inline-block;width:22px;margin-right:6px;vertical-align:middle;border-top:3px solid #08cddd}
+.trajectory-summary span+span::before{border-top:3px dashed #ff9f23}
+.trajectory-player input{appearance:none;flex:auto;min-width:40px;height:6px;border-radius:4px;cursor:pointer;
+ background:linear-gradient(90deg,#08cddd var(--observed),#ff9f23 var(--observed));accent-color:var(--accent,#1176de)}
+.trajectory-player output{font-variant-numeric:tabular-nums}
+:is(#stageWrap,#wmsScreen):has(.trajectory-bar:not([hidden])) :is(.twin-level-rail,.twin-model-navigation){display:none}
+@media(max-width:760px){
+ .trajectory-bar:not([hidden]){font-size:12px;gap:5px;padding:9px;bottom:8px}
+ .trajectory-bar .trajectory-summary{gap:4px}
+ .trajectory-bar :is(button,select,input[type=datetime-local]){padding:4px}
+}
