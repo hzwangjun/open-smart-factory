@@ -1,3 +1,27 @@
+// 只有采集点的 collected_at 表示采集时刻。业务值的时间是接口快照时间。
+const timeFormat=new Intl.DateTimeFormat('zh-CN',{dateStyle:'short',timeStyle:'medium',hour12:false});
+const statusText=new Map(Object.entries({
+ running:'运行中',standby:'待机',fault:'故障',maintenance:'保养',retired:'停用',
+ online:'在线',offline:'离线',manual:'手动',estop:'急停',
+}));
+
+export function componentReading(point,key){
+ if(!point)return '暂无数据';
+ const time=point.quality&&point.collected_at?Date.parse(point.collected_at):NaN;
+ const updated=Number.isFinite(time)?' · 最后采集 '+timeFormat.format(time):'';
+ const {value,quality,quality_reason:reason}=point;
+ if(quality==='BAD')return (reason||'通讯异常')+updated;
+ if(quality==='UNCERTAIN')return reason||'等待首次采集';
+ if(point.stale||quality==='STALE')return (reason||'数据已过期')+updated;
+ if(value==null||(quality&&quality!=='GOOD'))return '暂无可信数据';
+ if(typeof value==='boolean'){
+  if(key==='running'||key==='iot.running')return (value?'运行中':'未运行')+updated;
+  return (value?'是':'否')+updated;
+ }
+ const text=key==='status'&&statusText.has(value)?statusText.get(value):String(value);
+ return text+(point.unit?' '+point.unit:'')+updated;
+}
+
 export function componentBehaviors(model,associations,render,zUp=false){
  const objects=new Map(),base=new Map();let spinning=[],frame=0,last=0;
  model.traverse(o=>{const index=associations.get(o)?.nodes;if(o.userData.twinPlacement)objects.set('placement:'+o.userData.twinPlacement.id,o);else if(index!==undefined)objects.set('node:'+index,o);if(o.material){o.material=Array.isArray(o.material)?o.material.map(m=>m.clone()):o.material.clone();base.set(o,(Array.isArray(o.material)?o.material:[o.material]).map(m=>m.color?.clone()));}});
@@ -6,19 +30,16 @@ export function componentBehaviors(model,associations,render,zUp=false){
  function update(states){spinning=[];base.forEach((colors,o)=>{(Array.isArray(o.material)?o.material:[o.material]).forEach((m,i)=>{if(colors[i])m.color.copy(colors[i]);});});model.traverse(o=>{o.visible=!o.userData.userHidden;});
   for(const state of states){const object=objects.get(state.instance_key?'placement:'+state.instance_key:'node:'+state.node_index);if(!object)continue;let rotating=false;
    for(const rule of state.behaviors||[]){const point=state.values?.[rule.property];
-    /* 数据不可信时不驱动行为（2026-10-26）。原来只判 `point.stale`，
-       而 stale 只是一个布尔 —— 网关断了、从没采到过数据，`stale` 也未必是 true
-       （老的出参里它只表示"超过硬编码 120 秒"）。用旧值继续转、继续高亮，
-       就是让孪生"演戏"：现场设备早停了，模型还在转。
-       现在按质量位判：只有 GOOD 才允许驱动动画/高亮/可见性。 */
-    const q=point?.quality;
-    if(!point||point.value===null||(q&&q!=='GOOD')||(!q&&point.stale))continue;
+    // 业务值只有 stale 标记。采集点另须质量可信，两者不能相互覆盖。
+    if(point?.value==null||point.stale||(point.quality&&point.quality!=='GOOD'))continue;
     const value=point.value,t=rule.threshold??0;const active=({gte:()=>value>=t,gt:()=>value>t,lte:()=>value<=t,lt:()=>value<t,eq:()=>typeof value==='boolean'?Number(value)===t:String(value)===String(t)})[rule.operator||'gte']?.();
     if(rule.kind==='visibility')object.visible=!!active&&!object.userData.userHidden;
     if(active&&rule.kind==='highlight')object.traverse(o=>{for(const m of(o.material?(Array.isArray(o.material)?o.material:[o.material]):[]))m.color?.set(rule.color||'#ff4444');});
     if(active&&rule.kind==='rotate'){spinning.push([object,Math.max(-5,Math.min(5,rule.speed??.5))]);rotating=true;}
    }if(!rotating&&rotations.has(object))object.quaternion.copy(rotations.get(object));
-  }render();if(spinning.length&&!frame&&!document.hidden){last=performance.now();frame=requestAnimationFrame(draw);}
+  }
+  if(!spinning.length&&frame){cancelAnimationFrame(frame);frame=0;}
+  render();if(spinning.length&&!frame&&!document.hidden){last=performance.now();frame=requestAnimationFrame(draw);}
  }
  return {update,dispose(){cancelAnimationFrame(frame);spinning=[];}};
 }
