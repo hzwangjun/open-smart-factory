@@ -124,12 +124,9 @@
     stockBox: el("stockBox"), rateChart: el("rateChart"),
     drawer: el("drawer"), mask: el("mask"), drBody: el("drBody"),
     drName: el("drName"), drCode: el("drCode"),
-    kRunning: el("kRunning"), kStandby: el("kStandby"), kFault: el("kFault"),
-    kAlarm: el("kAlarm"), kRate: el("kRate"), kWo: el("kWo"),
-    kTotal: el("kTotal"), kUnplaced: el("kUnplaced"),
+    kWo: el("kWo"), kTotal: el("kTotal"),
     kUnattr: el("kUnattr"), kRepVal: el("kRepVal"), kRepUnit: el("kRepUnit"),
     kpiUnattr: el("kpiUnattr"), kpiRep: el("kpiRep"),
-    donut: el("donut"), donutVal: el("donutVal"),
     gRun: el("gRun"), gIdle: el("gIdle"), gFault: el("gFault"), gOff: el("gOff"),
     clockNow: el("clockNow"), clockDate: el("clockDate"),
     btnDensity: el("btnDensity"), densityText: el("densityText"),
@@ -846,36 +843,13 @@
       return w.status === "running" || w.status === "not_started" || w.status === "released";
     }).length;
 
-    txt($.kRunning, String(run));
-    txt($.kStandby, String(stb));
-    txt($.kFault, String(flt));
     txt($.kTotal, total ? String(total) : "—");
-    txt($.kUnplaced, total ? String(unplaced) : "—");
     renderExtraKpis();
-    /* 口径：**条数**，不是台数。待机无单那一条聚合了上百台，但它只算 1 条，
-       否则 KPI 会显示"异常 122 条"，看起来像 122 个独立故障。 */
-    txt($.kAlarm, String(S.alarms.length));
     txt($.kWo, String(wip));
-
-    var sum = S.summary && S.summary.stats;
-    /* 达成率**故意不给数**：接口的 achievement_rate 是
-       Sum(good_qty) / Sum(plan_qty)，把万个/个/米/卷四种单位加在一起再相除。
-       数字能算出来，但它不是一个"率" —— 显示出来比留空更危险（会被引用）。
-       等 B03 把接口改成分单位口径再上。 */
-    txt($.kRate, "—");
-
-    /* 环形仪表：设备运行率 = 运行 / 总台数。
-       分母用总台数而不是"已布点"—— 未布点的 5 台也是资产，算进去才是全厂口径。
-       没数据时给 0 + "—"，绝不编一个好看的数（见双环中央数字）。 */
-    /* 中心显示**分数**（8/130），不显示百分比。
-       run 来自 `Machine.status`，而那个字段**没有任何采集在写**
-       （全仓只有 admin 批量 action 与造数脚本），所以 8/130 的意思是
-       "有 8 台被标成运行"，不是"运行率 6.2%"，更不是效率。
-       分数是事实、百分比是解释；解释在这里不成立，所以只给分数。
-       弧长仍按 pct 画 —— 弧表达的是"占多大比例"，视觉不用改。 */
-    var pct = total ? (run / total * 100) : 0;
-    if ($.donut) $.donut.style.setProperty("--pct", pct.toFixed(2));
-    txt($.donutVal, total ? (run + "/" + total) : "—");
+    var split = document.querySelector(".machine-split");
+    if (split) [run, stb, flt].forEach(function (n, index) {
+      split.children[index].style.width = (total ? 100 * n / total : 0) + "%";
+    });
     txt($.gRun, String(run));
     txt($.gIdle, String(stb));
     txt($.gFault, String(flt));
@@ -895,14 +869,13 @@
       if (m.status === "fault") {
         out.push({
           sev: 1, machine: m.code, title: "机台故障：" + m.code,
-          desc: (m.name || "") + " · " + (m.workshop_display || m.workshop) +
-            " · Machine.status = fault"
+          desc: (m.name || "") + " · " + (m.workshop_display || m.workshop)
         });
       }
       if (m.status === "maintenance") {
         out.push({
           sev: 3, machine: m.code, title: "保养中：" + m.code,
-          desc: (m.name || "") + " · Machine.status = maintenance"
+          desc: (m.name || "")
         });
       }
     });
@@ -1010,14 +983,9 @@
         box.appendChild(more);
       }
     }
-    var note = document.createElement("div");
-    note.className = "pseudo-note";
-    note.textContent = "当前是基于 Machine.status 与工单进度「推导」的伪报警，不是设备报警流。" +
-      "真报警需要建 AlarmEvent 模型并由采集/PLC 写入。";
-    box.appendChild(note);
-
+    if ($.alarmTag) $.alarmTag.title = "依据机台状态与工单进度推导";
     var severe = S.alarms.filter(function (a) { return a.sev === 1; }).length;
-    txt($.alarmTag, severe + " 严重 / " + S.alarms.length + " 条");
+    txt($.alarmTag, severe + " 严重 · 共 " + S.alarms.length + " 条");
   }
 
   /* ==================== 库存 ==================== */
@@ -1086,7 +1054,7 @@
     });
     var note = document.createElement("div");
     note.className = "note";
-    note.textContent = "无安全库存字段（Inventory 没有 safety_stock），因此只报量、不判定缺料。";
+    note.textContent = "按物料和单位汇总，未设置安全库存。";
     box.appendChild(note);
   }
 
@@ -1269,6 +1237,8 @@
       if (S.machines[i].code === code) { m = S.machines[i]; break; }
     }
     if (!m) return;
+    closeLookup();
+    document.dispatchEvent(new CustomEvent('twin:locate-machine', {detail:{code:code}}));
     S.selectedMachine = code;
     renderFloor();
 
@@ -1419,7 +1389,7 @@
     s5.className = "note";
     s5.textContent = "口径说明：机台卡片上的产量是**该机台当前派工单的累计完成量**；" +
       "「当班产量」需按班次窗口（早班 08:00–20:00 / 夜班 20:00–08:00）聚合报工流水，" +
-      "当前接口未提供，故不显示。机台状态来自 mdm.Machine.status，由人工/报工维护，非 PLC 实时。";
+      "暂无相关数据。机台状态以台账记录为准。";
     body.appendChild(s5);
 
     if (active) {
@@ -2749,7 +2719,59 @@
     showHint(matches.length ? '匹配到多台机台，请从候选项选择准确编码。' : '没有找到可查看的机台，请检查编码或当前数据权限。', true);
   }
 
+  function closeLookup() {
+    var panel=el('lookupPanel');
+    if (panel) panel.hidden=true;
+    el('openLookup')?.setAttribute('aria-expanded','false');
+  }
+
+  function setupOverview() {
+    var tools=el('screenTools'), panel=el('lookupPanel'), lookup=el('openLookup');
+    var rail=el('operationsRail'), toggle=el('toggleRail'), media=window.matchMedia('(max-width: 920px)');
+    function setRail(show) {
+      rail.hidden=!show;
+      toggle.setAttribute('aria-expanded',String(show));
+      toggle.title=show?'收起运行概览':'展开运行概览';
+      requestAnimationFrame(function(){ if(S.chart && !S.chart.isDisposed())S.chart.resize(); });
+    }
+    setRail(!media.matches);
+    media.addEventListener('change',function(){setRail(!media.matches);});
+    toggle.onclick=function(){ setRail(rail.hidden); };
+    lookup.onclick=function(){
+      if(!panel.hidden){ closeLookup();return; }
+      tools.open=false;panel.hidden=false;lookup.setAttribute('aria-expanded','true');
+      el('machineLookup').focus();
+    };
+    document.addEventListener('click',function(ev){
+      if(!ev.target.closest('.lookup-host')) closeLookup();
+      if(!tools.contains(ev.target)||ev.target.closest('.tool-menu button'))tools.open=false;
+      if(media.matches&&!rail.hidden&&!rail.contains(ev.target)&&!toggle.contains(ev.target))setRail(false);
+    });
+    document.addEventListener('keydown',function(ev){
+      if(ev.key!=='Escape'||$.drawer?.classList.contains('open'))return;
+      if(!panel.hidden){closeLookup();lookup.focus();}
+      else if(tools.open){tools.open=false;tools.querySelector('summary').focus();}
+      else if(media.matches&&!rail.hidden){setRail(false);toggle.focus();}
+      else return;
+      ev.preventDefault();ev.stopPropagation();
+    },true);
+    var tabs=rail.querySelectorAll('[data-panel]');
+    tabs.forEach(function(tab){
+      tab.onclick=function(){
+        tabs.forEach(function(t){
+          t.setAttribute('aria-pressed',String(t===tab));
+          el(t.getAttribute('aria-controls')).hidden=t!==tab;
+        });
+        if(tab.dataset.panel==='chart'){
+          renderRateChart();
+          if(S.chart&&!S.chart.isDisposed())S.chart.resize();
+        }
+      };
+    });
+  }
+
   function bind() {
+    setupOverview();
     var lookupButton = el('machineLookupOpen');
     var lookupInput = el('machineLookup');
     if (lookupButton) lookupButton.addEventListener('click', lookupMachine);

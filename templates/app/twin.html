@@ -985,79 +985,51 @@ html:not(.dark) .tray{background:linear-gradient(180deg,#f7fafd,#eef3f8)}
 }
 </style>
 <link rel="stylesheet" href="{% static 'css/twin_scene.css' %}?v={{ STATIC_VERSION }}">
+<link rel="stylesheet" href="{% static 'css/twin_overview.css' %}?v={{ STATIC_VERSION }}">
 </head>
 <body>
 <div id="twin">
 
   <!-- ============ 顶栏 ============ -->
   <header class="top">
-    <!-- 「主应用」返回入口（2026-10-19 从右上角移到左上角）。
-         用户原话："移到左上角来；在右上角操作不方便。"
-         位置理由：① "返回"类控件在左上角是通用习惯（浏览器、手机都一样），
-         手不用横穿整个屏幕；② 右上角原本挤着 时钟/刷新/主色/明暗 四个按钮，
-         再把返回塞在最右边，它是**离开这一页**的动作却排在一堆"页内操作"后面，
-         误点风险和找的时间都更高。
-         ⚠ 它是 <a href> 而不是 button：这是一个**整页跳转**，
-         用链接才能中键新开、才能被浏览器识别为导航（右上角那四个是页内动作）。 -->
-    <a class="tbtn tbtn-back" href="/app/" title="回到主应用（作业台）">
-      <span class="ms" aria-hidden="true">arrow_back</span>主应用
-    </a>
-
+    <a class="tbtn tbtn-back" href="/app/" title="回到主应用" aria-label="主应用"><span class="ms" aria-hidden="true">arrow_back</span></a>
     <div class="brand">
       <i class="logo" aria-hidden="true"><span class="ms">factory</span></i>
-      <!-- 定位（2026-10-22 用户明确）：这一屏只覆盖「厂区 → 车间 → 生产设备」的运行情况。
-           立库设备与运行属于「仓库大屏」—— 标题里就说清，避免用户在这屏找立库。 -->
-      <h1>数字孪生 · 厂区运行<span class="sub">厂区 / 车间 / 生产设备　·　立库请看「仓库大屏」</span></h1>
-      <a class="tbtn tbtn-sub" href="/app/wms-screen/" data-testid="twin-goto-wms"
-         title="仓库大屏：立库设备与运行、库存、出入库">仓库大屏</a>
+      <h1>数字孪生<span class="brand-scope">厂区运行</span></h1>
     </div>
-
-    <!-- 这里原来是一排**空间导航菜单**（全厂 / 厂区 / 各车间，由 twin.js 生成）。
-         用户要求去掉：**物理空间的切换一律从中间 2.5D 图上点进来**。
-         退路不是菜单 —— 是浮在图上的面包屑（#siteCrumb）与「返回全厂视图」按钮，
-         两者在任何层级都可用。删入口可以，删退路不行（墙屏无人值守，卡住没人救）。 -->
+    <div class="fresh" id="freshBox" title="最近一次数据更新时间">
+      <i class="dot-live" id="liveDot"></i><span id="freshText">正在加载…</span>
+    </div>
     <div class="spacer"></div>
-
-    <div class="clockbox" aria-label="当前时间">
-      <b id="clockNow">--:--:--</b>
-      <span id="clockDate">——</span>
+    <div class="lookup-host">
+      <button class="tbtn" id="openLookup" type="button" aria-controls="lookupPanel" aria-expanded="false" title="设备查找" aria-label="设备查找">
+        <span class="ms" aria-hidden="true">search</span><span>查设备</span>
+      </button>
+      <div id="lookupPanel" class="machine-lookup" hidden>
+        <label for="machineLookup">设备查找</label>
+        <input id="machineLookup" list="machineLookupOptions" placeholder="输入机台编码或名称" autocomplete="off">
+        <datalist id="machineLookupOptions"></datalist>
+        <button class="tbtn" id="machineLookupOpen" type="button">查看详情</button>
+      </div>
     </div>
-
-    <div class="fresh" id="freshBox" title="数据最后一次成功刷新的时间与来源">
-      <i class="dot-live" id="liveDot"></i>
-      <span id="freshText">正在加载…</span>
-    </div>
-
-    <button class="tbtn" id="btnDensity"
-      title="明细：按真实占地自动选档（编号/工单/本单累计）；色块：只上状态色，看密集车间用">
-      <span class="ms" aria-hidden="true">view_agenda</span><span id="densityText">明细</span>
+    <button class="tbtn" id="btnTopology" aria-pressed="false" title="工艺路线拓扑" aria-label="工艺拓扑">
+      <span class="ms" aria-hidden="true">account_tree</span><span>拓扑</span>
     </button>
-    <!-- 拓扑：同一份数据、换一种看法（顺序 / 归属），与空间位置无关。
-         为什么和「明细/色块」并列而不是塞进右栏：它切换的是**整个舞台**，
-         属于"这一屏在看什么"，和"机台画多细"是同一层级的开关。
-         aria-pressed 由 twin_topology.js 维护（屏幕阅读器不必靠颜色判断状态）。 -->
-    <button class="tbtn" id="btnTopology" aria-pressed="false"
-      title="拓扑：只看工艺路线的顺序与归属（只读，不看位置）">
-      <span class="ms" aria-hidden="true">account_tree</span>拓扑
+    <button class="tbtn" id="toggleRail" type="button" aria-expanded="true" aria-controls="operationsRail" title="收起运行概览" aria-label="运行概览">
+      <span class="ms" aria-hidden="true">dock_to_right</span>
     </button>
-    <button class="tbtn" id="btnNow" title="立即刷新">
-      <span class="ms" aria-hidden="true">refresh</span>刷新
-    </button>
-    <button class="tbtn" id="btnPalette" title="切换主色（与主应用共用 unfoldPalette 偏好）">
-      <span class="ms" aria-hidden="true">palette</span>
-    </button>
-    <button class="tbtn" id="btnTheme" title="切换明暗">
-      <span class="ms" aria-hidden="true">dark_mode</span>
-    </button>
+    <details id="screenTools">
+      <summary class="tbtn" title="更多操作" aria-label="更多操作"><span class="ms" aria-hidden="true">more_horiz</span></summary>
+      <div class="tool-menu">
+        <a class="tbtn tbtn-sub" href="/app/wms-screen/" data-testid="twin-goto-wms"><span class="ms" aria-hidden="true">warehouse</span>仓库大屏</a>
+        <button class="tbtn" id="btnNow"><span class="ms" aria-hidden="true">refresh</span>立即刷新</button>
+        <button class="tbtn" id="btnDensity" title="切换厂区组态的机台显示方式"><span class="ms" aria-hidden="true">view_agenda</span>机台显示 · <span id="densityText">明细</span></button>
+        <button class="tbtn" id="btnPalette"><span class="ms" aria-hidden="true">palette</span>切换主色</button>
+        <button class="tbtn" id="btnTheme"><span class="ms" aria-hidden="true">dark_mode</span>切换明暗</button>
+      </div>
+    </details>
+    <div class="clockbox" aria-label="当前时间"><b id="clockNow">--:--:--</b><span id="clockDate">——</span></div>
   </header>
-
-  <div class="machine-lookup">
-    <label for="machineLookup">设备查找</label>
-    <input id="machineLookup" list="machineLookupOptions" placeholder="输入机台编码或名称" autocomplete="off">
-    <datalist id="machineLookupOptions"></datalist>
-    <button class="tbtn" id="machineLookupOpen" type="button">查看模型与详情</button>
-    <span>选择机台可直接查看已发布模型与运行数据</span>
-  </div>
   <div class="hint" id="hint"></div>
 
   <!-- ============ 主体 ============ -->
@@ -1108,97 +1080,37 @@ html:not(.dark) .tray{background:linear-gradient(180deg,#f7fafd,#eef3f8)}
       </div>
     </div>
 
-    <aside class="rail">
-      <!-- 环形仪表：**已标运行**（台数分数），不是"设备运行率"。
-           为什么改名字：run 来自 `Machine.status`，而那个字段**没有任何采集在写**
-           （全仓只有 admin 批量 action 与造数脚本写它）。所以 8/130 是
-           "有 8 台被标成运行"，**不是效率**、也不是 OEE 的一部分。
-           名字改对了才敢显示：现场截图与汇报材料只会抄名字，hint 抄不走。 -->
+    <aside class="rail" id="operationsRail" aria-label="运行概览">
       <section class="card gauge">
-        <span class="corners" aria-hidden="true"></span>
-        <div class="card-hd">
-          <span class="ms" aria-hidden="true">donut_large</span>已标运行
-          <span class="hintline">运行 / 总台数 · 按手工维护状态，非设备采集</span>
+        <div class="card-hd">机台状态<span class="hintline">共 <b id="kTotal">–</b> 台 · 以台账为准</span></div>
+        <div class="gauge-kv">
+          <div><span>运行</span><b class="ok num" id="gRun">–</b></div>
+          <div><span>待机</span><b class="idle num" id="gIdle">–</b></div>
+          <div><span>故障</span><b class="err num" id="gFault">–</b></div>
         </div>
-        <div class="gauge-bd">
-          <div class="donut" id="donut" style="--pct:0">
-            <div class="donut-ring" id="donutRing"></div>
-            <div class="donut-core"><b class="num" id="donutVal">–</b><span>运行 / 总台数</span></div>
-          </div>
-          <div class="gauge-kv">
-            <div><b class="ok num" id="gRun">–</b><span>运行</span></div>
-            <div><b class="idle num" id="gIdle">–</b><span>待机</span></div>
-            <div><b class="err num" id="gFault">–</b><span>故障</span></div>
-            <div><b class="off num" id="gOff">–</b><span>未布点</span></div>
-          </div>
-        </div>
+        <div class="machine-split" aria-hidden="true"><i></i><i></i><i></i></div>
       </section>
-
       <section class="card alarms">
-        <span class="corners" aria-hidden="true"></span>
-        <div class="card-hd">
-          <span class="ms" aria-hidden="true">notification_important</span>报警 / 异常
-          <!-- 「推导」是**常驻**角标，不随条数变化：没有 AlarmEvent 模型，
-               这一栏是按 Machine.status / 工单进度推导出来的伪报警。
-               原来的写法把这块角标交给 JS 覆写成"N 严重 / M 条"，屏上就只剩数字、
-               看不到"推导"两个字了 —— 那正是最容易被误读成"系统已有报警机制"的地方。 -->
-          <span class="tag derived" title="没有 AlarmEvent 模型：本栏是按机台状态与工单进度推导的，不是设备报警流">推导</span>
-          <span class="tag cnt" id="alarmTag">–</span>
-        </div>
-        <div class="card-bd" id="alarmBox">
-          <div class="empty">加载中…</div>
-        </div>
+        <div class="card-hd">异常提醒<span class="tag derived" title="依据机台台账与工单进度推导，不代表设备直接报警">推导</span><span class="tag cnt" id="alarmTag">–</span></div>
+        <div class="card-bd" id="alarmBox"><div class="empty">加载中…</div></div>
       </section>
-
-      <section class="card chart">
-        <span class="corners" aria-hidden="true"></span>
-        <div class="card-hd"><span class="ms" aria-hidden="true">bar_chart</span>车间达成率
-          <span class="hintline">良品 / 计划</span>
+      <section class="card rail-details">
+        <div class="rail-tabs" role="group" aria-label="运营明细">
+          <button data-panel="chart" aria-pressed="true" aria-controls="shopChart">车间达成</button>
+          <button data-panel="stock" aria-pressed="false" aria-controls="stockBox">原料库存</button>
+          <button data-panel="kpis" aria-pressed="false" aria-controls="kpis">生产指标</button>
         </div>
-        <div class="card-bd" style="padding:6px 8px">
-          <div id="rateChart"></div>
+        <div class="card-bd" id="shopChart" aria-label="车间达成率，良品与计划之比"><div id="rateChart"></div></div>
+        <div class="card-bd" id="stockBox" hidden><div class="empty">加载中…</div></div>
+        <div id="kpis" hidden>
+          <div class="kpi"><span>在制工单</span><b id="kWo">–</b> 单</div>
+          <div class="kpi" id="kpiRep"><span>今日报工</span><b id="kRepVal">–</b> <small id="kRepUnit">笔</small></div>
+          <div class="kpi" id="kpiUnattr"><span>未归属楼栋</span><b id="kUnattr">–</b> 张</div>
+          <div class="kpi"><span>未布点机台</span><b id="gOff">–</b> 台</div>
         </div>
-      </section>
-
-      <section class="card stock">
-        <span class="corners" aria-hidden="true"></span>
-        <div class="card-hd"><span class="ms" aria-hidden="true">inventory_2</span>原料库存
-          <span class="hintline">按批次</span>
-        </div>
-        <div class="card-bd" id="stockBox"><div class="empty">加载中…</div></div>
       </section>
     </aside>
   </div>
-
-  <!-- ============ 底部 KPI 条 ============ -->
-  <section class="kpibar" id="kpis">
-    <div class="kpi"><div class="row"><b class="num" id="kTotal">–</b><span class="u">台</span></div>
-      <span class="kl">机台总数</span></div>
-    <div class="kpi ok"><div class="row"><b class="num" id="kRunning">–</b><span class="u">台</span></div>
-      <span class="kl">运行</span></div>
-    <div class="kpi idle"><div class="row"><b class="num" id="kStandby">–</b><span class="u">台</span></div>
-      <span class="kl">待机</span></div>
-    <div class="kpi err"><div class="row"><b class="num" id="kFault">–</b><span class="u">台</span></div>
-      <span class="kl">故障</span></div>
-    <div class="kpi off"><div class="row"><b class="num" id="kUnplaced">–</b><span class="u">台</span></div>
-      <span class="kl">未布点</span></div>
-    <div class="kpi err"><div class="row"><b class="num" id="kAlarm">–</b><span class="u">条</span></div>
-      <span class="kl">异常（推导）</span></div>
-    <div class="kpi"><div class="row"><b class="num" id="kWo">–</b><span class="u">单</span></div>
-      <span class="kl">在制工单</span></div>
-    <!-- 这一格**故意显示 —**：接口的 achievement_rate 是
-         Sum(good_qty) / Sum(plan_qty)，把万个/个/米/卷四种单位加在一起再相除。
-         数字能算出来，但它不是一个"率"。等 B03 把接口改成分单位再上。
-         留格子是因为布局按格数排，删掉会让后面几格错位。 -->
-    <div class="kpi acc"><div class="row"><b class="num" id="kRate">—</b></div>
-      <span class="kl">工单达成率（跨单位，暂不可读）</span></div>
-    <!-- 这两个是**独立**角标，永不合并：前者是工单（张），后者是报工（按计量单位分组）。
-         把它们加在一起是本项目明令禁止的一类错误（米 + 万个）。 -->
-    <div class="kpi" id="kpiUnattr"><div class="row"><b class="num" id="kUnattr">–</b><span class="u">张</span></div>
-      <span class="kl">未归属单</span></div>
-    <div class="kpi" id="kpiRep"><div class="row"><b class="num" id="kRepVal">–</b><span class="u" id="kRepUnit">按单位</span></div>
-      <span class="kl">今日报工</span></div>
-  </section>
 </div>
 
 <!-- ============ 机台详情抽屉 ============ -->
