@@ -240,7 +240,9 @@
 #seFactoryDialog details{margin:8px 0}
 #seFactoryDialog summary{cursor:pointer;color:var(--text-2)}
 #seFactoryDialog .muted{line-height:1.6;margin:8px 0}
-#seFactoryDialog #seRoomNumbers{max-height:170px;overflow:auto}
+#seFactoryDialog #seRoomNumbers{display:grid;grid-template-columns:minmax(0,1fr) 96px;max-height:190px;overflow:auto;gap:6px;padding:4px}
+#seFactoryDialog #seRoomNumbers input{width:100%;min-width:0}
+#seReconfigure[hidden]{display:none}
 #seFactoryDialog #seDockFields{padding:12px;background:var(--panel-2);border-radius:8px}
 
 .scene-editor #seConnections:not([hidden]){position:absolute;inset:0;z-index:14;display:flex;flex-direction:column;gap:12px;background:var(--panel);color:var(--text);padding:20px;overflow:auto}

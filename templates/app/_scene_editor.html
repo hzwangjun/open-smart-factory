@@ -7,6 +7,7 @@
       <select id="seProject" class="se-tselect" aria-label="打开模型画布" title="打开已有画布 / 新建场景"><option value="">新建场景</option></select>
       <input autocomplete="off" id="seName" class="se-tname" aria-label="画布名称" maxlength="128" placeholder="模型名称" title="回车保存名称，Esc 取消" hidden><button id="seRename" class="se-tbtn" type="button" title="重命名当前画布" aria-label="重命名当前画布"><span class="material-symbols-outlined" aria-hidden="true">edit</span></button>
 
+      <button id="seReconfigure" class="se-tbtn se-tbtn-text" type="button" hidden title="在当前画布调整车间、设备和出入口" aria-label="调整模型"><span class="material-symbols-outlined" aria-hidden="true">tune</span><span class="se-tlabel">调整模型</span></button>
       <button id="seNew" class="se-tbtn se-tbtn-text se-tprimary" type="button" title="按参数生成工厂或立库" aria-label="新建场景"><span class="material-symbols-outlined" aria-hidden="true">note_add</span><span class="se-tlabel">新建场景</span></button>
 
     </div>
@@ -153,7 +154,8 @@
 </section>
 
 <dialog id="seTemplateDialog" class="runtime-workbench se-template-dialog field-compact-scope" aria-label="保存画布模板"><h3>保存为模板</h3><label>模板名称<input autocomplete="off" id="seTemplateName" maxlength="128" placeholder="例如 标准仓储作业区"></label><p class="muted">保存组件、布局与外观，复用时新建副本。</p><p id="seTemplateNotice" role="status"></p><div class="row"><button id="seTemplateCancel" type="button">取消</button><button id="seTemplateConfirm" type="button" class="primary">保存模板</button></div></dialog>
-<dialog id="seFactoryDialog" class="runtime-workbench se-template-dialog field-compact-scope" aria-label="新建场景"><h3>新建场景</h3>
+<dialog id="seFactoryDialog" class="runtime-workbench se-template-dialog field-compact-scope" aria-label="新建场景"><h3 id="seLayoutTitle">新建场景</h3>
+  <p class="muted" id="seLayoutNotice" hidden>保留现有设备绑定和工序连线。减少数量时从末尾移除，应用后可撤销。</p>
   <div class="se-model-kind" role="group" aria-label="模型类型">
     <button type="button" data-model="factory" aria-pressed="true">工厂模型</button>
     <button type="button" data-model="warehouse" aria-pressed="false">立库模型</button>
@@ -167,7 +169,7 @@
       {% field "车间数量" id="seWorkshopCount" type="number" min="1" max="48" value="2" %}
       {% field "每个车间设备数" id="seDeviceCount" type="number" min="0" max="12" value="3" %}
     </div>
-    <details><summary>分别设置各车间设备数</summary><div id="seRoomNumbers" class="three"></div></details>
+    <details><summary>各车间名称和设备数</summary><div id="seRoomNumbers" class="three"></div></details>
     <details><summary>楼栋与楼层</summary><div class="three">
       {% field "楼栋数" id="seBuildingCount" type="number" min="1" max="12" value="1" %}
       {% field "每栋层数" id="seFloorCount" type="number" min="1" max="6" value="1" %}

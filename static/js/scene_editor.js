@@ -11,6 +11,7 @@ import {deviceControlPanel} from './device_control_panel.js';
 import {mountZoneConfig} from './scene_zone_config.js';
 import {pointConfig} from './scene_point_config.js';
 import {libraryWorkspace} from './scene_library_ui.js';
+import {readLayout,reconcileLayout,appendConnections} from './scene_reconfigure.js';
 import {connectPanel,syncConnections} from './scene_connections.js';
 import {processCanvas} from './scene_process.js';
 import {editorBasemaps,basemapScope,moveBasemaps} from './scene_gis_three.js';
@@ -412,6 +413,7 @@ function properties(){const n=current();asrsOptions(n);previewSlot();if(n&&inspe
   $('seParameters').classList.toggle('two',n.kind==='asrs');$('seParameters').innerHTML=Object.entries(templates[n.kind].params).filter(([key])=>!(n.kind==='model'&&key==='scale')).map(([key,[,min,max,step]])=>`<label>${esc(labels[key]||key)}${['bays','layers','scale','cols','rows','levels','depths'].includes(key)?'':'（米）'}<input autocomplete="off" data-se-param="${key}" type="number" min="${min}" max="${max}" step="${step}" value="${n.params[key]}"></label>`).join('');const rule=n.behaviors?.[0];$('seRuleKind').value=rule?.kind||'';$('seRuleField').value=rule?.property||'fault';$('seRuleOperator').value=rule?.operator||'gte';$('seRuleThreshold').value=rule?.threshold??1;$('seRuleColor').value=rule?.color||'#ef4444';$('sePositionMapping').hidden=n.binding?.kind!=='equipment';$('sePositionEnabled').checked=!!n.position_mapping?.enabled;$('sePositionSource').value=n.position_mapping?.source||'';['sePositionX','sePositionY','sePositionZ'].forEach((k,i)=>$(k).value=n.position_mapping?.offset?.[i]??0);$('seBindingKind').value=n.binding?.kind||'';$('seBindingSearch').value='';$('seSlots').hidden=n.kind!=='rack';if(fieldsNodeId!==n.id||fieldsBinding!==JSON.stringify(n.binding)){$('seAvailableFields').replaceChildren(new Option('选择数据属性',''));$('seFieldsStatus').textContent='关联对象后可读取数据属性。';}bindings();tree();highlight();refreshActualSize();if(!canWrite||locked(documentData,n))$('seProperties').querySelectorAll('input,select,button').forEach(e=>e.disabled=true);}
  function changed(before){syncConnections(documentData);if(JSON.stringify(before)===JSON.stringify(documentData))return;const parents=new Set(documentData.nodes.map(n=>n.parent_id));for(const n of documentData.nodes){if(!parents.has(n.id)||!n.scale)continue;const old=before.nodes.find(p=>p.id===n.id)?.scale||[1,1,1],axis=n.scale.findIndex((v,i)=>Math.abs(v-old[i])>1e-6);if(Math.max(...n.scale)-Math.min(...n.scale)>1e-6)n.scale=[1,1,1].map(()=>n.scale[Math.max(axis,0)]);}moveDescendants(documentData.nodes,before.nodes,selected);moveBasemaps(documentData,before,selected);if(documentData.gis){const alive=new Set(documentData.nodes.map(n=>n.id));documentData.gis.basemaps=documentData.gis.basemaps.filter(b=>!b.parent_id||alive.has(b.parent_id));}for(const n of documentData.nodes){const g=groups.get(n.id);if(g){g.position.fromArray(n.position);g.rotation.y=THREE.MathUtils.degToRad(n.rotation);g.scale.fromArray(n.scale||[1,1,1]);}}history.push(before);if(history.length>40)history.shift();redo=[];dirty=true;buttons();tree();clearTimeout(saveTimer);saveTimer=setTimeout(()=>save().catch(e=>say(e.message,true)),1400);say('有修改，正在等待自动保存…');}
  function buttons(){
+  $('seReconfigure').hidden=!canWrite||!readLayout(documentData);
   connections.draw();
   $('seStartHint').hidden=!canWrite||!documentData||!!documentData.nodes.length||!!documentData.gis?.basemaps?.length||hasCompiledVersion;
   const hint=$('seEmptyVersionHint');if(hint)hint.hidden=!showEmptyVersionHint(documentData,hasCompiledVersion);$('seRename').disabled=!canWrite;$('seNew').disabled=!canWrite;$('seUndo').disabled=!canWrite||!history.length;$('seRedo').disabled=!canWrite||!redo.length;$('seCompile').disabled=!canWrite||!(documentData?.nodes.length||documentData?.gis?.basemaps.length);}
@@ -515,22 +517,39 @@ async function open(){if(disposed)return;connections.close();{const g=$('seGenGu
  async function tool(kind){try{await save();await onTool(kind);}catch(e){say(e.message,true);}}
  async function projects(){const data=await call(api+'/editor/projects/');$('seProject').innerHTML='<option value="">新建场景</option>'+data.items.map(a=>`<option value="${a.id}">${esc(a.name)}${a.is_staging?' · 草稿':''}</option>`).join('');$('seProject').value=asset||'';$('seDeleteProject').disabled=!asset||!canWrite;}
  $('seProject').onchange=async()=>{const id=$('seProject').value;if(id==='__delete__'){$('seProject').value=asset||'';$('seDeleteProject').click();return;}try{await save();await onProject(id);await open();}catch(e){$('seProject').value=asset||'';say(e.message,true);}};
- let warehouseOnly=false;
- function roomCounts(){return Array.from($('seRoomNumbers').querySelectorAll('input'),el=>el.valueAsNumber);}
+ let warehouseOnly=false,editingPlan=null;
+ function setPlan(plan){
+  editingPlan=plan;
+  const dlg=$('seFactoryDialog');
+  dlg.querySelector('.se-model-kind').hidden=!!plan;
+  $('seFactoryBlank').hidden=!!plan;
+  $('seLayoutNotice').hidden=!plan;
+  $('seIndustry').disabled=!!plan&&plan.plant?.devices>0;
+  $('seFactoryRack').disabled=!!plan?.rack;
+  $('seFactoryCreate').textContent=plan?'应用调整':'生成场景';
+  dlg.setAttribute('aria-label',plan?'调整模型':'新建场景');
+ }
+ function roomNames(){
+  return Array.from($('seRoomNumbers').querySelectorAll('input[type=text]'),el=>el.value.trim());
+ }
+ function roomCounts(){return Array.from($('seRoomNumbers').querySelectorAll('input[type=number]'),el=>el.valueAsNumber);}
  function plantSummary(){
   const counts=roomCounts();
   $('seFactorySummary').textContent=counts.length+' 个车间 · '+counts.reduce((a,b)=>a+(b||0),0)+' 台设备 · 按车间自动排布';
  }
  function roomFields(reset=false){
   const count=$('seWorkshopCount').valueAsNumber,box=$('seRoomNumbers');
-  const previous=reset?[]:roomCounts();
+  const previous=reset?[]:roomCounts(),names=roomNames();
   box.replaceChildren();
   if(Number.isInteger(count)&&count>=1&&count<=48){
    $('seBuildingCount').value=Math.max(Math.ceil(count/6),Math.min(count,Number($('seBuildingCount').value)));
    for(let i=0;i<count;i++){
-    const label=document.createElement('label'),input=$('seDeviceCount').cloneNode(false);
-    label.textContent='车间 '+(i+1);input.id='seRoomCount'+i;input.autocomplete='off';
-    input.value=previous[i]??$('seDeviceCount').value;label.append(input);box.append(label);
+    const input=$('seDeviceCount').cloneNode(false);
+    const name=document.createElement('input');
+    name.type='text';name.autocomplete='off';name.maxLength=128;name.id='seRoomName'+i;
+    name.setAttribute('aria-label','车间 '+(i+1)+' 名称');name.value=names[i]??editingPlan?.rooms[i]?.name??'车间'+(i+1);
+    input.id='seRoomCount'+i;input.autocomplete='off';input.setAttribute('aria-label','车间 '+(i+1)+' 设备数');
+    input.value=previous[i]??$('seDeviceCount').value;box.append(name,input);
    }
   }
   plantSummary();
@@ -551,7 +570,8 @@ async function open(){if(disposed)return;connections.close();{const g=$('seGenGu
   picker.value=previous||(warehouse&&asrsRacks[0]?.id)||'';
   $('sePlantFields').hidden=$('seExistingSource').hidden=warehouse;
   $('seFactoryError').textContent=warehouse&&!asrsRacks.length?'请先在左侧「智能立库」新建立库。':'';
-  $('seFactoryDialog').querySelector('h3').textContent='新建场景';
+  $('seExistingSource').hidden=warehouse||!!editingPlan;
+  $('seLayoutTitle').textContent=editingPlan?'调整当前模型':'新建场景';
   for(const b of root.querySelectorAll('[data-model]'))b.setAttribute('aria-pressed',String((b.dataset.model==='warehouse')===warehouse));
   dockSummary();
  }
@@ -559,7 +579,63 @@ async function open(){if(disposed)return;connections.close();{const g=$('seGenGu
  $('seFactoryRack').onchange=dockSummary;
  $('seNew').onclick=()=>{if(!canWrite)return;
   $('seFactoryDialog').classList.remove('rack-only');$('seWarehouseSetup').hidden=true;
-  roomFields();modelKind(false);loadRackTypeChoices();$('seFactoryDialog').showModal();};
+  if(editingPlan){
+   for(const id of ['seFactoryName','seWorkshopCount','seDeviceCount','seBuildingCount','seFloorCount','seFloorHeight','seInlets','seOutlets','seBeltLength'])$(id).value=$(id).defaultValue;
+   $('seRoomNumbers').replaceChildren();$('seIndustry').value='general';$('seFactoryRack').value='';
+   $('seForklift').checked=true;$('seDockSide').value='1';$('seConfigureSlots').checked=false;
+  }
+  setPlan(null);roomFields();modelKind(false);loadRackTypeChoices();$('seFactoryDialog').showModal();};
+ $('seReconfigure').onclick=()=>{
+  const plan=readLayout(documentData);
+  if(!canWrite||!plan)return;
+  if(plan.rack&&!asrsRacks.some(r=>r.id===plan.rack.asrs_rack_id))return say('请重新载入立库参数。',true);
+  setPlan(plan);
+  const plant=plan.plant,dock=plan.dock;
+  $('seFactoryDialog').classList.remove('rack-only');$('seWarehouseSetup').hidden=true;
+  if(plant){
+   $('seFactoryName').value=plant.name;$('seIndustry').value=plant.industry;
+   $('seWorkshopCount').value=plant.workshops;$('seDeviceCount').value=plant.counts[0];
+   $('seFloorCount').value=plant.floors;$('seFloorHeight').value=plant.floorHeight;
+   $('seRoomNumbers').replaceChildren();roomFields();$('seBuildingCount').value=plant.buildings;
+   plant.counts.forEach((v,i)=>$('seRoomCount'+i).value=v);
+   $('seRoomNumbers').closest('details').open=new Set(plant.counts).size>1;
+   plantSummary();
+  }
+  modelKind(!plant);
+  $('seFactoryRack').value=plan.rack?.asrs_rack_id||'';
+  $('seInlets').value=dock?.inlets??1;$('seOutlets').value=dock?.outlets??1;
+  $('seBeltLength').value=dock?.length??5;$('seDockSide').value=dock?.side??1;
+  $('seForklift').checked=dock?.forklift??true;$('seConfigureSlots').checked=false;
+  dockSummary();$('seFactoryDialog').showModal();
+ };
+ async function applyPlan(generated,rack){
+  const before=clone(documentData),plan=editingPlan;
+  if(documentData.nodes.some(n=>locked(documentData,n))||documentData.gis?.basemaps.some(b=>locked(documentData,b)))
+   throw Error('画布包含锁定图层，请先解锁再调整。');
+  const base=plan.plant?factoryScene(plan.plant,templates,uuid):{schema:1,name:before.name,nodes:[]};
+  if(plan.rack&&plan.dock.inlets+plan.dock.outlets)addWarehouseWing(base,rack,plan.rack.params,templates,uuid,plan.dock);
+  if(!base.nodes.length)throw Error('当前立库没有出入口，请先配置立库模型。');
+  const {result,removed,added,lost}=reconcileLayout(before,base,generated);
+  if(removed.length){
+   const list=removed.slice(0,5).map(n=>n.name).join('、');
+   const bound=removed.filter(n=>n.binding).length;
+   if(!window.confirm('将从画布移除 '+list+(removed.length>5?' 等':'')+'，共 '+removed.length+' 个组件，涉及 '+bound+' 个绑定和 '+lost+' 条工序连线。实际设备和库位不变。继续吗？'))return false;
+  }
+  await save();
+  const priorFocus=focusId,priorSelection=selected;
+  selected=new Set();documentData=result;
+  if(!result.nodes.some(n=>n.id===focusId))focusId=result.nodes.find(n=>n.navigation?.role==='site').id;
+  moveBasemaps(result,before,new Set(result.nodes.map(n=>n.id)));
+  if(!await redraw(false)){
+   documentData=before;selected=priorSelection;focusId=priorFocus;
+   throw Error('模型预览失败，未应用本次调整。请检查尺寸、数量及关联数据。');
+  }
+  changed(before);$('seName').value=result.name;properties();
+  $('seFactoryDialog').close();
+  try{await save();await projects();showGuide('已调整当前模型 · 新增 '+added.length+' 个组件 · 移除 '+removed.length+' 个组件');}
+  catch(e){say('调整尚未确认保存，请检查草稿状态。'+e.message,true);}
+  return true;
+ }
  /* 「新建立库」快捷入口（2026-11-12）：一条路径直达参数表单。
     为什么不是"再做一个新建对话框"：新建立库的字段与「新建场景 → 仓库」里那一组
     是同一组，再做一份就是第二套字段与第二套校验。这里只负责**把已有面板打开并
@@ -620,12 +696,18 @@ async function open(){if(disposed)return;connections.close();{const g=$('seGenGu
    workshops:$('seWorkshopCount').valueAsNumber,devices:counts.reduce((a,b)=>a+b,0),counts,
    floors:$('seFloorCount').valueAsNumber,floorHeight:$('seFloorHeight').valueAsNumber
   },templates,uuid);
+  if(!warehouseOnly){
+   const names=roomNames();
+   if(names.some(name=>!name))throw Error('请补全车间名称。');
+   document.nodes.filter(n=>n.navigation?.role==='workshop').forEach((n,i)=>n.name=names[i]);
+  }
   if(rack)addWarehouseWing(document,rack,rackParams(rack),templates,uuid,{
    inlets:$('seInlets').valueAsNumber,outlets:$('seOutlets').valueAsNumber,length:$('seBeltLength').valueAsNumber,
    forklift:$('seForklift').checked,side:Number($('seDockSide').value)
   });
   toolMode='select';
-  await newScene(document,true);
+  if(editingPlan){if(!await applyPlan(document,rack))return;}
+  else await newScene(document,true);
   if(rack&&$('seConfigureSlots').checked){
    const store=documentData.nodes.find(n=>n.asrs_rack_id===rack.id);
    selected=new Set([store.id]);properties();
@@ -634,7 +716,7 @@ async function open(){if(disposed)return;connections.close();{const g=$('seGenGu
    open.closest('details').open=true;
    inspector.scrollTop+=open.getBoundingClientRect().top-inspector.getBoundingClientRect().top-80;
    open.click();
-  }else await setView('3d');
+  }else if(!editingPlan)await setView('3d');
  }catch(e){$('seFactoryError').textContent=e.message;}finally{$('seFactoryCreate').disabled=false;}};
 
  /* ---------- 左栏：组件搜索 + 折叠记忆（2026-10-28 按 draw.io 重排）----------
@@ -799,7 +881,7 @@ async function open(){if(disposed)return;connections.close();{const g=$('seGenGu
  $('seIndustrialLibrary').onclick=e=>{const b=e.target.closest('[data-se-version]'),m=libraryItems.find(m=>m.id===Number(b?.dataset.seVersion));if(m)add('model',null,{model_version_id:m.id,name:m.name,params:{scale:m.default_scale||1}});};
  $('seIndustrialLibrary').ondragstart=e=>{const b=e.target.closest('[data-se-version]');if(!canWrite||!b)return;dragKind='model:'+b.dataset.seVersion;body.dataset.placing='true';e.dataTransfer.setData('text/plain',dragKind);};
  let insertingTemplate=false;
- $('seTemplateLibrary').onclick=async e=>{if(insertingTemplate)return;let before;try{const remove=e.target.closest('[data-se-template-delete]');if(remove){if(window.confirm('删除这个模板？已创建的画布副本不受影响。')){await call(api+'/editor/scene-templates/'+remove.dataset.seTemplateDelete+'/','DELETE');await libraries();}return;}const button=e.target.closest('[data-se-template]');if(!button||!canWrite)return;insertingTemplate=true;clearTimeout(saveTimer);await save();const template=await call(api+'/editor/scene-templates/'+button.dataset.seTemplate+'/');if(documentData.nodes.length+template.document.nodes.length>256)throw Error('追加后超过256个元素，请拆分画布');before=clone(documentData);const incoming=duplicateNodes(template.document.nodes,uuid,[0,0,0],focusId),imageIds=mergeTemplateGis(documentData,template.document,incoming,uuid,focusId);const ids=new Set(incoming.map(n=>n.id));documentData.nodes.push(...incoming);if(!before.nodes.length){documentData.name=template.name;$('seName').value=documentData.name;}selected=ids;if(!await redraw(true,ids,imageIds))throw Error('模板加载失败，画布未修改');changed(before);before=null;properties();await save();await projects();say('模板已追加到现有内容右侧，可逐个编辑；撤销可移除本次追加。');}catch(e){if(before){documentData=before;selected.clear();properties();await redraw(true);}say(e.message,true);}finally{insertingTemplate=false;}};
+ $('seTemplateLibrary').onclick=async e=>{if(insertingTemplate)return;let before;try{const remove=e.target.closest('[data-se-template-delete]');if(remove){if(window.confirm('删除这个模板？已创建的画布副本不受影响。')){await call(api+'/editor/scene-templates/'+remove.dataset.seTemplateDelete+'/','DELETE');await libraries();}return;}const button=e.target.closest('[data-se-template]');if(!button||!canWrite)return;insertingTemplate=true;clearTimeout(saveTimer);await save();const template=await call(api+'/editor/scene-templates/'+button.dataset.seTemplate+'/');if(documentData.nodes.length+template.document.nodes.length>256)throw Error('追加后超过256个元素，请拆分画布');before=clone(documentData);const incoming=duplicateNodes(template.document.nodes,uuid,[0,0,0],focusId),imageIds=mergeTemplateGis(documentData,template.document,incoming,uuid,focusId);const ids=new Set(incoming.map(n=>n.id));documentData.nodes.push(...incoming);appendConnections(documentData,template.document,incoming,uuid);if(!before.nodes.length){documentData.name=template.name;$('seName').value=documentData.name;}selected=ids;if(!await redraw(true,ids,imageIds))throw Error('模板加载失败，画布未修改');changed(before);before=null;properties();await save();await projects();say('模板已追加到现有内容右侧，可逐个编辑；撤销可移除本次追加。');}catch(e){if(before){documentData=before;selected.clear();properties();await redraw(true);}say(e.message,true);}finally{insertingTemplate=false;}};
 
 
  $('seDeleteProject').onclick=()=>{if(!asset||!canWrite)return;$('seDeleteName').textContent=documentData.name;$('seDeleteError').textContent='';$('seDeleteDialog').showModal();};$('seDeleteCancel').onclick=()=>$('seDeleteDialog').close();
