@@ -57,6 +57,8 @@ class Command(BaseCommand):
     help = "造一版可看的孪生演示：装组件库 + 车间模板 + 编译并发布一个场景到大屏"
 
     def add_arguments(self, parser):
+        parser.add_argument("--live-factory", action="store_true",
+                            help="安装模拟生产线并写入一轮演示数据，保留已有发布")
         parser.add_argument("--scene", default=None,
                             help="按名称挑场景（子串匹配，默认取含「厂区」的模板）")
         parser.add_argument("--target", default="twin",
@@ -74,6 +76,12 @@ class Command(BaseCommand):
             raise CommandError(
                 "没有可用的超级管理员账号 —— 发布流水要记 `created_by`。"
                 "先跑 `manage.py seed_demo`（它会建演示账号），再回来跑这条。")
+
+        if opts["live_factory"]:
+            if opts["force"] or opts["scene"] or opts["target"] != "twin":
+                raise CommandError("示例工厂仅用于数字孪生屏，请勿指定模板、其他大屏或强制覆盖。")
+            self._live_factory(user, opts["no_publish"])
+            return
 
         self.stdout.write("① 组件库（49 个 CC0 工业组件）…")
         self._quietly("twin_install_library")
@@ -103,6 +111,26 @@ class Command(BaseCommand):
             "刷新页面即可看到。要改场景请进「孪生配置 → 场景」，改完点「生成」再「发布」。")
 
     # ---------------- 步骤实现 ----------------
+    @transaction.atomic
+    def _live_factory(self, user, no_publish):
+        from twin.demo_factory import create_factory, simulate_tick
+
+        draft = create_factory(user)
+        if draft.revision != 1:
+            self.stdout.write("示例已有编辑记录，保留草稿及原有发布。模拟采集请运行 twin_demo_run。")
+            return
+        version = draft.compiled_version or self._compile(draft, user)
+        if version.status != "published" or not storage.exists(version.object_key):
+            raise CommandError("示例版本已变更或文件缺失，请在场景编辑器中核对。")
+        updated = simulate_tick()
+        self.stdout.write(f"「{draft.asset.name}」场景编号 {draft.asset_id}，模拟更新 {updated} 个点位。")
+        if no_publish or self._published_version("twin"):
+            self.stdout.write("保留原有发布，可在孪生配置的场景列表打开示例。")
+        else:
+            record = self._publish(version, user, "twin")
+            self.stdout.write(f"数字孪生屏已发布示例 {record.publish_no}。")
+        self.stdout.write("继续模拟请执行 python manage.py twin_demo_run --ticks 60")
+
     def _quietly(self, command_name):
         """调既有 install 命令，把它的逐项输出压掉 —— 49 个组件会刷满一屏。
 
@@ -181,9 +209,7 @@ class Command(BaseCommand):
                     import_confirmed=True,
                     status="published", published_at=timezone.now(),
                     note="seed_twin_demo：由编辑器场景编译生成")
-                # 不建组件行：组件树服务于"点选部件 / 数据绑定"。
-                # 演示数据没有绑定需求，空组件表不影响大屏渲染（前端按 GLB 画）。
-                TwinLightweightJob.objects.create(
+                job = TwinLightweightJob.objects.create(
                     asset_version=version, status="succeeded",
                     output_object_key=key,
                     in_triangles=int(triangles), out_triangles=int(triangles),
@@ -194,6 +220,19 @@ class Command(BaseCommand):
                             "editor_revision": draft.revision,
                             "asrs_snapshots": {},
                             "seeded_by": "seed_twin_demo"})
+                if any(node.get("binding") for node in document["nodes"]):
+                    # 用实际 GLB 中的节点索引建立组件，与编辑器发布复用相同的绑定服务。
+                    from twin.conversion import glb_components
+                    from twin.import_service import apply_report, publish_version
+                    from twin.scene_editor_views import apply_bindings
+
+                    apply_report(version, key, {
+                        "components": glb_components(path.read_bytes()),
+                        "out_triangles": triangles, "vertices": vertex_count, "meshes": len(geoms),
+                        "bbox_mm": [version.bbox_x, version.bbox_y, version.bbox_z],
+                    })
+                    apply_bindings(version, job, user)
+                    version = publish_version(version, user)
             self._remember_compile(draft, version)
             return version
 
