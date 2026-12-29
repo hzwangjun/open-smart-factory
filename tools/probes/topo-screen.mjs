@@ -376,12 +376,14 @@ await page.click("#btnTopology");
 await page.waitForTimeout(300);
 const darkFill = await page.evaluate(() => getComputedStyle(document.querySelector("#topoSvg .topo-node rect")).fill);
 const darkBg = await page.evaluate(() => getComputedStyle(document.getElementById("topoView")).backgroundColor);
+await page.click("#screenTools summary");
 await page.click("#btnTheme");
 await page.waitForTimeout(400);
 const lightFill = await page.evaluate(() => getComputedStyle(document.querySelector("#topoSvg .topo-node rect")).fill);
 const lightBg = await page.evaluate(() => getComputedStyle(document.getElementById("topoView")).backgroundColor);
 ok(darkFill !== lightFill, "切到浅色后节点填充色**变了**（说明用的是 token 而不是写死）", darkFill + " -> " + lightFill);
 ok(darkBg !== lightBg, "面板底色也跟着主题变", darkBg + " -> " + lightBg);
+await page.click("#screenTools summary");
 await page.click("#btnTheme");
 await page.waitForTimeout(300);
 
