@@ -1,11 +1,12 @@
 /* 厂区运行大屏。状态与异常常驻，其余信息按需展开。 */
 #twin .top{gap:8px;background:var(--panel);z-index:22}
-#twin .top::after,#twin .corners,#freshText>span,#lookupPanel label{display:none}
+.drawer:not(.open){box-shadow:none}
+#operationsRail .card::before,#operationsRail .card::after,#twin .top::after,#twin .corners,#freshText>span,#lookupPanel label{display:none}
 .brand-scope{margin-left:12px;padding-left:12px;border-left:1px solid var(--line);color:var(--text-2);font-size:14px;font-weight:500}
 #twin .fresh,#twin .tbtn{background:none;border-color:transparent}
 #twin .fresh b{font-weight:500;color:var(--text-2)}
 #twin .tbtn{height:34px;font-size:13px;border-radius:7px}
-#twin .tbtn .ms{font-size:18px}
+#twin .tbtn .ms{font-size:20px}
 #twin .tbtn:hover,#twin .tbtn.on,#twin .tbtn[aria-expanded=true],#screenTools[open] summary{
   background:var(--panel-hover);color:var(--text);box-shadow:none
 }
@@ -34,7 +35,7 @@
 #operationsRail .gauge-kv div{flex:auto;flex-direction:column}
 #operationsRail .gauge-kv div+div{padding-left:16px;border-left:1px solid var(--line)}
 #operationsRail .gauge-kv span{font-size:13px;color:var(--text-2)}
-#operationsRail .gauge-kv b{font-size:26px;text-shadow:none}
+#operationsRail .gauge-kv b{font-size:28px;text-shadow:none}
 .machine-split{height:5px;border-radius:5px;display:flex;overflow:hidden;margin:0 16px 16px;background:var(--line)}
 .machine-split i{background:var(--st-run)}
 .machine-split i+i{background:var(--st-idle)}
