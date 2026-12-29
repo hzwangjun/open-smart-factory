@@ -23,6 +23,9 @@ async function example(count=2,links=[[1,2]],depth=41) {
   const item = new THREE.Group(),id='m'+(i+1);
   const body = new THREE.Mesh(new THREE.BoxGeometry(7,2,2.5));
   body.position.y=1;item.add(body);item.userData.canvas_id=id;
+  // The control box protrudes past the bed in industrial_geometry.parts.
+  const panel=new THREE.Mesh(new THREE.BoxGeometry(.91,1,.15));
+  panel.position.set(2.45,1.1,1.5);item.add(panel);
   const cols=Math.min(3,count),rows=Math.ceil(count/cols);
   item.position.set((i%cols-(cols-1)/2)*7.6,.08,(Math.floor(i/cols)-(rows-1)/2)*Math.min(5,depth/rows));
   anchor.add(item);
@@ -92,7 +95,9 @@ test('释放临时模型和 GIS 克隆材质，不改变原有机台、绑定或
  assert.equal(count,3);
  assert.equal(seek(0),'');
  assert.deepEqual(documentData,before);
- assert.deepEqual(anchor.children,children);
+ assert.equal(group.parent===null,true,'演示分组应从原车间移除');
+ assert.equal(anchor.children.length,children.length);
+ assert.ok(anchor.children.every((child,index)=>child===children[index]));
  assert.deepEqual(children.map(n=>n.position),original);
 });
 
