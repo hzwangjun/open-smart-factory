@@ -43,6 +43,33 @@ def coerce(prop, value):
     return value, None
 
 
+def _record_position(device, source, props, frame, when):
+    """Use one synchronized measurement, never the latest values of separate axes."""
+    if not device.equipment_id or 'position_x' not in frame:
+        return
+    age = timezone.now() - when
+    if age < timedelta(0) or age >= timedelta(days=7):
+        return
+    axes = ['position_x', 'position_y']
+    if 'position_z' in props:
+        axes.append('position_z')
+    xyz = []
+    for key in axes:
+        if key not in frame:
+            return
+        value = frame[key][1]
+        scale = {'m': 1, '米': 1, 'mm': .001, '毫米': .001}.get(props[key].unit.strip().lower())
+        if scale is None or value is None or not math.isfinite(value) or abs(value * scale) > 10000:
+            return
+        xyz.append(value * scale)
+    if not device.equipment.is_active:
+        return
+    simulated = any(code.upper().startswith(('SIM-', 'DEMO-'))
+                    for code in (device.code, getattr(source, 'code', '')))
+    from wcs.positions import put
+    put(device.equipment.code, *xyz, source='sim' if simulated else 'iot', ts=when.timestamp())
+
+
 def ingest(device, data, source=None):
     if not isinstance(data, dict):
         raise ValidationError('上报内容必须是对象')
@@ -95,6 +122,7 @@ def ingest(device, data, source=None):
                 DataPoint.objects.update_or_create(device=device, identifier=key,
                     defaults={'value': value, 'num_value': num, 'collected_at': when, 'source':source})
                 updated += 1
+        _record_position(device, source, props, normalized, when)
         if updated and (timezone.now()-when).total_seconds()<=120:
             device.last_seen_at = timezone.now()
             device.status = 'online'
