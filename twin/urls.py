@@ -9,7 +9,7 @@
 
 from django.urls import path
 
-from twin import config_views
+from twin import config_views, motion_example
 from twin import views
 from twin import runtime_views as runtime
 from twin import component_views
@@ -23,6 +23,7 @@ from twin import readiness_views
 from twin import worker_views
 
 urlpatterns = [
+    path('motion-example/', motion_example.route),
     # 孪生配置（M3）：图元 ↔ IoT 数据点绑定。
     # 存在草稿表 document['bindings'] —— **不新建表**（用户要求少建表）。
     path('config/', config_views.config),
