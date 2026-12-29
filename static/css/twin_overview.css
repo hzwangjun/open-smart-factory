@@ -109,3 +109,9 @@
  #stageWrap .twin-level-rail button{flex:none}
  #stageWrap .twin-model-navigation nav button:not(:last-child){display:none}
 }
+
+html.dark #twin :is(.tool-menu,#lookupPanel,.scene-popover,.scene-motion,#wsSceneTree){
+ background:color-mix(in srgb,var(--bg) 95%,var(--text));
+}
+html.dark #twin .scene-motion select option{background:var(--bg)}
+#twin #stageWrap .gis-view-switch button[aria-pressed=true]{background:color-mix(in srgb,var(--accent) 25%,var(--panel));color:var(--text)}

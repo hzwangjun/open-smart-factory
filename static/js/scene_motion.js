@@ -26,7 +26,7 @@ export function sceneMotion({host,menu,tree,controls,focus,current,prepare,rende
  const speed=select('播放速度'),exit=button('退出',bar);
  for(const n of [.5,1,2,4])speed.add(new Option(n+'×',n));
  speed.value='1';
- let choices=[],active=null,origin=null,animation=0,previous=0,time=0,playing=false,generation=0;
+ let choices=[],active=null,origin=null,priorView=null,animation=0,previous=0,time=0,playing=false,generation=0;
  function update(entry,version){
   const objects=new Map(),doc=version?.scene_document;
   entry?.traverse(o=>{if(o.userData.canvas_id)objects.set(o.userData.canvas_id,o);});
@@ -65,7 +65,12 @@ export function sceneMotion({host,menu,tree,controls,focus,current,prepare,rende
   if(bar.hidden)return;
   clear();bar.hidden=true;launch.hidden=!choices.length;
   const before=origin;origin=null;
-  if(restore&&before){focus(before);resume();}
+  if(restore&&before){
+   focus(before);
+   if(priorView?.dataset.gisView!=='3d')priorView?.click();
+   resume();
+  }
+  priorView=null;
  }
  async function start(){
   const choice=choices[area.selectedIndex];if(!choice)return;
@@ -84,7 +89,7 @@ export function sceneMotion({host,menu,tree,controls,focus,current,prepare,rende
     level.hidden=false;
    }
    slider.max=String(active.duration);slider.disabled=play.disabled=false;time=0;
-   refit(choice.anchor);show();run(true);
+   show();refit(choice.anchor);render();run(true);
   }catch(e){
    if(request!==generation)return;
    clear();phase.textContent=e.message;
@@ -93,6 +98,7 @@ export function sceneMotion({host,menu,tree,controls,focus,current,prepare,rende
  launch.onclick=()=>{
   const idx=choices.findIndex(c=>c.anchor===current());
   if(idx>=0)area.selectedIndex=idx;
+  priorView=controls.querySelector('[data-gis-view][aria-pressed=true]');
   controls.querySelector('[data-gis-view="3d"]')?.click();
   start();
  };
@@ -103,9 +109,10 @@ export function sceneMotion({host,menu,tree,controls,focus,current,prepare,rende
  document.addEventListener('visibilitychange',()=>{if(active)run(playing);},{signal});
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!bar.hidden)stop();},{signal});
  controls.addEventListener('click',e=>{
+  if(e.target.closest('[data-gis-view]'))priorView=null;
   if(e.target.closest('[data-gis-view],#wsSceneLayers,#wsSceneToggle'))stop();
  },{signal,capture:true});
  document.getElementById('btnTopology')?.addEventListener('click',()=>stop(),{signal});
- return {update,stop,get open(){return !bar.hidden;},get running(){return !!active;},
+ return {update,stop,get clearance(){return bar.offsetHeight+24;},get group(){return active?.group;},get open(){return !bar.hidden;},get running(){return !!active;},
   dispose(){stop(false);bar.remove();launch.remove();}};
 }
