@@ -3,6 +3,16 @@
 > 代码在 `openplatform/quality.py`；本文是它的**口径说明书**。
 > 2026-10-26 定稿。改判据之前先读第 2 节和第 5 节，那两条是踩过的。
 
+## v1.1 组件和摆放实例的采集点
+
+组件状态及两个大屏运行接口的 `values` 沿用采集平台的单点质量。直接绑定、机台关联点位与摆放实例共用采集周期和网关心跳判定。每个点按自己的时间判定，同设备其他点的更新不会延长它的有效期。
+
+- `quality`、`quality_reason`、`age_sec`、`collected_at`、`stale` 随采集值一起返回。延迟原因说明距今多久和有效期，通讯异常显示网关原因。仅 `GOOD` 且 `stale=false` 的采集点驱动组件动作。
+- 直接绑定和摆放实例继续返回 `source_id`。有物模型属性时附 `label`、`unit`、`data_type`。未采到值时，直接映射返回空值，网关正常时质量为 `UNCERTAIN`。机台附加的 `iot.*` 点仍只在有数据且当前用户可见时出现。
+- `business.*` 沿用业务快照时间。大屏仅对采集点显示最后采集时间，通讯异常不展示历史值，也不把设备判断为停机。
+
+守卫见 `twin/tests_component_quality.py` 及 `static/js/component_quality.test.cjs`。
+
 ## 1. 为什么必须有这一层
 
 第三方采集（Modbus / OPC UA / HTTP 轮询）有一个致命特性：**超时后属性不会变成
