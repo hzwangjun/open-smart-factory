@@ -1,3 +1,4 @@
+import {releaseCheckLines,screenLabels,screenRelease} from './twin_release_checks.js';
 import {sceneEditor} from './scene_editor.js';
 import {applyLayers3D} from './scene_gis_shared.js';
 import {placementControls} from './twin_placements.js';
@@ -133,6 +134,9 @@ const canvasEditor=sceneEditor(root,{canWrite,getAsset:()=>assetId,onSaved:data=
  importToCanvas=false;
  adoptPrepared(data);
  const compiledId=data.version?.id;
+ releaseVersion=null;
+ releaseSession=null;
+ $('releaseNow').textContent='确认审核并发布';
  $('releaseNow').disabled=true;
  $('releaseCheck').textContent='正在准备当前版本…';
  $('releaseProgress').textContent='';
@@ -257,7 +261,14 @@ function noticeQueueStalled(retry){
  if(button){button.hidden=false;button.onclick=()=>{button.hidden=true;retry();};}
 }
 // Bind approval to the previewed revision, never to the newest version in a list.
-let releaseVersion=null;
+let releaseVersion=null,releaseSession=null;
+function releaseCaption(){
+ const target=$('releaseTarget').dataset.value,entry=Number($('warehouseEntry').dataset.value)||null;
+ const pending=releaseSession.pending(target,entry);
+ const retry=target==='both'&&pending.length===1;
+ $('releaseNow').textContent=retry?'仅重试'+screenLabels[pending[0]]
+  :releaseVersion.status==='published'?'更新所选大屏':'确认审核并发布';
+}
 function choose(group,value){
  group.dataset.value=value;
  for(const button of group.children)button.setAttribute('aria-pressed',String(button.dataset.choice===value));
@@ -267,6 +278,7 @@ for(const group of [$('releaseTarget'),$('warehouseEntry')])group.onclick=e=>{
  const option=e.target.closest('[data-choice]');if(!option)return;
  choose(group,option.dataset.choice);
  $('warehouseEntryLabel').hidden=$('releaseTarget').dataset.value==='twin';
+ releaseCaption();
 };
 async function prepareRelease(v){
  if(!tools.open||selected?.id!==v.id||!model)return;
@@ -286,42 +298,68 @@ async function prepareRelease(v){
   if(name)addView(name,c.id);
  }
  choose(entry,entry.children.length===2?entry.lastChild.dataset.choice:'');
- const unbound=draft.document.nodes.filter(n=>n.navigation?.role==='device'&&!n.binding).length;
- $('releaseCheck').textContent=options.can_manage
-  ? draft.document.nodes.length+' 个场景对象'+(unbound?' · '+unbound+' 台设备未关联数据，仅展示外观':'')
-  :'当前账号没有大屏发布权限。';
- $('importConfirmation').hidden=true;
+ const check=$('releaseCheck');
+ if(!canWrite||!options.can_manage){check.textContent='当前账号没有大屏发布权限。';return;}
+ if(draft.compiled_version_id!==v.id||draft.compiled_revision!==draft.revision){
+  check.textContent='画布已变化，请重新预览后再发布。';return;
+ }
+ check.textContent='正在核对设备与库位…';
+ const session=screenRelease(v.id,call);
  releaseVersion=v;
- $('releaseNow').disabled=!canWrite||!options.can_manage;
+ releaseSession=session;
+ releaseCaption();
+ $('importConfirmation').hidden=true;
+ $('releaseNow').disabled=false;
  notice('请核对模型和展示范围。确认后将审核当前版本并更新所选大屏。');
+ // 辅助检查不锁住发布按钮。结果只写回此次预览，切换画布后丢弃旧请求。
+ const lines=await releaseCheckLines(draft.document,v.asrs_snapshots,call);
+ if(!tools.open||selected?.id!==v.id||releaseSession!==session)return;
+ check.replaceChildren(...lines.map(line=>{
+  const row=document.createElement('div');row.textContent=line;return row;
+ }));
 }
 $('releaseNow').onclick=action(async()=>{
- const v=releaseVersion, target=$('releaseTarget').dataset.value, entry=Number($('warehouseEntry').dataset.value)||null;
+ const v=releaseVersion,session=releaseSession,target=$('releaseTarget').dataset.value;
+ const entry=Number($('warehouseEntry').dataset.value)||null;
  const progress=$('releaseProgress');
- $('viewTwin').hidden=$('viewWarehouse').hidden=true;
- if(!v||selected?.id!==v.id||!model||!tools.open)throw Error('当前预览已切换，请返回画布重新预览。');
+ const active=()=>tools.open&&v&&session&&releaseSession===session&&selected?.id===v.id&&model;
+ if(!active())throw Error('当前预览已切换，请返回画布重新预览。');
  const draft=await call(API+'/assets/'+v.asset_id+'/editor/');
+ if(!active())return;
  if(draft.compiled_version_id!==v.id||draft.compiled_revision!==draft.revision)throw Error('画布已变化，请重新预览后再发布。');
- const done=[];
  try{
-  progress.textContent='正在审核 '+v.version_no+'…';
-  if(!v.import_confirmed)await confirmVersion(v,v.asset_name);
-  if(v.status!=='published')await call(API+'/versions/'+v.id+'/publish/','POST',{});
-  for(const screen of target==='both'?['twin','warehouse']:[target]){
-   const warehouse=screen==='warehouse',name=warehouse?'仓库大屏':'数字孪生';
-   progress.textContent='正在更新'+name+'…';
-   await call(API+'/screens/'+screen+'/publish/','POST',{version_id:v.id,set_root:true,root_component_id:warehouse?entry:null});
-   done.push(name);
-   $(warehouse?'viewWarehouse':'viewTwin').hidden=false;
+  if(!v.import_confirmed){
+   progress.textContent='正在确认模型 '+v.version_no+'…';
+   await confirmVersion(v,v.asset_name);
+   v.import_confirmed=true;
   }
-  progress.textContent=done.join('、')+' 已发布 '+v.version_no;
-  notice('发布成功。打开大屏查看，已打开的页面请刷新。');
-  v.status='published';v.import_confirmed=true;v.status_label='已发布';
-  renderResult(v);bindingState();loadVersions().catch(()=>notice('发布成功，版本列表暂未刷新。'));
+  if(!active())return;
+  if(v.status!=='published'){
+   progress.textContent='正在审核 '+v.version_no+'…';
+   await call(API+'/versions/'+v.id+'/publish/','POST',{});
+   v.status='published';v.status_label='已发布';
+  }
  }catch(err){
-  progress.textContent=done.length?done.join('、')+' 已更新，请核对其余大屏。':'大屏尚未确认更新。';
+  if(active())progress.textContent='审核尚未完成，大屏未更新。';
   throw err;
  }
+ if(!active())return;
+ renderResult(v);bindingState();
+ const {done,failed}=await session.publish(target,entry,screen=>{
+  if(active())progress.textContent='正在更新'+screenLabels[screen]+'…';
+ });
+ if(!active())return;
+ $('viewTwin').hidden=!done.includes('twin');
+ $('viewWarehouse').hidden=!done.includes('warehouse');
+ const completed=done.length?done.map(s=>screenLabels[s]).join('、')+' 已发布 '+v.version_no:'';
+ progress.textContent=[completed,...failed.map(f=>screenLabels[f.screen]+' 未确认更新')].filter(Boolean).join(' · ');
+ releaseCaption();
+ if(failed.length){
+  notice(failed.map(f=>screenLabels[f.screen]+'更新未确认，'+f.message).join('。'),true);
+  return;
+ }
+ notice('发布成功。打开大屏查看，已打开的页面请刷新。');
+ loadVersions().catch(()=>notice('发布成功，版本列表暂未刷新。'));
 });
 async function awaitCompiledPreview(versionId){
  const start=Date.now(),seq=++compileSequence;
