@@ -36,6 +36,24 @@ class SeedTwinDemoTests(TestCase):
         with mock.patch("twin.management.commands.seed_twin_demo.call_command"):
             call_command("seed_twin_demo", **kwargs)
 
+    def test_rack_motion_is_repeatable_and_only_adds_preview(self):
+        from wms.models import Location
+        from twin.runtime_views import publishable_versions
+
+        self._run()
+        default = TwinScreenScene.objects.get(target="twin").version_id
+        before = Location.objects.count()
+        self._run(rack_motion=True)
+        self._run(rack_motion=True)
+        version = publishable_versions().get(asset__code="DEMO-TWIN-ASRS-MOTION")
+        params = version.jobs.get(status="succeeded").params
+        snapshots = params["asrs_snapshots"]
+        self.assertEqual({s["kind"] for s in snapshots.values()}, {"stacker", "multi"})
+        self.assertEqual(set(snapshots), {n["id"] for n in params["editor_document"]["nodes"]})
+        self.assertEqual(Location.objects.count(), before)
+        self.assertEqual(TwinScreenScene.objects.get(target="twin").version_id, default)
+        self.assertEqual(TwinScreenPublish.objects.count(), 1)
+
     def test_publishes_a_playable_scene(self):
         """核心断言：跑完大屏有内容，且是 published 版本。
 

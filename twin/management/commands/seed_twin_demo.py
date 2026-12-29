@@ -57,6 +57,8 @@ class Command(BaseCommand):
     help = "造一版可看的孪生演示：装组件库 + 车间模板 + 编译并发布一个场景到大屏"
 
     def add_arguments(self, parser):
+        parser.add_argument("--rack-motion", action="store_true",
+                            help="从已有堆垛机库与四向车库生成演示模型，保留大屏默认版本")
         parser.add_argument("--live-factory", action="store_true",
                             help="安装模拟生产线并写入一轮演示数据，保留已有发布")
         parser.add_argument("--scene", default=None,
@@ -77,6 +79,12 @@ class Command(BaseCommand):
                 "没有可用的超级管理员账号 —— 发布流水要记 `created_by`。"
                 "先跑 `manage.py seed_demo`（它会建演示账号），再回来跑这条。")
 
+        if opts["rack_motion"]:
+            if opts["force"] or opts["scene"] or opts["live_factory"] or opts["target"] != "twin":
+                raise CommandError("立库演示仅生成预览版本，请勿同时指定其他模板或大屏。")
+            version = self._rack_motion(user)
+            self.stdout.write(f"可在场景列表预览「{version.asset.name}」{version.version_no}，大屏默认版本未变。")
+            return
         if opts["live_factory"]:
             if opts["force"] or opts["scene"] or opts["target"] != "twin":
                 raise CommandError("示例工厂仅用于数字孪生屏，请勿指定模板、其他大屏或强制覆盖。")
@@ -112,6 +120,47 @@ class Command(BaseCommand):
 
     # ---------------- 步骤实现 ----------------
     @transaction.atomic
+    @transaction.atomic
+    def _rack_motion(self, user):
+        from uuid import uuid4
+
+        from wms.models import AsrsRackConfig
+        from twin.scene_editor_views import validate_document
+
+        code = "DEMO-TWIN-ASRS-MOTION"
+        name = "演示立库 · 堆垛机与四向车"
+        asset, created = TwinModelAsset.objects.get_or_create(
+            code=code, defaults=dict(name=name, asset_type="building", created_by=user))
+        if not created:
+            draft = TwinSceneDraft.objects.filter(asset=asset).first()
+            if (draft and draft.compiled_version and draft.compiled_version.status == "published"
+                    and storage.exists(draft.compiled_version.object_key)
+                    and draft.compiled_version.jobs.filter(params__seeded_by="seed_twin_demo").exists()):
+                return draft.compiled_version
+            raise CommandError("演示编码已有其他资产或缺少可用版本，请在画布检查后发布。")
+
+        nodes, offset = [], 0
+        for lib in ("stacker_a", "multishuttle"):
+            rack = AsrsRackConfig.objects.select_for_update().filter(library=lib, is_active=True).first()
+            if not rack:
+                raise CommandError("请先启用示例堆垛机库 A 和四向车库。")
+            width = rack.w_mm / 1000
+            params = dict(cols=rack.cols, rows=rack.rows, levels=rack.levels,
+                          bay_width=width / rack.cols, row_depth=rack.rack_depth_mm / 1000,
+                          layer_height=rack.h_mm / 1000 / rack.levels,
+                          aisle_width=rack.aisle_width_mm / 1000)
+            nodes.append(dict(id=uuid4().hex, name=rack.name, kind="asrs", params=params,
+                              position=[offset + width / 2, 0, 0], rotation=0, color="#367d9b",
+                              asrs_rack_id=rack.pk, asrs_revision=rack.revision,
+                              navigation={"role": "storage_zone"}))
+            offset += width + 14
+        for node in nodes:
+            node["position"][0] -= (offset - 14) / 2
+        doc = validate_document(dict(schema=1, name=name, nodes=nodes), asset)
+        draft = TwinSceneDraft.objects.create(asset=asset, document=doc, revision=1,
+                                              created_by=user, updated_by=user)
+        return self._compile(draft, user)
+
     def _live_factory(self, user, no_publish):
         from twin.demo_factory import create_factory, simulate_tick
 
@@ -160,10 +209,19 @@ class Command(BaseCommand):
         """画布 → GLB → 版本行（+ 一条 succeeded 的转换任务）。同内容复用，不重造。"""
         import trimesh
 
-        from twin.scene_editor_views import build_glb, validate_document
+        from twin.scene_editor_views import GEOMETRY_VERSION, build_glb, validate_document
+        from twin.asrs_component import snapshot_for_node
+        from wms.models import AsrsRackConfig
 
         asset = TwinModelAsset.objects.get(pk=draft.asset_id)
         document = validate_document(draft.document, asset)
+        snapshots = {}
+        for node in document["nodes"]:
+            if node.get("asrs_rack_id"):
+                rack = AsrsRackConfig.objects.get(pk=node["asrs_rack_id"], is_active=True)
+                if rack.revision != node.get("asrs_revision"):
+                    raise CommandError("立库参数已变更，请在画布重新加载后发布。")
+                snapshots[node["id"]] = snapshot_for_node(rack, node)
 
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "canvas.glb"
@@ -218,9 +276,10 @@ class Command(BaseCommand):
                             "target_triangles": 500000,
                             "editor_document": document,
                             "editor_revision": draft.revision,
-                            "asrs_snapshots": {},
+                            "geometry_version": GEOMETRY_VERSION,
+                            "asrs_snapshots": snapshots,
                             "seeded_by": "seed_twin_demo"})
-                if any(node.get("binding") for node in document["nodes"]):
+                if snapshots or any(node.get("binding") for node in document["nodes"]):
                     # 用实际 GLB 中的节点索引建立组件，与编辑器发布复用相同的绑定服务。
                     from twin.conversion import glb_components
                     from twin.import_service import apply_report, publish_version
